@@ -1,0 +1,43 @@
+import { writeFile } from "node:fs/promises";
+import { Resvg } from "@resvg/resvg-js";
+import { requireFrame } from "./document.js";
+import { frameToSvg } from "./svg.js";
+import type { DesignDocument, Frame } from "./types.js";
+
+export interface PngExportOptions {
+  frameId?: string;
+  nodeIds?: string[];
+  scale?: number;
+  transparent?: boolean;
+}
+
+export function rasterizeSvg(svg: string, scale = 1, background?: string): Buffer {
+  const resvg = new Resvg(svg, {
+    fitTo: scale === 1 ? { mode: "original" } : { mode: "zoom", value: scale },
+    background,
+    font: {
+      loadSystemFonts: true,
+      defaultFontFamily: "sans-serif",
+    },
+  });
+  return Buffer.from(resvg.render().asPng());
+}
+
+export function exportFramePng(frame: Frame, options: PngExportOptions = {}): Buffer {
+  const scale = options.scale ?? 1;
+  const svg = frameToSvg(frame, {
+    transparent: options.transparent ?? false,
+    selectionOnly: options.nodeIds,
+  });
+  const background = options.transparent ? undefined : (frame.fill ?? "#ffffff");
+  return rasterizeSvg(svg, scale, options.transparent ? undefined : background);
+}
+
+export function exportDocumentPng(doc: DesignDocument, options: PngExportOptions = {}): Buffer {
+  const frame = requireFrame(doc, options.frameId);
+  return exportFramePng(frame, options);
+}
+
+export async function writePngFile(outPath: string, png: Buffer): Promise<void> {
+  await writeFile(outPath, png);
+}
