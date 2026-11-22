@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "name": "デモ",
+  "revision": 1,
+  "pages": [
+    {
+      "id": "page_677c7b51",
+      "name": "ページ 1",
+      "frames": [
+        {
+          "id": "frame_62f3f627",
+          "name": "ポスター",
+          "x": 0,
+          "y": 0,
+          "width": 640,
+          "height": 400,
+          "fill": "#fff7ed",
+          "children": [
+            {
+              "id": "rect_82f36563",
+              "name": "見出し帯",
+              "x": 0,
+              "y": 0,
+              "width": 640,
+              "height": 88,
+              "rotation": 0,
+              "opacity": 1,
+              "visible": true,
+              "locked": false,
+              "type": "rect",
+              "fill": "#9a3412",
+              "stroke": null,
+              "strokeWidth": 1,
+              "cornerRadius": 0
+            },
+            {
+              "id": "text_e7868e21",
+              "name": "タイトル",
+              "x": 28,
+              "y": 28,
+              "width": 400,
+              "height": 40,
+              "rotation": 0,
+              "opacity": 1,
+              "visible": true,
+              "locked": false,
+              "type": "text",
+              "content": "local-design",
+              "fontFamily": "sans-serif",
+              "fontSize": 32,
+              "fontWeight": 700,
+              "fill": "#fff7ed",
+              "stroke": null,
+              "strokeWidth": 0
+            },
+            {
+              "id": "rect_c6bed74f",
+              "name": "カード",
+              "x": 40,
+              "y": 128,
+              "width": 240,
+              "height": 200,
+              "rotation": 0,
+              "opacity": 1,
+              "visible": true,
+              "locked": false,
+              "type": "rect",
+              "fill": "#fed7aa",
+              "stroke": null,
+              "strokeWidth": 1,
+              "cornerRadius": 16
+            },
+            {
+              "id": "ellipse_5d955dae",
+              "name": "円",
+              "x": 360,
+              "y": 140,
+              "width": 220,
+              "height": 220,
+              "rotation": 0,
+              "opacity": 1,
+              "visible": true,
+              "locked": false,
+              "type": "ellipse",
+              "fill": "#fb923c",
+              "stroke": null,
+              "strokeWidth": 1
+            },
+            {
+              "id": "path_20104419",
+              "name": "線",
+              "x": 60,
+              "y": 300,
+              "width": 200,
+              "height": 0,
+              "rotation": 0,
+              "opacity": 1,
+              "visible": true,
+              "locked": false,
+              "type": "path",
+              "d": "M 0 0 L 200 0",
+              "fill": null,
+              "stroke": "#9a3412",
+              "strokeWidth": 4
+            },
+            {
+              "id": "text_d8807150",
+              "name": "説明",
+              "x": 56,
+              "y": 160,
+              "width": 200,
+              "height": 80,
+              "rotation": 0,
+              "opacity": 1,
+              "visible": true,
+              "locked": false,
+              "type": "text",
+              "content": "ローカルのデザインツール",
+              "fontFamily": "sans-serif",
+              "fontSize": 20,
+              "fontWeight": 600,
+              "fill": "#7c2d12",
+              "stroke": null,
+              "strokeWidth": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

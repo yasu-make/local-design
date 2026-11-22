@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "name": "render-fixture",
+  "revision": 1,
+  "pages": [
+    {
+      "id": "page_render",
+      "name": "ページ 1",
+      "frames": [
+        {
+          "id": "frame_render",
+          "name": "フレーム 1",
+          "x": 0,
+          "y": 0,
+          "width": 200,
+          "height": 100,
+          "fill": "#ffffff",
+          "children": [
+            {
+              "id": "rect_red",
+              "name": "赤矩形",
+              "type": "rect",
+              "x": 20,
+              "y": 20,
+              "width": 60,
+              "height": 40,
+              "rotation": 0,
+              "opacity": 1,
+              "visible": true,
+              "locked": false,
+              "fill": "#E03131",
+              "stroke": null,
+              "strokeWidth": 0,
+              "cornerRadius": 0
+            },
+            {
+              "id": "ellipse_blue",
+              "name": "青楕円",
+              "type": "ellipse",
+              "x": 110,
+              "y": 25,
+              "width": 50,
+              "height": 50,
+              "rotation": 0,
+              "opacity": 1,
+              "visible": true,
+              "locked": false,
+              "fill": "#1971C2",
+              "stroke": null,
+              "strokeWidth": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

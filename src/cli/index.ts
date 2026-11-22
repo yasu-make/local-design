@@ -1,0 +1,277 @@
+#!/usr/bin/env node
+import { spawn } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { DEFAULTS, FILE_EXTENSION, TOOL_NAME } from "../constants.js";
+import {
+  addNodesOp,
+  createDocumentFile,
+  deleteNodesOp,
+  exportPngOp,
+  exportSvgOp,
+  getNodeOp,
+  listFramesOp,
+  listNodesOp,
+  openDocumentFile,
+  updateNodesOp,
+} from "../core/ops.js";
+import type { AddNodeInput, NodeType } from "../core/types.js";
+
+function printJson(value: unknown): void {
+  process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+}
+
+function fail(message: string, code = 1): never {
+  process.stderr.write(`${TOOL_NAME}: ${message}\n`);
+  process.exit(code);
+}
+
+function argValue(args: string[], name: string): string | undefined {
+  const index = args.indexOf(name);
+  if (index === -1) return undefined;
+  return args[index + 1];
+}
+
+function flag(args: string[], name: string): boolean {
+  return args.includes(name);
+}
+
+function parseJsonFlag<T>(args: string[], name: string): T | undefined {
+  const raw = argValue(args, name);
+  if (!raw) return undefined;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    fail(`Invalid JSON for ${name}`);
+  }
+}
+
+function nodeInputFromFlags(args: string[]): AddNodeInput {
+  const json = parseJsonFlag<AddNodeInput>(args, "--json");
+  if (json) return json;
+  const type = (argValue(args, "--type") ?? "rect") as NodeType;
+  const num = (name: string) => {
+    const value = argValue(args, name);
+    return value === undefined ? undefined : Number(value);
+  };
+  const str = (name: string) => argValue(args, name);
+  const nullable = (name: string) => {
+    const value = argValue(args, name);
+    if (value === undefined) return undefined;
+    if (value === "none" || value === "null") return null;
+    return value;
+  };
+  return {
+    type,
+    name: str("--name"),
+    x: num("--x"),
+    y: num("--y"),
+    width: num("--width"),
+    height: num("--height"),
+    rotation: num("--rotation"),
+    opacity: num("--opacity"),
+    fill: nullable("--fill"),
+    stroke: nullable("--stroke"),
+    strokeWidth: num("--stroke-width"),
+    cornerRadius: num("--corner-radius"),
+    d: str("--d"),
+    content: str("--content"),
+    fontFamily: str("--font-family"),
+    fontSize: num("--font-size"),
+    fontWeight: num("--font-weight"),
+    src: str("--src"),
+  };
+}
+
+async function openEditor(filePath: string, extra: string[]): Promise<void> {
+  const host = argValue(extra, "--host") ?? DEFAULTS.serverHost;
+  const port = Number(argValue(extra, "--port") ?? DEFAULTS.serverPort);
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(here, "../server/dev.ts"),
+    path.resolve(here, "../server/dev.js"),
+    path.resolve(process.cwd(), "src/server/dev.ts"),
+  ];
+  const { existsSync } = await import("node:fs");
+  const script = candidates.find((candidate) => existsSync(candidate));
+  if (!script) fail("Could not find editor server entry");
+  const args = ["--file", filePath, "--host", host, "--port", String(port)];
+  const child = script.endsWith(".ts")
+    ? spawn("npx", ["tsx", script, ...args], { stdio: "inherit" })
+    : spawn(process.execPath, [script, ...args], { stdio: "inherit" });
+  const code: number = await new Promise((resolve) => {
+    child.on("exit", (exitCode) => resolve(exitCode ?? 0));
+  });
+  process.exit(code);
+}
+
+function usage(): string {
+  return `Usage: ${TOOL_NAME} <command> [options]
+
+Commands:
+  create <file>                 Create a new ${FILE_EXTENSION} document
+  open <file>                   Open the editor for a document
+  list-frames <file>
+  list-nodes <file> [--frame <id>]
+  get-node <file> <id>
+  add-node <file> [--type rect] [--x 0] [--json '{...}']
+  add-nodes <file> --json '[{...}]'
+  update-node <file> <id> [--fill '#f00'] [--json '{...}']
+  delete-node <file> <id...>
+  export-png <file> --out <png> [--frame <id>] [--scale 1] [--transparent]
+  export-svg <file> --out <svg> [--frame <id>] [--transparent]
+`;
+}
+
+async function main(): Promise<void> {
+  const [, , command, ...rest] = process.argv;
+  if (!command || command === "-h" || command === "--help") {
+    process.stdout.write(usage());
+    return;
+  }
+
+  try {
+    switch (command) {
+      case "create": {
+        const file = rest[0];
+        if (!file) fail("create requires a file path");
+        const doc = await createDocumentFile(file, argValue(rest, "--name"));
+        printJson({ path: path.resolve(file), id: doc.name, revision: doc.revision });
+        break;
+      }
+      case "open": {
+        const file = rest[0];
+        if (!file) fail("open requires a file path");
+        await createIfMissing(file);
+        await openEditor(path.resolve(file), rest.slice(1));
+        break;
+      }
+      case "list-frames": {
+        const file = rest[0];
+        if (!file) fail("list-frames requires a file path");
+        printJson(await listFramesOp(file));
+        break;
+      }
+      case "list-nodes": {
+        const file = rest[0];
+        if (!file) fail("list-nodes requires a file path");
+        printJson(await listNodesOp(file, argValue(rest, "--frame")));
+        break;
+      }
+      case "get-node": {
+        const [file, id] = rest;
+        if (!file || !id) fail("get-node requires <file> <id>");
+        printJson(await getNodeOp(file, id));
+        break;
+      }
+      case "add-node": {
+        const file = rest[0];
+        if (!file) fail("add-node requires a file path");
+        const created = await addNodesOp(file, [nodeInputFromFlags(rest.slice(1))], argValue(rest, "--parent"));
+        printJson(created);
+        break;
+      }
+      case "add-nodes": {
+        const file = rest[0];
+        if (!file) fail("add-nodes requires a file path");
+        const nodes = parseJsonFlag<AddNodeInput[]>(rest, "--json");
+        if (!nodes) fail("add-nodes requires --json");
+        printJson(await addNodesOp(file, nodes, argValue(rest, "--parent")));
+        break;
+      }
+      case "update-node": {
+        const [file, id] = rest;
+        if (!file || !id) fail("update-node requires <file> <id>");
+        const patch = parseJsonFlag<Record<string, unknown>>(rest, "--json") ?? patchFromFlags(rest);
+        printJson(await updateNodesOp(file, [{ id, patch }]));
+        break;
+      }
+      case "delete-node": {
+        const [file, ...ids] = rest.filter((item) => !item.startsWith("--"));
+        if (!file || ids.length === 0) fail("delete-node requires <file> <id...>");
+        printJson(await deleteNodesOp(file, ids));
+        break;
+      }
+      case "export-png": {
+        const file = rest[0];
+        const out = argValue(rest, "--out");
+        if (!file || !out) fail("export-png requires <file> --out <png>");
+        printJson(
+          await exportPngOp(file, out, {
+            frameId: argValue(rest, "--frame"),
+            nodeIds: argValue(rest, "--nodes")?.split(","),
+            scale: argValue(rest, "--scale") ? Number(argValue(rest, "--scale")) : 1,
+            transparent: flag(rest, "--transparent"),
+          }),
+        );
+        break;
+      }
+      case "export-svg": {
+        const file = rest[0];
+        const out = argValue(rest, "--out");
+        if (!file || !out) fail("export-svg requires <file> --out <svg>");
+        printJson(
+          await exportSvgOp(file, out, {
+            frameId: argValue(rest, "--frame"),
+            nodeIds: argValue(rest, "--nodes")?.split(","),
+            transparent: flag(rest, "--transparent"),
+          }),
+        );
+        break;
+      }
+      default:
+        fail(`Unknown command: ${command}\n${usage()}`);
+    }
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  }
+}
+
+function patchFromFlags(args: string[]): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  const map: Array<[string, string, "string" | "number" | "nullable"]> = [
+    ["--name", "name", "string"],
+    ["--x", "x", "number"],
+    ["--y", "y", "number"],
+    ["--width", "width", "number"],
+    ["--height", "height", "number"],
+    ["--rotation", "rotation", "number"],
+    ["--opacity", "opacity", "number"],
+    ["--fill", "fill", "nullable"],
+    ["--stroke", "stroke", "nullable"],
+    ["--stroke-width", "strokeWidth", "number"],
+    ["--corner-radius", "cornerRadius", "number"],
+    ["--content", "content", "string"],
+    ["--font-family", "fontFamily", "string"],
+    ["--font-size", "fontSize", "number"],
+    ["--font-weight", "fontWeight", "number"],
+    ["--d", "d", "string"],
+    ["--src", "src", "string"],
+  ];
+  for (const [flagName, key, kind] of map) {
+    const value = argValue(args, flagName);
+    if (value === undefined) continue;
+    if (kind === "number") patch[key] = Number(value);
+    else if (kind === "nullable") patch[key] = value === "none" || value === "null" ? null : value;
+    else patch[key] = value;
+  }
+  if (flag(args, "--hide")) patch.visible = false;
+  if (flag(args, "--show")) patch.visible = true;
+  if (flag(args, "--lock")) patch.locked = true;
+  if (flag(args, "--unlock")) patch.locked = false;
+  return patch;
+}
+
+async function createIfMissing(filePath: string): Promise<void> {
+  try {
+    await openDocumentFile(filePath);
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("File not found")) {
+      await createDocumentFile(filePath);
+      return;
+    }
+    throw error;
+  }
+}
+
+await main();

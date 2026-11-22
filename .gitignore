@@ -1,0 +1,14 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+coverage/
+*.local
+.DS_Store
+.tmp/
+tmp/
+artifacts/
+.vite/
+*.log

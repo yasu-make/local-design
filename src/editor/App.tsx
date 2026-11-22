@@ -1,0 +1,665 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DEFAULTS } from "../constants";
+import {
+  addNodes,
+  cloneDocument,
+  deleteNodes,
+  findNode,
+  firstFrame,
+  groupNodes,
+  renameNode,
+  reorderNode,
+  ungroupNode,
+  updateNodes,
+} from "../core/document";
+import { DocumentHistory } from "../core/history";
+import { frameInnerSvg } from "../core/svg";
+import type { AddNodeInput, DesignDocument, DesignNode, Frame } from "../core/types";
+import { exportViaApi, fetchDocument, fileFromLocation, putDocument, setFileInLocation, watchDocument } from "./api";
+import { Canvas } from "./Canvas";
+import { ExportDialog } from "./ExportDialog";
+import { boxFromPoints, hashString, type Point } from "./geometry";
+import { LayerPanel } from "./LayerPanel";
+import { PropertyPanel } from "./PropertyPanel";
+import { Toolbar } from "./Toolbar";
+
+export type Tool = "select" | "rect" | "ellipse" | "line" | "path" | "text" | "image";
+
+type Interaction =
+  | { type: "pan"; start: Point; pan: Point }
+  | { type: "draw"; tool: "rect" | "ellipse" | "line"; start: Point; current: Point }
+  | { type: "move"; start: Point; origins: Array<{ id: string; x: number; y: number }>; base: DesignDocument }
+  | {
+      type: "resize";
+      handle: string;
+      start: Point;
+      origin: { x: number; y: number; width: number; height: number };
+      id: string;
+      base: DesignDocument;
+    }
+  | {
+      type: "rotate";
+      id: string;
+      center: Point;
+      startAngle: number;
+      startRotation: number;
+      base: DesignDocument;
+    };
+
+export function App() {
+  const preview = new URLSearchParams(window.location.search).get("preview") === "1";
+  const [filePath, setFilePath] = useState<string | null>(fileFromLocation());
+  const [history, setHistory] = useState<DocumentHistory | null>(null);
+  const [doc, setDoc] = useState<DesignDocument | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [tool, setTool] = useState<Tool>("select");
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<Point>({ x: 80, y: 80 });
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState("準備完了");
+  const [exportOpen, setExportOpen] = useState(false);
+  const [spaceDown, setSpaceDown] = useState(false);
+  const [pathPoints, setPathPoints] = useState<Point[]>([]);
+  const [editingText, setEditingText] = useState<{ id: string; value: string } | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const interaction = useRef<Interaction | null>(null);
+  const frameEl = useRef<HTMLDivElement | null>(null);
+  const lastWritten = useRef<string>("");
+  const skipWatch = useRef(false);
+  const imageInput = useRef<HTMLInputElement | null>(null);
+  const pendingImagePoint = useRef<Point | null>(null);
+  const docRef = useRef<DesignDocument | null>(null);
+  const historyRef = useRef<DocumentHistory | null>(null);
+  const selectedRef = useRef<string[]>([]);
+  const pathRef = useRef<Point[]>([]);
+  const [, setTick] = useState(0);
+  docRef.current = doc;
+  historyRef.current = history;
+  selectedRef.current = selectedIds;
+  pathRef.current = pathPoints;
+
+  const frame = doc ? firstFrame(doc) : null;
+  const selectedNodes = useMemo(
+    () => (doc ? selectedIds.map((id) => findNode(doc, id)).filter(Boolean) as DesignNode[] : []),
+    [doc, selectedIds],
+  );
+
+  const fingerprint = (value: DesignDocument) => hashString(JSON.stringify(value));
+
+  const load = useCallback(async (path: string, resetHistory = true) => {
+    const result = await fetchDocument(path);
+    lastWritten.current = fingerprint(result.document);
+    setDoc(result.document);
+    setFilePath(result.path);
+    setFileInLocation(result.path);
+    if (resetHistory) setHistory(new DocumentHistory(result.document));
+    setDirty(false);
+    setConflict(false);
+    setStatus("読み込みました");
+  }, []);
+
+  useEffect(() => {
+    if (!filePath) return;
+    void load(filePath).catch((err: Error) => setError(err.message));
+  }, [filePath, load]);
+
+  useEffect(() => {
+    if (!filePath) return;
+    return watchDocument(filePath, () => {
+      if (skipWatch.current) return;
+      void (async () => {
+        try {
+          const result = await fetchDocument(filePath);
+          if (fingerprint(result.document) === lastWritten.current) return;
+          if (dirty) {
+            setConflict(true);
+            setError("ファイルが外部で更新されました。読み直すと未保存の変更は失われます。");
+            return;
+          }
+          lastWritten.current = fingerprint(result.document);
+          setDoc(result.document);
+          setHistory(new DocumentHistory(result.document));
+          setStatus("外部の変更を読み込みました");
+        } catch (err) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
+      })();
+    });
+  }, [filePath, dirty]);
+
+  const save = useCallback(
+    async (next = doc) => {
+      if (!filePath || !next) return;
+      setSaving(true);
+      try {
+        skipWatch.current = true;
+        await putDocument(filePath, next);
+        lastWritten.current = fingerprint(next);
+        setDirty(false);
+        setStatus("保存しました");
+        setError(null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "保存に失敗しました。もう一度保存してください。");
+      } finally {
+        setSaving(false);
+        setTimeout(() => {
+          skipWatch.current = false;
+        }, DEFAULTS.watchDebounceMs + 50);
+      }
+    },
+    [doc, filePath],
+  );
+
+  useEffect(() => {
+    if (!dirty || !doc) return;
+    const timer = setTimeout(() => {
+      void save(doc);
+    }, DEFAULTS.autosaveMs);
+    return () => clearTimeout(timer);
+  }, [dirty, doc, save]);
+
+  const commit = (next: DesignDocument) => {
+    const currentHistory = historyRef.current;
+    if (!currentHistory) {
+      setDoc(next);
+      return;
+    }
+    currentHistory.commit(next);
+    setDoc(next);
+    setDirty(true);
+  };
+
+  const finishDrag = (next: DesignDocument) => {
+    commit(next);
+  };
+
+  const applyToolShortcut = useCallback((event: KeyboardEvent) => {
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+    const meta = event.metaKey || event.ctrlKey;
+    const current = docRef.current;
+    const currentHistory = historyRef.current;
+    const selected = selectedRef.current;
+    const points = pathRef.current;
+    if (meta && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      void save();
+      return;
+    }
+    if (meta && event.key.toLowerCase() === "z") {
+      event.preventDefault();
+      if (!currentHistory) return;
+      const next = event.shiftKey ? currentHistory.redo() : currentHistory.undo();
+      setDoc(cloneDocument(next));
+      setDirty(true);
+      return;
+    }
+    if (meta && event.key.toLowerCase() === "g") {
+      event.preventDefault();
+      if (!current) return;
+      if (event.shiftKey) {
+        if (selected[0]) commit(ungroupNode(current, selected[0]));
+      } else if (selected.length) {
+        const { document, group } = groupNodes(current, selected);
+        commit(document);
+        setSelectedIds([group.id]);
+      }
+      return;
+    }
+    if (event.key === " ") {
+      setSpaceDown(true);
+    }
+    if (event.key === "Delete" || event.key === "Backspace") {
+      if (!current || selected.length === 0) return;
+      commit(deleteNodes(current, selected));
+      setSelectedIds([]);
+    }
+    if (event.key === "Enter" && points.length >= 2 && current) {
+      const built = buildPath(current, points);
+      commit(built.document);
+      setSelectedIds(built.nodes.map((node) => node.id));
+      setPathPoints([]);
+      setTool("select");
+    }
+    if (event.key === "Escape") {
+      setPathPoints([]);
+      setEditingText(null);
+      setTool("select");
+    }
+    const map: Record<string, Tool> = { v: "select", r: "rect", o: "ellipse", l: "line", p: "path", t: "text" };
+    const nextTool = map[event.key.toLowerCase()];
+    if (nextTool && !meta) setTool(nextTool);
+  }, [save]);
+
+  useEffect(() => {
+    const up = (event: KeyboardEvent) => {
+      if (event.key === " ") setSpaceDown(false);
+    };
+    window.addEventListener("keydown", applyToolShortcut);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", applyToolShortcut);
+      window.removeEventListener("keyup", up);
+    };
+  }, [applyToolShortcut]);
+
+  const pointFromEvent = (event: { clientX: number; clientY: number }): Point | null => {
+    if (!frameEl.current) return null;
+    return {
+      x: (event.clientX - frameEl.current.getBoundingClientRect().left) / zoom,
+      y: (event.clientY - frameEl.current.getBoundingClientRect().top) / zoom,
+    };
+  };
+
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!doc || !frame) return;
+    (event.currentTarget as HTMLDivElement).setPointerCapture(event.pointerId);
+    const point = pointFromEvent(event);
+    if (!point) return;
+    if (spaceDown || event.button === 1) {
+      interaction.current = { type: "pan", start: { x: event.clientX, y: event.clientY }, pan };
+      return;
+    }
+    const handle = (event.target as HTMLElement).closest("[data-handle]") as HTMLElement | null;
+    if (tool === "select" && handle) {
+      const id = handle.dataset.nodeId;
+      const handleId = handle.dataset.handle;
+      const node = id ? findNode(doc, id) : undefined;
+      if (!id || !handleId || !node || node.locked) return;
+      if (handleId === "rotate") {
+        const center = { x: node.x + node.width / 2, y: node.y + node.height / 2 };
+        interaction.current = {
+          type: "rotate",
+          id,
+          center,
+          startAngle: Math.atan2(point.y - center.y, point.x - center.x),
+          startRotation: node.rotation,
+          base: doc,
+        };
+        return;
+      }
+      interaction.current = {
+        type: "resize",
+        handle: handleId,
+        start: point,
+        origin: { x: node.x, y: node.y, width: node.width, height: node.height },
+        id,
+        base: doc,
+      };
+      return;
+    }
+    if (tool === "rect" || tool === "ellipse" || tool === "line") {
+      interaction.current = { type: "draw", tool, start: point, current: point };
+      return;
+    }
+    if (tool === "path") {
+      const nextPoints = [...pathPoints, point];
+      if (event.detail === 2 && nextPoints.length >= 2) {
+        const built = buildPath(doc, nextPoints);
+        commit(built.document);
+        setSelectedIds(built.nodes.map((node) => node.id));
+        setPathPoints([]);
+        setTool("select");
+        return;
+      }
+      setPathPoints(nextPoints);
+      return;
+    }
+    if (tool === "text") {
+      const { document, nodes } = addNodes(doc, [
+        { type: "text", x: point.x, y: point.y, width: 160, height: 24, content: DEFAULTS.textContent },
+      ]);
+      commit(document);
+      setSelectedIds([nodes[0].id]);
+      setEditingText({ id: nodes[0].id, value: DEFAULTS.textContent });
+      setTool("select");
+      return;
+    }
+    if (tool === "image") {
+      pendingImagePoint.current = point;
+      imageInput.current?.click();
+      return;
+    }
+    const nodeEl = (event.target as HTMLElement).closest("[data-node-id]") as HTMLElement | null;
+    const id = nodeEl?.getAttribute("data-node-id");
+    if (id) {
+      const node = findNode(doc, id);
+      if (node?.locked) return;
+      const nextIds = event.shiftKey ? Array.from(new Set([...selectedIds, id])) : [id];
+      setSelectedIds(nextIds);
+      const origins = nextIds
+        .map((nodeId) => findNode(doc, nodeId))
+        .filter(Boolean)
+        .map((node) => ({ id: node!.id, x: node!.x, y: node!.y }));
+      interaction.current = { type: "move", start: point, origins, base: doc };
+      if (event.detail === 2 && node?.type === "text") {
+        setEditingText({ id: node.id, value: node.content });
+      }
+      return;
+    }
+    setSelectedIds([]);
+  };
+
+  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!doc) return;
+    const current = interaction.current;
+    if (!current) {
+      if (tool === "path" && pathPoints.length) {
+        /* preview is pathPoints only */
+      }
+      return;
+    }
+    if (current.type === "pan") {
+      setPan({
+        x: current.pan.x + (event.clientX - current.start.x),
+        y: current.pan.y + (event.clientY - current.start.y),
+      });
+      return;
+    }
+    const point = pointFromEvent(event);
+    if (!point) return;
+    if (current.type === "draw") {
+      interaction.current = { ...current, current: point };
+      setTick((value) => value + 1);
+      return;
+    }
+    if (current.type === "move") {
+      const dx = point.x - current.start.x;
+      const dy = point.y - current.start.y;
+      setDoc(
+        updateNodes(
+          current.base,
+          current.origins.map((origin) => ({ id: origin.id, patch: { x: origin.x + dx, y: origin.y + dy } })),
+        ),
+      );
+      return;
+    }
+    if (current.type === "resize") {
+      const dx = point.x - current.start.x;
+      const dy = point.y - current.start.y;
+      let { x, y, width, height } = current.origin;
+      if (current.handle.includes("w")) {
+        x += dx;
+        width -= dx;
+      }
+      if (current.handle.includes("e")) width += dx;
+      if (current.handle.includes("n")) {
+        y += dy;
+        height -= dy;
+      }
+      if (current.handle.includes("s")) height += dy;
+      if (width < 1) {
+        x += width - 1;
+        width = 1;
+      }
+      if (height < 1) {
+        y += height - 1;
+        height = 1;
+      }
+      setDoc(updateNodes(current.base, [{ id: current.id, patch: { x, y, width, height } }]));
+      return;
+    }
+    if (current.type === "rotate") {
+      const angle = Math.atan2(point.y - current.center.y, point.x - current.center.x);
+      const rotation = current.startRotation + ((angle - current.startAngle) * 180) / Math.PI;
+      setDoc(updateNodes(current.base, [{ id: current.id, patch: { rotation } }]));
+    }
+  };
+
+  const onPointerUp = () => {
+    const current = interaction.current;
+    interaction.current = null;
+    if (!doc || !current) return;
+    if (current.type === "draw") {
+      const box = boxFromPoints(current.start, current.current);
+      const input: AddNodeInput =
+        current.tool === "line"
+          ? {
+              type: "line",
+              x: current.start.x,
+              y: current.start.y,
+              width: current.current.x - current.start.x,
+              height: current.current.y - current.start.y,
+            }
+          : { type: current.tool, ...box };
+      const { document, nodes } = addNodes(doc, [input]);
+      commit(document);
+      setSelectedIds(nodes.map((node) => node.id));
+      setTool("select");
+      return;
+    }
+    if (current.type === "move" || current.type === "resize" || current.type === "rotate") {
+      if (doc) finishDrag(doc);
+    }
+  };
+
+  const onWheel = (event: React.WheelEvent<HTMLDivElement>) => {
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      const next = Math.min(8, Math.max(0.1, zoom * (event.deltaY > 0 ? 0.9 : 1.1)));
+      setZoom(next);
+    } else {
+      setPan((prev) => ({ x: prev.x - event.deltaX, y: prev.y - event.deltaY }));
+    }
+  };
+
+  const draftBox =
+    interaction.current?.type === "draw" && interaction.current.tool !== "line"
+      ? boxFromPoints(interaction.current.start, interaction.current.current)
+      : interaction.current?.type === "draw"
+        ? boxFromPoints(interaction.current.start, interaction.current.current)
+        : null;
+
+  const onImageChosen = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !doc) return;
+    const src = await fileToDataUrl(file);
+    const point = pendingImagePoint.current ?? { x: 40, y: 40 };
+    const { document, nodes } = addNodes(doc, [
+      { type: "image", x: point.x, y: point.y, width: 160, height: 120, src },
+    ]);
+    commit(document);
+    setSelectedIds(nodes.map((node) => node.id));
+    setTool("select");
+  };
+
+  if (!filePath) {
+    return (
+      <div className="start">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const value = String(new FormData(event.currentTarget).get("path") ?? "").trim();
+            if (value) setFilePath(value);
+          }}
+        >
+          <h1>local-design</h1>
+          <p>ドキュメントのパスを指定して開きます。無い場合は新規作成します。</p>
+          <input name="path" data-testid="open-path" placeholder="/path/to/file.design.json" required />
+          <button type="submit" data-testid="open-button">
+            開く
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  if (!doc || !frame || !history) {
+    return <div className="start">読み込み中…</div>;
+  }
+
+  return (
+    <div className={`app ${preview ? "preview" : ""}`}>
+      {preview ? null : (
+        <Toolbar
+          tool={tool}
+          filePath={filePath}
+          canUndo={history.canUndo}
+          canRedo={history.canRedo}
+          onTool={setTool}
+          onUndo={() => {
+            setDoc(cloneDocument(history.undo()));
+            setDirty(true);
+          }}
+          onRedo={() => {
+            setDoc(cloneDocument(history.redo()));
+            setDirty(true);
+          }}
+          onSave={() => void save()}
+          onGroup={() => {
+            if (!selectedIds.length) return;
+            const { document, group } = groupNodes(doc, selectedIds);
+            commit(document);
+            setSelectedIds([group.id]);
+          }}
+          onUngroup={() => {
+            if (!selectedIds[0]) return;
+            commit(ungroupNode(doc, selectedIds[0]));
+          }}
+          onExport={() => setExportOpen(true)}
+        />
+      )}
+      <div className="workspace">
+        {preview ? null : (
+          <LayerPanel
+            frame={frame}
+            selectedIds={selectedIds}
+            onSelect={(id, additive) => setSelectedIds((prev) => (additive ? Array.from(new Set([...prev, id])) : [id]))}
+            onRename={(id, name) => commit(renameNode(doc, id, name))}
+            onToggleVisible={(id) => {
+              const node = findNode(doc, id);
+              if (node) commit(updateNodes(doc, [{ id, patch: { visible: !node.visible } }]));
+            }}
+            onToggleLocked={(id) => {
+              const node = findNode(doc, id);
+              if (node) commit(updateNodes(doc, [{ id, patch: { locked: !node.locked } }]));
+            }}
+            onReorder={(id, direction) => commit(reorderNode(doc, id, direction))}
+          />
+        )}
+        <Canvas
+          frame={frame}
+          selected={preview ? [] : selectedNodes}
+          tool={tool}
+          zoom={preview ? 1 : zoom}
+          pan={preview ? { x: 0, y: 0 } : pan}
+          spaceDown={spaceDown}
+          draftBox={draftBox}
+          pathDraft={pathPoints}
+          editingText={editingText}
+          onViewportPointerDown={onPointerDown}
+          onViewportPointerMove={onPointerMove}
+          onViewportPointerUp={onPointerUp}
+          onWheel={onWheel}
+          onFrameEl={(el) => {
+            frameEl.current = el;
+          }}
+          onTextChange={(value) => setEditingText((prev) => (prev ? { ...prev, value } : prev))}
+          onTextCommit={() => {
+            if (!editingText) return;
+            commit(updateNodes(doc, [{ id: editingText.id, patch: { content: editingText.value } }]));
+            setEditingText(null);
+          }}
+        />
+        {preview ? null : (
+          <PropertyPanel
+            frame={frame}
+            node={selectedNodes[0] ?? null}
+            zoom={zoom}
+            onChange={(id, patch) => commit(updateNodes(doc, [{ id, patch }]))}
+            onFrameChange={(patch) => {
+              const next = cloneDocument(doc);
+              Object.assign(firstFrame(next), patch);
+              commit(next);
+            }}
+          />
+        )}
+      </div>
+      {preview ? null : (
+        <footer className="status">
+          <span data-testid="status-text">{saving ? "保存中…" : dirty ? "未保存" : status}</span>
+          {error ? (
+            <span className="error" data-testid="error-text">
+              {error}
+              {conflict ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void load(filePath, true);
+                    setError(null);
+                  }}
+                >
+                  読み直す
+                </button>
+              ) : null}
+            </span>
+          ) : null}
+        </footer>
+      )}
+      {exportOpen ? (
+        <ExportDialog
+          defaultOut={filePath.replace(/\.design\.json$/i, ".png")}
+          hasSelection={selectedIds.length > 0}
+          onClose={() => setExportOpen(false)}
+          onExport={async (opts) => {
+            try {
+              const outPath = opts.outPath;
+              await exportViaApi(opts.kind, {
+                path: filePath,
+                outPath,
+                frameId: frame.id,
+                nodeIds: opts.target === "selection" ? selectedIds : undefined,
+                scale: opts.scale,
+                transparent: opts.transparent,
+              });
+              setExportOpen(false);
+              setStatus(`書き出しました: ${outPath}`);
+            } catch (err) {
+              setError(err instanceof Error ? err.message : "書き出しに失敗しました。出力先を確認してもう一度試してください。");
+            }
+          }}
+        />
+      ) : null}
+      <input ref={imageInput} type="file" accept="image/*" hidden onChange={(event) => void onImageChosen(event)} />
+      {preview ? <PreviewMarker svg={frameInnerSvg(frame)} /> : null}
+    </div>
+  );
+}
+
+function PreviewMarker({ svg }: { svg: string }) {
+  return (
+    <span data-testid="preview-svg-len" hidden>
+      {svg.length}
+    </span>
+  );
+}
+
+function buildPath(current: DesignDocument, points: Point[]) {
+  const xs = points.map((point) => point.x);
+  const ys = points.map((point) => point.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return addNodes(current, [
+    {
+      type: "path",
+      x,
+      y,
+      width: Math.max(1, Math.max(...xs) - x),
+      height: Math.max(1, Math.max(...ys) - y),
+      d: points.map((point, index) => `${index === 0 ? "M" : "L"} ${point.x - x} ${point.y - y}`).join(" "),
+    },
+  ]);
+}
+
+function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("画像の読み込みに失敗しました"));
+    reader.readAsDataURL(file);
+  });
+}
+
+export type { Frame };
