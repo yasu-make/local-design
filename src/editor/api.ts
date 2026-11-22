@@ -39,6 +39,25 @@ export async function exportViaApi(
   return body;
 }
 
+export async function exportAllViaApi(payload: {
+  path: string;
+  outDir: string;
+  formats?: Array<"png" | "svg">;
+  scales?: number[];
+  frameIds?: string[];
+  pattern?: string;
+  transparent?: boolean;
+}): Promise<{ files: Array<{ outPath: string }> }> {
+  const res = await fetch("/api/export/all", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error ?? COPY.exportFailed);
+  return body;
+}
+
 export function watchDocument(file: string, onChange: () => void): () => void {
   const source = new EventSource(`/api/events?file=${encodeURIComponent(file)}`);
   source.onmessage = (event) => {

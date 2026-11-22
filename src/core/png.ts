@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { Resvg } from "@resvg/resvg-js";
 import { requireFrame } from "./document.js";
+import { embedFrameImages } from "./images.js";
 import { frameToSvg } from "./svg.js";
 import type { DesignDocument, Frame } from "./types.js";
 
@@ -9,6 +10,7 @@ export interface PngExportOptions {
   nodeIds?: string[];
   scale?: number;
   transparent?: boolean;
+  documentPath?: string;
 }
 
 export function rasterizeSvg(svg: string, scale = 1, background?: string): Buffer {
@@ -28,14 +30,26 @@ export function exportFramePng(frame: Frame, options: PngExportOptions = {}): Bu
   const svg = frameToSvg(frame, {
     transparent: options.transparent ?? false,
     selectionOnly: options.nodeIds,
+    documentPath: options.documentPath,
+    imageHrefMode: "embed",
   });
   const background = options.transparent ? undefined : (frame.fill ?? "#ffffff");
   return rasterizeSvg(svg, scale, options.transparent ? undefined : background);
 }
 
+export async function exportFramePngAsync(frame: Frame, options: PngExportOptions = {}): Promise<Buffer> {
+  const prepared = options.documentPath ? await embedFrameImages(frame, options.documentPath) : frame;
+  return exportFramePng(prepared, { ...options, documentPath: undefined });
+}
+
 export function exportDocumentPng(doc: DesignDocument, options: PngExportOptions = {}): Buffer {
   const frame = requireFrame(doc, options.frameId);
   return exportFramePng(frame, options);
+}
+
+export async function exportDocumentPngAsync(doc: DesignDocument, options: PngExportOptions = {}): Promise<Buffer> {
+  const frame = requireFrame(doc, options.frameId);
+  return exportFramePngAsync(frame, options);
 }
 
 export async function writePngFile(outPath: string, png: Buffer): Promise<void> {

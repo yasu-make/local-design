@@ -46,24 +46,35 @@ Cursor (`~/.cursor/mcp.json`):
 
 ビルド後は `node dist/mcp/index.js` でも同じです。
 
+## 座標と既定値（エージェント向け）
+
+- 原点は親（フレームまたはグループ）の左上です。
+- ノードの `x` `y` は、親座標におけるローカル原点です。省略時は **0,0** です（40,40 にはしません）。
+- `path.d` と線の `x1,y1,x2,y2` は **ノードローカル座標** です。`x=0,y=0` なら親座標と一致します。
+- `width` `height` は選択ハンドル用の箱です。描画のクリップには使いません。線のストロークは箱の外にはみ出して描画されます。
+- **新規ノードの `stroke` は種類を問わず `null`（線なし）** です。指定しない限り 2px の `#222222` は付きません。線や塗りなしパスは `stroke` をセットするまで見えません。
+- `strokeWidth` の既定は 1 です。`stroke` が `null` のあいだは使いません。
+- 塗り（rect / ellipse）の既定は `#4A90D9`。path の塗り既定は `null`。
+
 ## CLI 例
 
 ```bash
-npx tsx src/cli/index.ts create ./poster.design.json --name ポスター
-npx tsx src/cli/index.ts add-node ./poster.design.json --type rect --x 40 --y 40 --width 120 --height 80 --fill '#4A90D9'
-npx tsx src/cli/index.ts add-node ./poster.design.json --type text --x 40 --y 140 --content '見出し'
-npx tsx src/cli/index.ts list-nodes ./poster.design.json
-npx tsx src/cli/index.ts group ./poster.design.json <id> <id>
-npx tsx src/cli/index.ts ungroup ./poster.design.json <group-id>
-npx tsx src/cli/index.ts add-frame ./poster.design.json --name 'Frame 2'
-npx tsx src/cli/index.ts export-png ./poster.design.json --out ./poster.png --scale 2 --transparent
-npx tsx src/cli/index.ts export-svg ./poster.design.json --out ./poster.svg --nodes <id>
-npx tsx src/cli/index.ts open ./poster.design.json
+npx tsx src/cli/index.ts create ./icon.design.json --name Gem --width 512 --height 512 --fill none
+npx tsx src/cli/index.ts add-frame ./icon.design.json --name 'Frame 2' --width 512 --height 512 --fill none
+npx tsx src/cli/index.ts update-frame ./icon.design.json <frame-id> --width 512 --height 512 --fill none
+npx tsx src/cli/index.ts add-node ./icon.design.json --type rect --x 40 --y 40 --width 120 --height 80 --fill '#4A90D9'
+npx tsx src/cli/index.ts add-node ./icon.design.json --type path --json '{"type":"path","d":"M 0 0 L 40 40","stroke":"#222222","strokeWidth":8,"strokeAlign":"outside"}'
+npx tsx src/cli/index.ts duplicate ./icon.design.json <id> --dx 24 --dy 24
+npx tsx src/cli/index.ts boolean ./icon.design.json union <id> <id>
+npx tsx src/cli/index.ts export-all ./icon.design.json --out-dir ./out --formats png,svg --scales 1,2 --transparent
+npx tsx src/cli/index.ts open ./icon.design.json
 ```
+
+`create --no-frame` で空のページだけ作れます。そのあと `add-frame` してください。
 
 ## エディタ
 
-ツールバーは Select / Rectangle / Ellipse / Line / Pen / Text / Image のアイコン（ツールチップ付き）です。操作は Undo / Redo / Group / Ungroup / Save / Export。左パネルは Frames と Layers、右パネルは Properties。書き出しダイアログは Export です。
+ツールバーは Select / Rectangle / Ellipse / Line / Pen / Text / Image のアイコン（ツールチップ付き）です。操作は Undo / Redo / Group / Ungroup / Duplicate / Save / Export。左パネルは Frames と Layers、右パネルは Properties。書き出しダイアログは Export（単体と All frames）です。
 
 - 未保存はステータスバーに Unsaved と出ます。
 - 外部でファイルが変わると警告し、Reload で読み直します。未保存の変更は破棄されます。
@@ -71,17 +82,72 @@ npx tsx src/cli/index.ts open ./poster.design.json
 
 ## ファイル形式
 
-1 ファイル = 1 文書。拡張子は `.design.json`。SVG に近い JSON です。
+1 ファイル = 1 文書。拡張子は `.design.json`。SVG に近い JSON です。`version` は `1` のままです。既存の v0.1 文書は追加フィールドなしでも開けます。
 
 - `version` / `name` / `revision`
 - `pages[]` → `frames[]`（アートボード）→ `children[]`（ノード）
+- フレーム: `id` `name` `x` `y` `width` `height` `fill`（`null` で透明）
 - ノード種別: `rect` `ellipse` `line` `path` `text` `image` `group`
-- 共通: `id` `name` `x` `y` `width` `height` `rotation` `opacity` `visible` `locked`
-- 塗り・線は `#RGB` / `#RRGGBB` / `#RRGGBBAA` または `null`
+- 共通: `id` `name` `x` `y` `width` `height` `rotation` `scaleX` `scaleY` `opacity` `visible` `locked` `effects` `strokeAlign` `strokeLineJoin` `strokeLineCap`
+- 塗り・線 (`fill` / `stroke`):
+  - ソリッド: `#RGB` / `#RRGGBB` / `#RRGGBBAA`
+  - なし: `null`
+  - 線形: `{ "type": "linear", "angle": 90, "stops": [{ "offset": 0, "color": "#fff" }, { "offset": 1, "color": "#00f" }] }`
+    - `angle` は度。0 が左→右、90 が上→下。`x1,y1,x2,y2`（0–1）を直接指定してもよい
+  - 放射: `{ "type": "radial", "cx": 0.35, "cy": 0.3, "r": 0.7, "stops": [...] }`
+- `strokeAlign`: `inside` | `center`（既定）| `outside`
+- `strokeLineJoin`: `miter` | `round` | `bevel`、`strokeLineCap`: `butt` | `round` | `square`
+- `effects`（`blur` は SVG の `stdDeviation`）:
+  - `{ "type": "dropShadow", "x": 0, "y": 6, "blur": 8, "spread": 0, "color": "#000000", "opacity": 0.45 }`
+  - `{ "type": "outerGlow", "blur": 10, "spread": 2, "color": "#6EC8FF", "opacity": 0.85 }`
+  - `{ "type": "innerShadow", "x": 0, "y": 4, "blur": 6, "color": "#000000", "opacity": 0.35 }`
+  - `{ "type": "innerGlow", "blur": 8, "color": "#FFFFFF", "opacity": 0.55 }`
+  - `{ "type": "layerBlur", "blur": 4 }`
+- グループ:
+  - `rotation` / `scaleX` / `scaleY` は子全体の変換
+  - `outline`: `{ "stroke": "#222222", "strokeWidth": 10, "strokeLineJoin": "round" }` で子の和集合シルエットの外側ストローク
+  - `clip: true` で **先頭の子が残りをマスク**（先頭は描画しない）
 - `path.d` はノードローカル座標の SVG パス
-- `image.src` は data URL または文書からの相対パス
+- `image.src` は data URL、または **文書ファイルからの相対パス**（書き出し時に埋め込み、エディタでは `/api/asset` 経由）
 
-既定値で未確定のものは `src/constants.ts` に集約しています。新規ノード名の既定は Rectangle / Ellipse / Line / Path / Text / Image / Group、文書名は Untitled、フレームは Frame 1 です。
+既定値は `src/constants.ts` に集約しています。
+
+## アイコンの作り方（エージェント向け）
+
+Roblox シミュレーター風の厚塗りアイコンは、次の順が安定します。
+
+1. `create_document` で **512×512、`fill: null`（透明）** のフレームを 1 つだけ作る。既定の 800×600 白フレームは使わない。
+2. 形は `rect` / `ellipse` / `path` を重ね、`boolean_op` の `union` / `subtract` で 1 つの path にする。
+3. 塗りは放射グラデーション（ハイライトを `cx,cy` でずらす）か線形グラデーション。`stroke` は `null` のまま。
+4. その path を `group_nodes` し、グループに:
+   - `outline`: 太い暗色（例 `#1a1a1a`、幅 12–20、`strokeLineJoin: "round"`）
+   - `effects`: `outerGlow`（色は塗りに合わせる）と、必要なら `innerShadow`
+5. 光沢は別の楕円をグループに入れ、`clip: true` の子グループで本体にクリップする。
+6. `export_all` で PNG 1x/2x と SVG を同じフォルダへ。パターン既定は `{name}@{scale}x.{ext}`。
+
+MCP の例（要点）:
+
+```json
+{
+  "path": "/tmp/gem.design.json",
+  "name": "Gem",
+  "frame": { "name": "Gem", "width": 512, "height": 512, "fill": null }
+}
+```
+
+```json
+{
+  "id": "<group-id>",
+  "patch": {
+    "outline": { "stroke": "#1a1a1a", "strokeWidth": 18, "strokeLineJoin": "round" },
+    "effects": [{ "type": "outerGlow", "blur": 14, "spread": 2, "color": "#7ad7ff", "opacity": 0.9 }]
+  }
+}
+```
+
+`boolean_op` のオペランドは同じ親の兄弟である必要があります。`subtract` は先頭 id から残りを引きます。
+
+作例（グラデーション + グループアウトライン + グロー）は `docs/samples/` にあります。
 
 ## 同時編集
 

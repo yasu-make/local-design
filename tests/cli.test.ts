@@ -139,5 +139,21 @@ describe("CLI", () => {
     expect(svg).not.toContain("<image");
     expect(svg).not.toMatch(/data-frame-bg/);
   });
+
+  it("creates a sized transparent frame and batch-exports", async () => {
+    const file = await tempFile("cli-icon.design.json");
+    const created = JSON.parse(
+      (await runCli(["create", file, "--name", "Icon", "--width", "512", "--height", "512", "--fill", "none"])).stdout,
+    ) as { frames: Array<{ width: number; height: number; fill: string | null }> };
+    expect(created.frames[0].width).toBe(512);
+    expect(created.frames[0].height).toBe(512);
+    expect(created.frames[0].fill).toBeNull();
+    await runCli(["add-node", file, "--type", "ellipse", "--x", "80", "--y", "80", "--width", "352", "--height", "352", "--fill", "#3b82f6"]);
+    const outDir = path.join(path.dirname(file), "batch");
+    const batch = JSON.parse(
+      (await runCli(["export-all", file, "--out-dir", outDir, "--formats", "png,svg", "--scales", "1,2", "--transparent"])).stdout,
+    ) as { files: Array<{ outPath: string }> };
+    expect(batch.files).toHaveLength(3);
+  });
 });
 

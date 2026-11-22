@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
-import type { DesignNode, Frame } from "../core/types";
+import type { DesignNode, Frame, Outline, Paint } from "../core/types";
 import { COPY } from "./copy";
+import { ColorRow, PaintField } from "./PaintField";
+import { EffectsField } from "./EffectsField";
 
 interface Props {
   frame: Frame;
@@ -51,6 +53,26 @@ export function PropertyPanel({ frame, node, zoom, onChange, onFrameChange }: Pr
                   onChange={(rotation) => onChange(node.id, { rotation })}
                 />
               </Field>
+              <Field label={COPY.scaleX} htmlFor="prop-sx">
+                <Num
+                  id="prop-sx"
+                  testId="prop-scale-x"
+                  label={COPY.scaleX}
+                  value={node.scaleX ?? 1}
+                  step={0.05}
+                  onChange={(scaleX) => onChange(node.id, { scaleX })}
+                />
+              </Field>
+              <Field label={COPY.scaleY} htmlFor="prop-sy">
+                <Num
+                  id="prop-sy"
+                  testId="prop-scale-y"
+                  label={COPY.scaleY}
+                  value={node.scaleY ?? 1}
+                  step={0.05}
+                  onChange={(scaleY) => onChange(node.id, { scaleY })}
+                />
+              </Field>
             </div>
           </Section>
           <Section title={COPY.appearance}>
@@ -69,7 +91,7 @@ export function PropertyPanel({ frame, node, zoom, onChange, onFrameChange }: Pr
           </Section>
           {"fill" in node && node.type !== "group" && node.type !== "line" && node.type !== "image" ? (
             <Section title={COPY.fill}>
-              <Color
+              <PaintField
                 id="prop-fill"
                 testId="prop-fill"
                 value={node.fill}
@@ -79,7 +101,7 @@ export function PropertyPanel({ frame, node, zoom, onChange, onFrameChange }: Pr
           ) : null}
           {"stroke" in node && node.type !== "group" ? (
             <Section title={COPY.stroke}>
-              <Color
+              <PaintField
                 id="prop-stroke"
                 testId="prop-stroke"
                 value={node.stroke}
@@ -95,7 +117,89 @@ export function PropertyPanel({ frame, node, zoom, onChange, onFrameChange }: Pr
                     onChange={(strokeWidth) => onChange(node.id, { strokeWidth })}
                   />
                 </Field>
+                <Field label={COPY.strokeAlign} htmlFor="prop-sa" wide>
+                  <select
+                    id="prop-sa"
+                    data-testid="prop-stroke-align"
+                    value={node.strokeAlign ?? "center"}
+                    onChange={(event) => onChange(node.id, { strokeAlign: event.target.value })}
+                  >
+                    <option value="inside">{COPY.alignInside}</option>
+                    <option value="center">{COPY.alignCenter}</option>
+                    <option value="outside">{COPY.alignOutside}</option>
+                  </select>
+                </Field>
+                <Field label={COPY.strokeJoin} htmlFor="prop-sj">
+                  <select
+                    id="prop-sj"
+                    data-testid="prop-stroke-join"
+                    value={node.strokeLineJoin ?? "miter"}
+                    onChange={(event) => onChange(node.id, { strokeLineJoin: event.target.value })}
+                  >
+                    <option value="miter">{COPY.joinMiter}</option>
+                    <option value="round">{COPY.joinRound}</option>
+                    <option value="bevel">{COPY.joinBevel}</option>
+                  </select>
+                </Field>
+                <Field label={COPY.strokeCap} htmlFor="prop-sc">
+                  <select
+                    id="prop-sc"
+                    data-testid="prop-stroke-cap"
+                    value={node.strokeLineCap ?? "butt"}
+                    onChange={(event) => onChange(node.id, { strokeLineCap: event.target.value })}
+                  >
+                    <option value="butt">{COPY.capButt}</option>
+                    <option value="round">{COPY.capRound}</option>
+                    <option value="square">{COPY.capSquare}</option>
+                  </select>
+                </Field>
               </div>
+            </Section>
+          ) : null}
+          {node.type === "group" ? (
+            <Section title={COPY.outline}>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  data-testid="prop-outline-enabled"
+                  checked={Boolean(node.outline)}
+                  onChange={(event) =>
+                    onChange(node.id, {
+                      outline: event.target.checked
+                        ? ({ stroke: "#222222", strokeWidth: 10, strokeLineJoin: "round" } satisfies Outline)
+                        : null,
+                    })
+                  }
+                />
+                {COPY.outlineEnable}
+              </label>
+              {node.outline ? (
+                <>
+                  <PaintField
+                    id="prop-outline"
+                    testId="prop-outline"
+                    value={node.outline.stroke}
+                    onChange={(stroke) => onChange(node.id, { outline: { ...node.outline, stroke } })}
+                  />
+                  <Num
+                    id="prop-outline-w"
+                    testId="prop-outline-width"
+                    label={COPY.strokeWidth}
+                    value={node.outline.strokeWidth}
+                    onChange={(strokeWidth) => onChange(node.id, { outline: { ...node.outline, strokeWidth } })}
+                  />
+                </>
+              ) : null}
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  data-testid="prop-clip"
+                  checked={Boolean(node.clip)}
+                  onChange={(event) => onChange(node.id, { clip: event.target.checked })}
+                />
+                {COPY.clip}
+              </label>
+              <p className="hint">{COPY.clipHelp}</p>
             </Section>
           ) : null}
           {node.type === "rect" ? (
@@ -156,6 +260,9 @@ export function PropertyPanel({ frame, node, zoom, onChange, onFrameChange }: Pr
               </div>
             </Section>
           ) : null}
+          <Section title={COPY.effects}>
+            <EffectsField value={node.effects ?? []} onChange={(effects) => onChange(node.id, { effects })} />
+          </Section>
         </div>
       ) : (
         <div className="props">
@@ -170,8 +277,28 @@ export function PropertyPanel({ frame, node, zoom, onChange, onFrameChange }: Pr
                   onChange={(event) => onFrameChange({ name: event.target.value })}
                 />
               </Field>
+              <div className="prop-grid">
+                <Field label={COPY.width} htmlFor="frame-w">
+                  <Num
+                    id="frame-w"
+                    testId="frame-width"
+                    label={COPY.widthFull}
+                    value={frame.width}
+                    onChange={(width) => onFrameChange({ width })}
+                  />
+                </Field>
+                <Field label={COPY.height} htmlFor="frame-h">
+                  <Num
+                    id="frame-h"
+                    testId="frame-height"
+                    label={COPY.heightFull}
+                    value={frame.height}
+                    onChange={(height) => onFrameChange({ height })}
+                  />
+                </Field>
+              </div>
               <Field label={COPY.fill} htmlFor="frame-fill" wide>
-                <Color
+                <ColorRow
                   id="frame-fill"
                   testId="frame-fill"
                   value={frame.fill}
@@ -247,33 +374,4 @@ function Num({
   );
 }
 
-function Color({
-  id,
-  testId,
-  value,
-  onChange,
-}: {
-  id: string;
-  testId: string;
-  value: string | null;
-  onChange: (value: string | null) => void;
-}) {
-  const hex = value && /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/.test(value) ? value : "#000000";
-  return (
-    <span className="color-field">
-      <input
-        type="color"
-        aria-label={COPY.color}
-        value={hex.length === 4 ? `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}` : hex}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      <input
-        id={id}
-        data-testid={testId}
-        value={value ?? ""}
-        placeholder={COPY.none}
-        onChange={(event) => onChange(event.target.value.trim() === "" ? null : event.target.value)}
-      />
-    </span>
-  );
-}
+export type { Paint };

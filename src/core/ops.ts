@@ -4,8 +4,10 @@ import { DEFAULTS } from "../constants.js";
 import {
   addFrame as addFrameToDoc,
   addNodes as addNodesToDoc,
+  booleanNodes as booleanNodesInDoc,
   createEmptyDocument,
   deleteNodes as deleteNodesFromDoc,
+  duplicateNodes as duplicateNodesInDoc,
   findNode,
   firstFrame,
   groupNodes as groupNodesInDoc,
@@ -13,17 +15,37 @@ import {
   listNodes as listNodesInDoc,
   requireFrame,
   ungroupNode as ungroupNodeInDoc,
+  updateFrame as updateFrameInDoc,
   updateNodes as updateNodesInDoc,
 } from "./document.js";
+import { exportAllFrames } from "./export-batch.js";
+import { embedFrameImages } from "./images.js";
 import { loadDocumentFile, resolveDocumentPath, saveDocumentFile } from "./io.js";
-import { exportDocumentPng, writePngFile } from "./png.js";
+import { exportFramePng, writePngFile } from "./png.js";
 import { parseDocument } from "./schema.js";
-import { documentFrameToSvg } from "./svg.js";
-import type { AddNodeInput, DesignDocument, DesignNode, Frame } from "./types.js";
+import { frameToSvg } from "./svg.js";
+import type {
+  AddNodeInput,
+  BatchExportOptions,
+  BooleanOp,
+  CreateDocumentOptions,
+  DesignDocument,
+  DesignNode,
+  Frame,
+  FrameInput,
+} from "./types.js";
 
-export async function createDocumentFile(filePath: string, name?: string): Promise<DesignDocument> {
+export async function createDocumentFile(
+  filePath: string,
+  name?: string,
+  frame?: FrameInput | false,
+): Promise<DesignDocument> {
   const resolved = resolveDocumentPath(filePath);
-  const doc = createEmptyDocument(name ?? (path.basename(resolved, ".design.json") || DEFAULTS.untitled));
+  const options: CreateDocumentOptions = {
+    name: name ?? (path.basename(resolved, ".design.json") || DEFAULTS.untitled),
+    frame,
+  };
+  const doc = createEmptyDocument(options);
   await saveDocumentFile(resolved, doc);
   return doc;
 }
@@ -57,6 +79,7 @@ export async function listFramesOp(filePath: string) {
     name: frame.name,
     width: frame.width,
     height: frame.height,
+    fill: frame.fill,
   }));
 }
 
@@ -110,11 +133,47 @@ export async function ungroupNodeOp(filePath: string, groupId: string) {
   }));
 }
 
-export async function addFrameOp(filePath: string, name?: string) {
+export async function addFrameOp(filePath: string, nameOrInput?: string | FrameInput) {
   return withDocument(filePath, (doc) => {
-    const { document, frame } = addFrameToDoc(doc, name);
+    const { document, frame } = addFrameToDoc(doc, nameOrInput);
     return { document, result: frame };
   });
+}
+
+export async function updateFrameOp(
+  filePath: string,
+  frameId: string,
+  patch: Partial<Pick<Frame, "name" | "x" | "y" | "width" | "height" | "fill">>,
+) {
+  return withDocument(filePath, (doc) => {
+    const document = updateFrameInDoc(doc, frameId, patch);
+    return { document, result: requireFrame(document, frameId) };
+  });
+}
+
+export async function duplicateNodesOp(
+  filePath: string,
+  ids: string[],
+  offset?: { x?: number; y?: number },
+) {
+  return withDocument(filePath, (doc) => {
+    const { document, nodes } = duplicateNodesInDoc(doc, ids, offset);
+    return { document, result: nodes };
+  });
+}
+
+export async function booleanNodesOp(filePath: string, ids: string[], op: BooleanOp) {
+  return withDocument(filePath, (doc) => {
+    const { document, node } = booleanNodesInDoc(doc, ids, op);
+    return { document, result: node };
+  });
+}
+
+async function preparedFrame(filePath: string, frameId?: string) {
+  const resolved = resolveDocumentPath(filePath);
+  const doc = await openDocumentFile(resolved);
+  const frame = requireFrame(doc, frameId);
+  return { doc, frame: await embedFrameImages(frame, resolved), resolved };
 }
 
 export async function exportSvgOp(
@@ -122,9 +181,8 @@ export async function exportSvgOp(
   outPath: string,
   options: { frameId?: string; nodeIds?: string[]; transparent?: boolean } = {},
 ) {
-  const doc = await openDocumentFile(filePath);
-  const svg = documentFrameToSvg(doc, {
-    frameId: options.frameId,
+  const { frame } = await preparedFrame(filePath, options.frameId);
+  const svg = frameToSvg(frame, {
     selectionOnly: options.nodeIds,
     transparent: options.transparent,
   });
@@ -137,10 +195,13 @@ export async function exportPngOp(
   outPath: string,
   options: { frameId?: string; nodeIds?: string[]; scale?: number; transparent?: boolean } = {},
 ) {
-  const doc = await openDocumentFile(filePath);
-  const frame = requireFrame(doc, options.frameId);
+  const { frame } = await preparedFrame(filePath, options.frameId);
   const scale = options.scale ?? 1;
-  const png = exportDocumentPng(doc, options);
+  const png = exportFramePng(frame, {
+    nodeIds: options.nodeIds,
+    scale,
+    transparent: options.transparent,
+  });
   await writePngFile(resolveDocumentPath(outPath), png);
   return {
     outPath: resolveDocumentPath(outPath),
@@ -148,6 +209,12 @@ export async function exportPngOp(
     height: Math.round(frame.height * scale),
     scale,
   };
+}
+
+export async function exportAllOp(filePath: string, options: BatchExportOptions) {
+  const resolved = resolveDocumentPath(filePath);
+  const doc = await openDocumentFile(resolved);
+  return exportAllFrames(doc, { ...options, documentPath: resolved });
 }
 
 export function getDefaultExportSize(frame: Frame, scale = 1) {
@@ -166,6 +233,9 @@ export function summarizeNode(node: DesignNode) {
     y: node.y,
     width: node.width,
     height: node.height,
+    rotation: node.rotation,
+    scaleX: node.scaleX,
+    scaleY: node.scaleY,
     visible: node.visible,
     locked: node.locked,
   };

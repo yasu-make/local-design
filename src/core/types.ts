@@ -1,8 +1,93 @@
 export type NodeType = "rect" | "ellipse" | "line" | "path" | "text" | "image" | "group";
 
-export interface Paint {
-  color: string | null;
-  width?: number;
+export type StrokeAlign = "inside" | "center" | "outside";
+export type StrokeLineJoin = "miter" | "round" | "bevel";
+export type StrokeLineCap = "butt" | "round" | "square";
+export type BooleanOp = "union" | "subtract" | "intersect" | "exclude";
+
+export interface ColorStop {
+  offset: number;
+  color: string;
+}
+
+export interface LinearGradient {
+  type: "linear";
+  /** Degrees. 0 = left to right, 90 = top to bottom. Ignored when x1..y2 are set. */
+  angle?: number;
+  /** objectBoundingBox 0–1. */
+  x1?: number;
+  y1?: number;
+  x2?: number;
+  y2?: number;
+  stops: ColorStop[];
+}
+
+export interface RadialGradient {
+  type: "radial";
+  /** objectBoundingBox 0–1, default 0.5. */
+  cx?: number;
+  cy?: number;
+  r?: number;
+  fx?: number;
+  fy?: number;
+  stops: ColorStop[];
+}
+
+/** Solid hex (`#RGB` / `#RRGGBB` / `#RRGGBBAA`), a gradient, or no paint. */
+export type Paint = string | LinearGradient | RadialGradient | null;
+
+export interface DropShadowEffect {
+  type: "dropShadow";
+  x: number;
+  y: number;
+  blur: number;
+  spread?: number;
+  color: string;
+  opacity?: number;
+}
+
+export interface OuterGlowEffect {
+  type: "outerGlow";
+  blur: number;
+  spread?: number;
+  color: string;
+  opacity?: number;
+}
+
+export interface InnerShadowEffect {
+  type: "innerShadow";
+  x: number;
+  y: number;
+  blur: number;
+  spread?: number;
+  color: string;
+  opacity?: number;
+}
+
+export interface InnerGlowEffect {
+  type: "innerGlow";
+  blur: number;
+  spread?: number;
+  color: string;
+  opacity?: number;
+}
+
+export interface LayerBlurEffect {
+  type: "layerBlur";
+  blur: number;
+}
+
+export type Effect =
+  | DropShadowEffect
+  | OuterGlowEffect
+  | InnerShadowEffect
+  | InnerGlowEffect
+  | LayerBlurEffect;
+
+export interface Outline {
+  stroke: Paint;
+  strokeWidth: number;
+  strokeLineJoin?: StrokeLineJoin;
 }
 
 export interface BaseNode {
@@ -14,30 +99,36 @@ export interface BaseNode {
   width: number;
   height: number;
   rotation: number;
+  scaleX?: number;
+  scaleY?: number;
   opacity: number;
   visible: boolean;
   locked: boolean;
+  strokeAlign?: StrokeAlign;
+  strokeLineJoin?: StrokeLineJoin;
+  strokeLineCap?: StrokeLineCap;
+  effects?: Effect[];
 }
 
 export interface RectNode extends BaseNode {
   type: "rect";
-  fill: string | null;
-  stroke: string | null;
+  fill: Paint;
+  stroke: Paint;
   strokeWidth: number;
   cornerRadius: number;
 }
 
 export interface EllipseNode extends BaseNode {
   type: "ellipse";
-  fill: string | null;
-  stroke: string | null;
+  fill: Paint;
+  stroke: Paint;
   strokeWidth: number;
 }
 
 export interface LineNode extends BaseNode {
   type: "line";
   fill: null;
-  stroke: string | null;
+  stroke: Paint;
   strokeWidth: number;
   x1: number;
   y1: number;
@@ -48,8 +139,8 @@ export interface LineNode extends BaseNode {
 export interface PathNode extends BaseNode {
   type: "path";
   d: string;
-  fill: string | null;
-  stroke: string | null;
+  fill: Paint;
+  stroke: Paint;
   strokeWidth: number;
 }
 
@@ -59,8 +150,8 @@ export interface TextNode extends BaseNode {
   fontFamily: string;
   fontSize: number;
   fontWeight: number;
-  fill: string | null;
-  stroke: string | null;
+  fill: Paint;
+  stroke: Paint;
   strokeWidth: number;
 }
 
@@ -68,7 +159,7 @@ export interface ImageNode extends BaseNode {
   type: "image";
   src: string;
   fill: null;
-  stroke: string | null;
+  stroke: Paint;
   strokeWidth: number;
 }
 
@@ -78,6 +169,10 @@ export interface GroupNode extends BaseNode {
   fill: null;
   stroke: null;
   strokeWidth: number;
+  /** Stroke around the union silhouette of visible children. */
+  outline?: Outline | null;
+  /** When true, the first child clips (masks) the remaining children and is not painted. */
+  clip?: boolean;
 }
 
 export type DesignNode =
@@ -126,6 +221,31 @@ export interface ExportOptions {
   outPath: string;
 }
 
+export interface BatchExportOptions {
+  outDir: string;
+  formats?: Array<"png" | "svg">;
+  scales?: number[];
+  frameIds?: string[];
+  /** Tokens: {name} {id} {scale} {ext} {index} */
+  pattern?: string;
+  transparent?: boolean;
+}
+
+export interface FrameInput {
+  name?: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  fill?: string | null;
+}
+
+export interface CreateDocumentOptions {
+  name?: string;
+  /** Frame to create. `false` creates a page with no frames. */
+  frame?: FrameInput | false;
+}
+
 export interface AddNodeInput {
   type: NodeType;
   parentId?: string;
@@ -135,12 +255,17 @@ export interface AddNodeInput {
   width?: number;
   height?: number;
   rotation?: number;
+  scaleX?: number;
+  scaleY?: number;
   opacity?: number;
   visible?: boolean;
   locked?: boolean;
-  fill?: string | null;
-  stroke?: string | null;
+  fill?: Paint;
+  stroke?: Paint;
   strokeWidth?: number;
+  strokeAlign?: StrokeAlign;
+  strokeLineJoin?: StrokeLineJoin;
+  strokeLineCap?: StrokeLineCap;
   cornerRadius?: number;
   d?: string;
   content?: string;
@@ -152,5 +277,8 @@ export interface AddNodeInput {
   y1?: number;
   x2?: number;
   y2?: number;
+  effects?: Effect[];
+  outline?: Outline | null;
+  clip?: boolean;
   children?: AddNodeInput[];
 }

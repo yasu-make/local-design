@@ -1,10 +1,11 @@
 import { watch, type FSWatcher } from "chokidar";
 import express from "express";
 import path from "node:path";
-import { DEFAULTS } from "../constants.js";
+import { DEFAULTS, TOOL_VERSION } from "../constants.js";
 import { createEmptyDocument } from "../core/document.js";
+import { resolveImagePath } from "../core/images.js";
 import { loadDocumentFile, saveDocumentFile, serializeDocument } from "../core/io.js";
-import { exportPngOp, exportSvgOp } from "../core/ops.js";
+import { exportAllOp, exportPngOp, exportSvgOp } from "../core/ops.js";
 import { parseDocument, formatValidationError } from "../core/schema.js";
 import type { DesignDocument } from "../core/types.js";
 
@@ -13,7 +14,7 @@ export function createApiRouter(): express.Router {
   router.use(express.json({ limit: "32mb" }));
 
   router.get("/health", (_req, res) => {
-    res.json({ ok: true, name: "local-design", version: "0.1.0" });
+    res.json({ ok: true, name: "local-design", version: TOOL_VERSION });
   });
 
   router.get("/document", async (req, res) => {
@@ -67,6 +68,41 @@ export function createApiRouter(): express.Router {
         transparent: req.body.transparent,
       });
       res.json(result);
+    } catch (error) {
+      res.status(400).json({ error: formatValidationError(error) });
+    }
+  });
+
+  router.post("/export/all", async (req, res) => {
+    try {
+      const result = await exportAllOp(req.body.path, {
+        outDir: req.body.outDir,
+        formats: req.body.formats,
+        scales: req.body.scales,
+        frameIds: req.body.frameIds,
+        pattern: req.body.pattern,
+        transparent: req.body.transparent,
+      });
+      res.json(result);
+    } catch (error) {
+      res.status(400).json({ error: formatValidationError(error) });
+    }
+  });
+
+  router.get("/asset", async (req, res) => {
+    const filePath = requiredPath(req.query.file ?? req.query.path);
+    const src = typeof req.query.src === "string" ? req.query.src : "";
+    if (!filePath || !src) {
+      res.status(400).json({ error: "file and src are required" });
+      return;
+    }
+    try {
+      const resolved = resolveImagePath(src, filePath);
+      if (resolved.startsWith("data:") || /^(https?:|file:)/i.test(resolved)) {
+        res.status(400).json({ error: "src must be a local path" });
+        return;
+      }
+      res.sendFile(resolved);
     } catch (error) {
       res.status(400).json({ error: formatValidationError(error) });
     }

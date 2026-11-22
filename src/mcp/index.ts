@@ -2,12 +2,15 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { TOOL_NAME, TOOL_VERSION } from "../constants.js";
+import { COORDINATE_SYSTEM, STROKE_DEFAULT_HELP, TOOL_NAME, TOOL_VERSION } from "../constants.js";
 import {
   addFrameOp,
   addNodesOp,
+  booleanNodesOp,
   createDocumentFile,
   deleteNodesOp,
+  duplicateNodesOp,
+  exportAllOp,
   exportPngOp,
   exportSvgOp,
   getNodeOp,
@@ -16,9 +19,10 @@ import {
   listNodesOp,
   openDocumentFile,
   ungroupNodeOp,
+  updateFrameOp,
   updateNodesOp,
 } from "../core/ops.js";
-import type { AddNodeInput } from "../core/types.js";
+import type { AddNodeInput, BooleanOp, FrameInput } from "../core/types.js";
 
 function ok(value: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] };
@@ -32,8 +36,78 @@ function fail(error: unknown) {
   };
 }
 
-const addNodeShape = z
-  .object({
+const colorStopShape = z.object({ offset: z.number(), color: z.string() });
+
+const paintShape = z.union([
+  z.string(),
+  z.null(),
+  z.object({
+    type: z.literal("linear"),
+    angle: z.number().optional(),
+    x1: z.number().optional(),
+    y1: z.number().optional(),
+    x2: z.number().optional(),
+    y2: z.number().optional(),
+    stops: z.array(colorStopShape).min(2),
+  }),
+  z.object({
+    type: z.literal("radial"),
+    cx: z.number().optional(),
+    cy: z.number().optional(),
+    r: z.number().optional(),
+    fx: z.number().optional(),
+    fy: z.number().optional(),
+    stops: z.array(colorStopShape).min(2),
+  }),
+]);
+
+const effectShape = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("dropShadow"),
+    x: z.number(),
+    y: z.number(),
+    blur: z.number(),
+    spread: z.number().optional(),
+    color: z.string(),
+    opacity: z.number().optional(),
+  }),
+  z.object({
+    type: z.literal("outerGlow"),
+    blur: z.number(),
+    spread: z.number().optional(),
+    color: z.string(),
+    opacity: z.number().optional(),
+  }),
+  z.object({
+    type: z.literal("innerShadow"),
+    x: z.number(),
+    y: z.number(),
+    blur: z.number(),
+    spread: z.number().optional(),
+    color: z.string(),
+    opacity: z.number().optional(),
+  }),
+  z.object({
+    type: z.literal("innerGlow"),
+    blur: z.number(),
+    spread: z.number().optional(),
+    color: z.string(),
+    opacity: z.number().optional(),
+  }),
+  z.object({
+    type: z.literal("layerBlur"),
+    blur: z.number(),
+  }),
+]);
+
+const outlineShape = z.object({
+  stroke: paintShape,
+  strokeWidth: z.number(),
+  strokeLineJoin: z.enum(["miter", "round", "bevel"]).optional(),
+});
+
+const addNodeShape: z.ZodType<AddNodeInput> = z.lazy(() =>
+  z.object({
     type: z.enum(["rect", "ellipse", "line", "path", "text", "image", "group"]),
     parentId: z.string().optional(),
     name: z.string().optional(),
@@ -42,12 +116,17 @@ const addNodeShape = z
     width: z.number().optional(),
     height: z.number().optional(),
     rotation: z.number().optional(),
+    scaleX: z.number().optional(),
+    scaleY: z.number().optional(),
     opacity: z.number().optional(),
     visible: z.boolean().optional(),
     locked: z.boolean().optional(),
-    fill: z.string().nullable().optional(),
-    stroke: z.string().nullable().optional(),
+    fill: paintShape.optional(),
+    stroke: paintShape.optional(),
     strokeWidth: z.number().optional(),
+    strokeAlign: z.enum(["inside", "center", "outside"]).optional(),
+    strokeLineJoin: z.enum(["miter", "round", "bevel"]).optional(),
+    strokeLineCap: z.enum(["butt", "round", "square"]).optional(),
     cornerRadius: z.number().optional(),
     d: z.string().optional(),
     content: z.string().optional(),
@@ -59,8 +138,21 @@ const addNodeShape = z
     y1: z.number().optional(),
     x2: z.number().optional(),
     y2: z.number().optional(),
-  })
-  .passthrough();
+    effects: z.array(effectShape).optional(),
+    outline: outlineShape.nullable().optional(),
+    clip: z.boolean().optional(),
+    children: z.array(addNodeShape).optional(),
+  }) as z.ZodType<AddNodeInput>,
+);
+
+const frameInputShape = z.object({
+  name: z.string().optional(),
+  x: z.number().optional(),
+  y: z.number().optional(),
+  width: z.number().optional(),
+  height: z.number().optional(),
+  fill: z.string().nullable().optional(),
+});
 
 const server = new McpServer({ name: TOOL_NAME, version: TOOL_VERSION });
 
@@ -68,13 +160,30 @@ server.registerTool(
   "create_document",
   {
     title: "Create document",
-    description: "Create a new local-design JSON document on disk.",
-    inputSchema: { path: z.string(), name: z.string().optional() },
+    description:
+      "Create a new local-design JSON document on disk. Pass `frame` to set the first artboard (width/height/fill; fill null = transparent) instead of the default 800x600 white frame. Pass `frame: false` to create a page with no frames, then call add_frame. Does not add an extra default frame when you supply your own spec.",
+    inputSchema: {
+      path: z.string(),
+      name: z.string().optional(),
+      frame: z.union([frameInputShape, z.literal(false)]).optional(),
+    },
   },
-  async ({ path: filePath, name }) => {
+  async ({ path: filePath, name, frame }) => {
     try {
-      const doc = await createDocumentFile(filePath, name);
-      return ok({ path: filePath, name: doc.name, revision: doc.revision, pages: doc.pages.length });
+      const doc = await createDocumentFile(filePath, name, frame as FrameInput | false | undefined);
+      return ok({
+        path: filePath,
+        name: doc.name,
+        revision: doc.revision,
+        pages: doc.pages.length,
+        frames: doc.pages[0]?.frames.map((item) => ({
+          id: item.id,
+          name: item.name,
+          width: item.width,
+          height: item.height,
+          fill: item.fill,
+        })),
+      });
     } catch (error) {
       return fail(error);
     }
@@ -149,7 +258,7 @@ server.registerTool(
   "add_nodes",
   {
     title: "Add nodes",
-    description: "Add one or more nodes to a frame or group.",
+    description: `Add one or more nodes to a frame or group. ${COORDINATE_SYSTEM} ${STROKE_DEFAULT_HELP} Fill/stroke: hex string, null, or a gradient object {type:"linear", angle, stops:[{offset,color}]} / {type:"radial", cx, cy, r, stops}. Effects: dropShadow, outerGlow, innerShadow, innerGlow, layerBlur (blur is SVG stdDeviation). Groups: rotation/scaleX/scaleY transform children as a whole; outline is a stroke around the union silhouette; clip=true uses the first child as a clip/mask for the rest. Image src may be a data URL or a path relative to the document file.`,
     inputSchema: {
       path: z.string(),
       parentId: z.string().optional(),
@@ -158,7 +267,7 @@ server.registerTool(
   },
   async ({ path: filePath, parentId, nodes }) => {
     try {
-      return ok(await addNodesOp(filePath, nodes as AddNodeInput[], parentId));
+      return ok(await addNodesOp(filePath, nodes, parentId));
     } catch (error) {
       return fail(error);
     }
@@ -169,7 +278,7 @@ server.registerTool(
   "update_nodes",
   {
     title: "Update nodes",
-    description: "Patch one or more nodes by id.",
+    description: `Patch one or more nodes by id. ${COORDINATE_SYSTEM} Patch keys include x, y, width, height, rotation, scaleX, scaleY, opacity, fill, stroke, strokeWidth, strokeAlign (inside|center|outside), strokeLineJoin, strokeLineCap, effects, outline, clip, d, src, content, and type-specific fields.`,
     inputSchema: {
       path: z.string(),
       updates: z.array(z.object({ id: z.string(), patch: z.record(z.unknown()) })).min(1),
@@ -204,7 +313,7 @@ server.registerTool(
   "group_nodes",
   {
     title: "Group nodes",
-    description: "Group nodes that share a parent into a group node.",
+    description: "Group nodes that share a parent into a group node. Set rotation/scaleX/scaleY/outline/clip on the group afterwards.",
     inputSchema: { path: z.string(), ids: z.array(z.string()).min(1) },
   },
   async ({ path: filePath, ids }) => {
@@ -233,15 +342,98 @@ server.registerTool(
 );
 
 server.registerTool(
+  "duplicate_nodes",
+  {
+    title: "Duplicate nodes",
+    description: "Deep-copy nodes (new ids) and offset them in parent space. Default offset is 24,24.",
+    inputSchema: {
+      path: z.string(),
+      ids: z.array(z.string()).min(1),
+      dx: z.number().optional(),
+      dy: z.number().optional(),
+    },
+  },
+  async ({ path: filePath, ids, dx, dy }) => {
+    try {
+      return ok(await duplicateNodesOp(filePath, ids, { x: dx, y: dy }));
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+server.registerTool(
+  "boolean_op",
+  {
+    title: "Boolean operation",
+    description:
+      "Combine sibling shapes into one path: union, subtract (first minus the rest), intersect, or exclude. Operands must share a parent. Rect, ellipse, path, line, and groups of those are supported.",
+    inputSchema: {
+      path: z.string(),
+      ids: z.array(z.string()).min(1),
+      op: z.enum(["union", "subtract", "intersect", "exclude"]),
+    },
+  },
+  async ({ path: filePath, ids, op }) => {
+    try {
+      return ok(await booleanNodesOp(filePath, ids, op as BooleanOp));
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+server.registerTool(
   "add_frame",
   {
     title: "Add frame",
-    description: "Add a frame (artboard) to the first page.",
-    inputSchema: { path: z.string(), name: z.string().optional() },
+    description:
+      "Add a frame (artboard) to the first page. Set width, height, and fill (null = transparent). Defaults are 800x600 and #ffffff if omitted.",
+    inputSchema: {
+      path: z.string(),
+      name: z.string().optional(),
+      x: z.number().optional(),
+      y: z.number().optional(),
+      width: z.number().optional(),
+      height: z.number().optional(),
+      fill: z.string().nullable().optional(),
+    },
   },
-  async ({ path: filePath, name }) => {
+  async ({ path: filePath, name, x, y, width, height, fill }) => {
     try {
-      return ok(await addFrameOp(filePath, name));
+      return ok(await addFrameOp(filePath, { name, x, y, width, height, fill }));
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+server.registerTool(
+  "update_frame",
+  {
+    title: "Update frame",
+    description: "Patch a frame's name, position, width, height, or fill (null = transparent background).",
+    inputSchema: {
+      path: z.string(),
+      frameId: z.string(),
+      name: z.string().optional(),
+      x: z.number().optional(),
+      y: z.number().optional(),
+      width: z.number().optional(),
+      height: z.number().optional(),
+      fill: z.string().nullable().optional(),
+    },
+  },
+  async ({ path: filePath, frameId, name, x, y, width, height, fill }) => {
+    try {
+      const patch: Record<string, unknown> = {};
+      if (name !== undefined) patch.name = name;
+      if (x !== undefined) patch.x = x;
+      if (y !== undefined) patch.y = y;
+      if (width !== undefined) patch.width = width;
+      if (height !== undefined) patch.height = height;
+      if (fill !== undefined) patch.fill = fill;
+      return ok(await updateFrameOp(filePath, frameId, patch));
     } catch (error) {
       return fail(error);
     }
@@ -252,7 +444,7 @@ server.registerTool(
   "export_png",
   {
     title: "Export PNG",
-    description: "Export a frame or selection to PNG.",
+    description: "Export a frame or selection to PNG. Relative image src values are resolved against the document file.",
     inputSchema: {
       path: z.string(),
       outPath: z.string(),
@@ -275,7 +467,7 @@ server.registerTool(
   "export_svg",
   {
     title: "Export SVG",
-    description: "Export a frame or selection to SVG.",
+    description: "Export a frame or selection to SVG. Relative image src values are resolved against the document file and embedded.",
     inputSchema: {
       path: z.string(),
       outPath: z.string(),
@@ -287,6 +479,31 @@ server.registerTool(
   async ({ path: filePath, outPath, frameId, nodeIds, transparent }) => {
     try {
       return ok(await exportSvgOp(filePath, outPath, { frameId, nodeIds, transparent }));
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+server.registerTool(
+  "export_all",
+  {
+    title: "Export all frames",
+    description:
+      "Batch-export frames to a folder. formats defaults to png; scales defaults to [1]. pattern tokens: {name} {id} {scale} {ext} {index}. Default pattern is {name}@{scale}x.{ext}. SVG is written once per frame (scale 1).",
+    inputSchema: {
+      path: z.string(),
+      outDir: z.string(),
+      formats: z.array(z.enum(["png", "svg"])).optional(),
+      scales: z.array(z.number()).optional(),
+      frameIds: z.array(z.string()).optional(),
+      pattern: z.string().optional(),
+      transparent: z.boolean().optional(),
+    },
+  },
+  async ({ path: filePath, outDir, formats, scales, frameIds, pattern, transparent }) => {
+    try {
+      return ok(await exportAllOp(filePath, { outDir, formats, scales, frameIds, pattern, transparent }));
     } catch (error) {
       return fail(error);
     }

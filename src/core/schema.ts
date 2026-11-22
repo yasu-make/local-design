@@ -1,12 +1,97 @@
 import { z } from "zod";
 import { DEFAULTS } from "../constants.js";
-import type { DesignDocument, DesignNode } from "./types.js";
+import type { DesignDocument, DesignNode, Paint } from "./types.js";
 
 const hexColor = z
   .string()
   .regex(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/, "color must be #RGB, #RRGGBB, or #RRGGBBAA");
 
-const colorOrNull = z.union([hexColor, z.null()]);
+const colorStopSchema = z.object({
+  offset: z.number().finite().min(0).max(1),
+  color: hexColor,
+});
+
+export const linearGradientSchema = z.object({
+  type: z.literal("linear"),
+  angle: z.number().finite().optional(),
+  x1: z.number().finite().optional(),
+  y1: z.number().finite().optional(),
+  x2: z.number().finite().optional(),
+  y2: z.number().finite().optional(),
+  stops: z.array(colorStopSchema).min(2),
+});
+
+export const radialGradientSchema = z.object({
+  type: z.literal("radial"),
+  cx: z.number().finite().optional(),
+  cy: z.number().finite().optional(),
+  r: z.number().finite().nonnegative().optional(),
+  fx: z.number().finite().optional(),
+  fy: z.number().finite().optional(),
+  stops: z.array(colorStopSchema).min(2),
+});
+
+export const paintSchema: z.ZodType<Paint> = z.union([
+  hexColor,
+  linearGradientSchema,
+  radialGradientSchema,
+  z.null(),
+]);
+
+const dropShadowSchema = z.object({
+  type: z.literal("dropShadow"),
+  x: z.number().finite(),
+  y: z.number().finite(),
+  blur: z.number().finite().nonnegative(),
+  spread: z.number().finite().nonnegative().default(0),
+  color: hexColor,
+  opacity: z.number().finite().min(0).max(1).default(1),
+});
+
+const outerGlowSchema = z.object({
+  type: z.literal("outerGlow"),
+  blur: z.number().finite().nonnegative(),
+  spread: z.number().finite().nonnegative().default(0),
+  color: hexColor,
+  opacity: z.number().finite().min(0).max(1).default(1),
+});
+
+const innerShadowSchema = z.object({
+  type: z.literal("innerShadow"),
+  x: z.number().finite(),
+  y: z.number().finite(),
+  blur: z.number().finite().nonnegative(),
+  spread: z.number().finite().nonnegative().default(0),
+  color: hexColor,
+  opacity: z.number().finite().min(0).max(1).default(1),
+});
+
+const innerGlowSchema = z.object({
+  type: z.literal("innerGlow"),
+  blur: z.number().finite().nonnegative(),
+  spread: z.number().finite().nonnegative().default(0),
+  color: hexColor,
+  opacity: z.number().finite().min(0).max(1).default(1),
+});
+
+const layerBlurSchema = z.object({
+  type: z.literal("layerBlur"),
+  blur: z.number().finite().nonnegative(),
+});
+
+export const effectSchema = z.discriminatedUnion("type", [
+  dropShadowSchema,
+  outerGlowSchema,
+  innerShadowSchema,
+  innerGlowSchema,
+  layerBlurSchema,
+]);
+
+export const outlineSchema = z.object({
+  stroke: paintSchema,
+  strokeWidth: z.number().finite().nonnegative(),
+  strokeLineJoin: z.enum(["miter", "round", "bevel"]).optional(),
+});
 
 const baseFields = {
   id: z.string().min(1),
@@ -16,9 +101,15 @@ const baseFields = {
   width: z.number().finite().nonnegative(),
   height: z.number().finite().nonnegative(),
   rotation: z.number().finite(),
+  scaleX: z.number().finite().default(DEFAULTS.scaleX),
+  scaleY: z.number().finite().default(DEFAULTS.scaleY),
   opacity: z.number().finite().min(0).max(1),
   visible: z.boolean(),
   locked: z.boolean(),
+  strokeAlign: z.enum(["inside", "center", "outside"]).default(DEFAULTS.strokeAlign),
+  strokeLineJoin: z.enum(["miter", "round", "bevel"]).default(DEFAULTS.strokeLineJoin),
+  strokeLineCap: z.enum(["butt", "round", "square"]).default(DEFAULTS.strokeLineCap),
+  effects: z.array(effectSchema).default([]),
 };
 
 export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
@@ -26,23 +117,23 @@ export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
     z.object({
       ...baseFields,
       type: z.literal("rect"),
-      fill: colorOrNull,
-      stroke: colorOrNull,
+      fill: paintSchema,
+      stroke: paintSchema,
       strokeWidth: z.number().finite().nonnegative(),
       cornerRadius: z.number().finite().nonnegative(),
     }),
     z.object({
       ...baseFields,
       type: z.literal("ellipse"),
-      fill: colorOrNull,
-      stroke: colorOrNull,
+      fill: paintSchema,
+      stroke: paintSchema,
       strokeWidth: z.number().finite().nonnegative(),
     }),
     z.object({
       ...baseFields,
       type: z.literal("line"),
       fill: z.null(),
-      stroke: colorOrNull,
+      stroke: paintSchema,
       strokeWidth: z.number().finite().nonnegative(),
       x1: z.number().finite(),
       y1: z.number().finite(),
@@ -53,8 +144,8 @@ export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
       ...baseFields,
       type: z.literal("path"),
       d: z.string().min(1),
-      fill: colorOrNull,
-      stroke: colorOrNull,
+      fill: paintSchema,
+      stroke: paintSchema,
       strokeWidth: z.number().finite().nonnegative(),
     }),
     z.object({
@@ -64,8 +155,8 @@ export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
       fontFamily: z.string().min(1),
       fontSize: z.number().finite().positive(),
       fontWeight: z.number().finite().positive(),
-      fill: colorOrNull,
-      stroke: colorOrNull,
+      fill: paintSchema,
+      stroke: paintSchema,
       strokeWidth: z.number().finite().nonnegative(),
     }),
     z.object({
@@ -73,7 +164,7 @@ export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
       type: z.literal("image"),
       src: z.string().min(1),
       fill: z.null(),
-      stroke: colorOrNull,
+      stroke: paintSchema,
       strokeWidth: z.number().finite().nonnegative(),
     }),
     z.object({
@@ -83,8 +174,10 @@ export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
       stroke: z.null(),
       strokeWidth: z.number().finite().nonnegative(),
       children: z.array(designNodeSchema),
+      outline: outlineSchema.nullable().default(null),
+      clip: z.boolean().default(false),
     }),
-  ]),
+  ]) as z.ZodType<DesignNode>,
 );
 
 export const frameSchema = z.object({
@@ -94,14 +187,14 @@ export const frameSchema = z.object({
   y: z.number().finite(),
   width: z.number().finite().positive(),
   height: z.number().finite().positive(),
-  fill: colorOrNull,
+  fill: z.union([hexColor, z.null()]),
   children: z.array(designNodeSchema),
 });
 
 export const pageSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
-  frames: z.array(frameSchema).min(1),
+  frames: z.array(frameSchema),
 });
 
 export const documentSchema: z.ZodType<DesignDocument> = z.object({

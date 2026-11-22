@@ -19,6 +19,7 @@ export interface SelectedItem {
 
 interface Props {
   frame: Frame;
+  documentPath?: string;
   selected: SelectedItem[];
   tool: Tool;
   zoom: number;
@@ -38,6 +39,7 @@ interface Props {
 
 export function Canvas({
   frame,
+  documentPath,
   selected,
   tool,
   zoom,
@@ -91,7 +93,13 @@ export function Canvas({
               height={frame.height}
               viewBox={`0 0 ${frame.width} ${frame.height}`}
               style={{ width: frame.width, height: frame.height, display: "block" }}
-              dangerouslySetInnerHTML={{ __html: frameInnerSvg(frame, { interactive: true }) }}
+              dangerouslySetInnerHTML={{
+                __html: frameInnerSvg(frame, {
+                  interactive: true,
+                  documentPath,
+                  imageHrefMode: "browser",
+                }),
+              }}
             />
           </div>
         </div>
@@ -175,7 +183,8 @@ export function Canvas({
                     fontFamily: node.type === "text" ? node.fontFamily : "sans-serif",
                     fontSize: node.type === "text" ? node.fontSize : 16,
                     fontWeight: node.type === "text" ? node.fontWeight : 400,
-                    color: node.type === "text" ? (node.fill ?? "#222") : "#222",
+                    color:
+                      node.type === "text" && typeof node.fill === "string" ? node.fill : "#222",
                   }}
                   value={editingText.value}
                   onChange={(event) => onTextChange(event.target.value)}
