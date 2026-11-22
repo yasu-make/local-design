@@ -1,7 +1,8 @@
 import { useRef } from "react";
+import { ancestorTransformAttr } from "../core/document";
 import type { DesignNode, Frame } from "../core/types";
 import { frameInnerSvg } from "../core/svg";
-import { clientToFrame, type Point } from "./geometry";
+import { clientToFrame, pathVerticesToD, type PathVertex, type Point } from "./geometry";
 import type { Tool } from "./App";
 
 interface DraftBox {
@@ -11,15 +12,20 @@ interface DraftBox {
   height: number;
 }
 
+export interface SelectedItem {
+  node: DesignNode;
+  ancestors: DesignNode[];
+}
+
 interface Props {
   frame: Frame;
-  selected: DesignNode[];
+  selected: SelectedItem[];
   tool: Tool;
   zoom: number;
   pan: Point;
   spaceDown: boolean;
   draftBox: DraftBox | null;
-  pathDraft: Point[] | null;
+  pathDraft: PathVertex[] | null;
   editingText: { id: string; value: string } | null;
   onViewportPointerDown: (event: React.PointerEvent<HTMLDivElement>) => void;
   onViewportPointerMove: (event: React.PointerEvent<HTMLDivElement>) => void;
@@ -60,7 +66,11 @@ export function Canvas({
       onPointerUp={onViewportPointerUp}
       onWheel={onWheel}
     >
-      <div className="world" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
+      <div
+        className="world"
+        data-testid="world"
+        style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
+      >
         <div
           ref={onFrameEl}
           className="frame-surface"
@@ -86,68 +96,72 @@ export function Canvas({
           height={frame.height}
           viewBox={`0 0 ${frame.width} ${frame.height}`}
         >
-          {selected.map((node) => (
-            <g key={node.id}>
-              <rect
-                x={node.x}
-                y={node.y}
-                width={node.width}
-                height={node.height}
-                fill="none"
-                stroke="#0d99ff"
-                strokeWidth={1 / zoom}
-                transform={
-                  node.rotation
-                    ? `rotate(${node.rotation} ${node.x + node.width / 2} ${node.y + node.height / 2})`
-                    : undefined
-                }
-              />
-              {handles(node).map((handle) => (
+          {selected.map(({ node, ancestors }) => {
+            const wrap = ancestorTransformAttr(ancestors);
+            return (
+              <g key={node.id} transform={wrap || undefined}>
                 <rect
-                  key={handle.id}
-                  data-handle={handle.id}
-                  data-node-id={node.id}
-                  className="handle"
-                  x={handle.x - 4 / zoom}
-                  y={handle.y - 4 / zoom}
-                  width={8 / zoom}
-                  height={8 / zoom}
-                  style={{ cursor: handle.cursor }}
+                  x={node.x}
+                  y={node.y}
+                  width={node.width}
+                  height={node.height}
+                  fill="none"
+                  stroke="#0d99ff"
+                  strokeWidth={1 / zoom}
+                  transform={
+                    node.rotation
+                      ? `rotate(${node.rotation} ${node.x + node.width / 2} ${node.y + node.height / 2})`
+                      : undefined
+                  }
                 />
-              ))}
-              <circle
-                className="rotate-handle"
-                data-handle="rotate"
-                data-node-id={node.id}
-                cx={node.x + node.width / 2}
-                cy={node.y - 24 / zoom}
-                r={5 / zoom}
-              />
-            </g>
-          ))}
+                {handles(node).map((handle) => (
+                  <rect
+                    key={handle.id}
+                    data-handle={handle.id}
+                    data-node-id={node.id}
+                    className="handle"
+                    x={handle.x - 4 / zoom}
+                    y={handle.y - 4 / zoom}
+                    width={8 / zoom}
+                    height={8 / zoom}
+                    style={{ cursor: handle.cursor }}
+                  />
+                ))}
+                <circle
+                  className="rotate-handle"
+                  data-handle="rotate"
+                  data-node-id={node.id}
+                  cx={node.x + node.width / 2}
+                  cy={node.y - 24 / zoom}
+                  r={5 / zoom}
+                />
+              </g>
+            );
+          })}
           {draftBox ? (
             <rect className="draft" x={draftBox.x} y={draftBox.y} width={draftBox.width} height={draftBox.height} />
           ) : null}
           {pathDraft && pathDraft.length > 0 ? (
-            <polyline
+            <path
+              data-testid="path-draft"
               fill="none"
               stroke="#0d99ff"
               strokeWidth={1.5 / zoom}
-              points={pathDraft.map((point) => `${point.x},${point.y}`).join(" ")}
+              d={pathVerticesToD(pathDraft)}
             />
           ) : null}
         </svg>
         {editingText
           ? selected
-              .filter((node) => node.id === editingText.id)
-              .map((node) => (
+              .filter((item) => item.node.id === editingText.id)
+              .map(({ node, ancestors }) => (
                 <textarea
                   key={node.id}
                   className="text-editor"
                   data-testid="text-editor"
                   style={{
-                    left: node.x,
-                    top: node.y,
+                    left: node.x + ancestors.reduce((sum, item) => sum + item.x, 0),
+                    top: node.y + ancestors.reduce((sum, item) => sum + item.y, 0),
                     width: node.width,
                     height: Math.max(node.height, node.type === "text" ? node.fontSize + 4 : 20),
                     fontFamily: node.type === "text" ? node.fontFamily : "sans-serif",

@@ -1,5 +1,6 @@
 import { DEFAULTS } from "../constants.js";
 import { createId } from "./ids.js";
+import { parseDocument } from "./schema.js";
 import type {
   AddNodeInput,
   DesignDocument,
@@ -8,6 +9,10 @@ import type {
   GroupNode,
   Page,
 } from "./types.js";
+
+function commitValid(doc: DesignDocument): DesignDocument {
+  return parseDocument(doc);
+}
 
 export function createEmptyDocument(name = "無題"): DesignDocument {
   return {
@@ -18,7 +23,7 @@ export function createEmptyDocument(name = "無題"): DesignDocument {
   };
 }
 
-export function createPage(name = DEFAULTS.pageName): Page {
+export function createPage(name: string = DEFAULTS.pageName): Page {
   return {
     id: createId("page"),
     name,
@@ -26,7 +31,7 @@ export function createPage(name = DEFAULTS.pageName): Page {
   };
 }
 
-export function createFrame(name = DEFAULTS.frameName): Frame {
+export function createFrame(name: string = DEFAULTS.frameName): Frame {
   return {
     id: createId("frame"),
     name,
@@ -149,16 +154,50 @@ function childrenOf(parent: DesignNode[] | Frame): DesignNode[] {
   return Array.isArray(parent) ? parent : parent.children;
 }
 
+export function normalizeBox(x: number, y: number, width: number, height: number) {
+  let nextX = x;
+  let nextY = y;
+  let nextW = width;
+  let nextH = height;
+  if (nextW < 0) {
+    nextX += nextW;
+    nextW = Math.abs(nextW);
+  }
+  if (nextH < 0) {
+    nextY += nextH;
+    nextH = Math.abs(nextH);
+  }
+  return { x: nextX, y: nextY, width: nextW, height: nextH };
+}
+
+export function lineFromPoints(start: { x: number; y: number }, end: { x: number; y: number }) {
+  const x = Math.min(start.x, end.x);
+  const y = Math.min(start.y, end.y);
+  const width = Math.max(1, Math.abs(end.x - start.x));
+  const height = Math.max(0, Math.abs(end.y - start.y));
+  return {
+    x,
+    y,
+    width,
+    height: height === 0 && width === 0 ? 1 : height,
+    x1: start.x - x,
+    y1: start.y - y,
+    x2: end.x - x,
+    y2: end.y - y,
+  };
+}
+
 export function createNodeFromInput(input: AddNodeInput): DesignNode {
   const id = createId(input.type);
   const name = input.name ?? defaultName(input.type);
+  const box = normalizeBox(input.x ?? 40, input.y ?? 40, input.width ?? 120, input.height ?? 80);
   const base = {
     id,
     name,
-    x: input.x ?? 40,
-    y: input.y ?? 40,
-    width: input.width ?? 120,
-    height: input.height ?? 80,
+    x: box.x,
+    y: box.y,
+    width: box.width,
+    height: box.height,
     rotation: input.rotation ?? DEFAULTS.rotation,
     opacity: input.opacity ?? DEFAULTS.opacity,
     visible: input.visible ?? true,
@@ -186,11 +225,14 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
     case "line":
       return {
         ...base,
-        height: input.height ?? 0,
         type: "line",
         fill: null,
         stroke: input.stroke === undefined ? DEFAULTS.stroke : input.stroke,
         strokeWidth: input.strokeWidth ?? 2,
+        x1: input.x1 ?? 0,
+        y1: input.y1 ?? 0,
+        x2: input.x2 ?? base.width,
+        y2: input.y2 ?? base.height,
       };
     case "path":
       return {
@@ -215,15 +257,20 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
         stroke: input.stroke === undefined ? null : input.stroke,
         strokeWidth: input.strokeWidth ?? 0,
       };
-    case "image":
+    case "image": {
+      const src = input.src?.trim() ?? "";
+      if (!src) {
+        throw new Error("Image node requires a non-empty src (data URL or relative path)");
+      }
       return {
         ...base,
         type: "image",
-        src: input.src ?? "",
+        src,
         fill: null,
         stroke: input.stroke === undefined ? null : input.stroke,
         strokeWidth: input.strokeWidth ?? 0,
       };
+    }
     case "group":
       return {
         ...base,
@@ -281,7 +328,7 @@ export function addNodes(
   const parent = resolveParentList(next, parentId);
   const nodes = inputs.map((input) => createNodeFromInput(input));
   parent.push(...nodes);
-  return { document: bumpRevision(next), nodes };
+  return { document: commitValid(bumpRevision(next)), nodes };
 }
 
 export function updateNodes(
@@ -295,7 +342,7 @@ export function updateNodes(
     const updated = applyPatch(location.node, patch);
     childrenOf(location.parent)[location.index] = updated;
   }
-  return bumpRevision(next);
+  return commitValid(bumpRevision(next));
 }
 
 function applyPatch(node: DesignNode, patch: Record<string, unknown>): DesignNode {
@@ -304,6 +351,13 @@ function applyPatch(node: DesignNode, patch: Record<string, unknown>): DesignNod
   for (const [key, value] of Object.entries(patch)) {
     if (forbidden.has(key)) continue;
     if (value !== undefined) next[key] = value;
+  }
+  if (typeof next.width === "number" && typeof next.height === "number" && typeof next.x === "number" && typeof next.y === "number") {
+    const box = normalizeBox(next.x, next.y, next.width, next.height);
+    next.x = box.x;
+    next.y = box.y;
+    next.width = box.width;
+    next.height = box.height;
   }
   return next as DesignNode;
 }
@@ -320,7 +374,7 @@ export function deleteNodes(doc: DesignDocument, ids: string[]): DesignDocument 
       frame.children = removeFrom(frame.children);
     }
   }
-  return bumpRevision(next);
+  return commitValid(bumpRevision(next));
 }
 
 export function reorderNode(doc: DesignDocument, nodeId: string, direction: "up" | "down"): DesignDocument {
@@ -332,7 +386,7 @@ export function reorderNode(doc: DesignDocument, nodeId: string, direction: "up"
   if (target < 0 || target >= list.length) return doc;
   const [item] = list.splice(location.index, 1);
   list.splice(target, 0, item);
-  return bumpRevision(next);
+  return commitValid(bumpRevision(next));
 }
 
 export function groupNodes(doc: DesignDocument, ids: string[]): { document: DesignDocument; group: GroupNode } {
@@ -383,7 +437,7 @@ export function groupNodes(doc: DesignDocument, ids: string[]): { document: Desi
   } else {
     parent.children = remaining;
   }
-  return { document: bumpRevision(next), group };
+  return { document: commitValid(bumpRevision(next)), group };
 }
 
 export function ungroupNode(doc: DesignDocument, groupId: string): DesignDocument {
@@ -399,7 +453,72 @@ export function ungroupNode(doc: DesignDocument, groupId: string): DesignDocumen
   }));
   const list = childrenOf(location.parent);
   list.splice(location.index, 1, ...restored);
-  return bumpRevision(next);
+  return commitValid(bumpRevision(next));
+}
+
+export function addFrame(doc: DesignDocument, name?: string): { document: DesignDocument; frame: Frame } {
+  const next = cloneDocument(doc);
+  const page = next.pages[0];
+  if (!page) throw new Error("Document has no pages");
+  const frame = createFrame(name);
+  page.frames.push(frame);
+  return { document: commitValid(bumpRevision(next)), frame };
+}
+
+export function frameSpaceOrigin(ancestors: DesignNode[]): { x: number; y: number; rotation: number } {
+  let x = 0;
+  let y = 0;
+  let rotation = 0;
+  for (const ancestor of ancestors) {
+    if (ancestor.rotation) {
+      const cx = ancestor.width / 2;
+      const cy = ancestor.height / 2;
+      const rad = (ancestor.rotation * Math.PI) / 180;
+      const dx = x + ancestor.x - (ancestor.x + cx);
+      const dy = y + ancestor.y - (ancestor.y + cy);
+      const rx = dx * Math.cos(rad) - dy * Math.sin(rad);
+      const ry = dx * Math.sin(rad) + dy * Math.cos(rad);
+      x = ancestor.x + cx + rx;
+      y = ancestor.y + cy + ry;
+      rotation += ancestor.rotation;
+    } else {
+      x += ancestor.x;
+      y += ancestor.y;
+    }
+  }
+  return { x, y, rotation };
+}
+
+export function nodeInFrameSpace(node: DesignNode, ancestors: DesignNode[]) {
+  const origin = frameSpaceOrigin(ancestors);
+  return {
+    x: origin.x + node.x,
+    y: origin.y + node.y,
+    width: node.width,
+    height: node.height,
+    rotation: origin.rotation + node.rotation,
+  };
+}
+
+export function ancestorTransformAttr(ancestors: DesignNode[]): string {
+  return ancestors
+    .map((ancestor) => {
+      const rotate = ancestor.rotation
+        ? ` rotate(${ancestor.rotation} ${ancestor.width / 2} ${ancestor.height / 2})`
+        : "";
+      return `translate(${ancestor.x} ${ancestor.y})${rotate}`;
+    })
+    .join(" ");
+}
+
+export function frameDeltaToLocal(dx: number, dy: number, ancestors: DesignNode[]): { x: number; y: number } {
+  const origin = frameSpaceOrigin(ancestors);
+  if (!origin.rotation) return { x: dx, y: dy };
+  const rad = (-origin.rotation * Math.PI) / 180;
+  return {
+    x: dx * Math.cos(rad) - dy * Math.sin(rad),
+    y: dx * Math.sin(rad) + dy * Math.cos(rad),
+  };
 }
 
 export function setNodeHidden(doc: DesignDocument, nodeId: string, hidden: boolean): DesignDocument {

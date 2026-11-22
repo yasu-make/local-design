@@ -46,3 +46,33 @@ test("external CLI edit appears in the open editor", async ({ page }) => {
   await page.locator("[data-testid^='layer-rect_']").click();
   await expect(page.getByTestId("prop-fill")).toHaveValue("#E03131");
 });
+
+test("dirty editor shows a conflict on external edit and reload restores the file", async ({ page }) => {
+  const dir = path.join(os.tmpdir(), `ld-conflict-${Date.now()}`);
+  await mkdir(dir, { recursive: true });
+  const file = path.join(dir, "conflict.design.json");
+  const seed = addNodes(createEmptyDocument("競合"), [
+    { type: "rect", name: "元の矩形", x: 20, y: 20, width: 40, height: 30, fill: "#888888" },
+  ]);
+  await saveDocumentFile(file, seed.document);
+
+  await page.goto(`/?file=${encodeURIComponent(file)}`);
+  await expect(page.getByTestId("frame-surface")).toBeVisible();
+  await page.getByTestId("frame-name").click();
+  await page.getByTestId("frame-name").press("End");
+  await page.keyboard.type("編集中");
+  await expect(page.getByTestId("status-text")).toHaveText("未保存");
+  await expect(page.getByTestId("frame-name")).toHaveValue(/編集中/);
+
+  await runCli(["update-node", file, seed.nodes[0].id, "--name", "外部矩形"]);
+
+  await expect(page.getByTestId("error-text")).toContainText("外部", { timeout: 10_000 });
+  await expect(page.getByTestId("conflict-reload")).toBeVisible();
+  await expect(page.locator('[data-testid="layer-panel"] input[value="外部矩形"]')).toHaveCount(0);
+  await expect(page.getByTestId("frame-name")).toHaveValue(/編集中/);
+
+  await page.getByTestId("conflict-reload").click();
+  await expect(page.locator('[data-testid="layer-panel"] input[value="外部矩形"]')).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("frame-name")).not.toHaveValue(/編集中/);
+  await expect(page.getByTestId("error-text")).toHaveCount(0);
+});

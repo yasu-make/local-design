@@ -115,6 +115,7 @@ export function PropertyPanel({ frame, node, zoom, onChange, onFrameChange }: Pr
           <label htmlFor="frame-name">フレーム</label>
           <input
             id="frame-name"
+            data-testid="frame-name"
             value={frame.name}
             onChange={(event) => onFrameChange({ name: event.target.value })}
           />

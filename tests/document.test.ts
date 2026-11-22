@@ -5,13 +5,19 @@ import { describe, expect, it } from "vitest";
 import {
   addNodes,
   createEmptyDocument,
+  createNodeFromInput,
   deleteNodes,
   findNode,
+  findNodeLocation,
   firstFrame,
   groupNodes,
+  lineFromPoints,
   ungroupNode,
   updateNodes,
 } from "../src/core/document.js";
+import { documentFrameToSvg } from "../src/core/svg.js";
+import { pathVerticesToD } from "../src/editor/geometry.js";
+import { TINY_RED_PNG } from "./helpers.js";
 import { DocumentHistory } from "../src/core/history.js";
 import { loadDocumentFile, saveDocumentFile } from "../src/core/io.js";
 import { DocumentValidationError, parseDocument } from "../src/core/schema.js";
@@ -72,14 +78,12 @@ describe("document model", () => {
 
   it("rejects invalid files with a clear error", () => {
     expect(() => parseDocument({ hello: "world" })).toThrow(DocumentValidationError);
-    try {
-      parseDocument({ version: 99, name: "", revision: -1, pages: [] });
-    } catch (error) {
-      expect(error).toBeInstanceOf(DocumentValidationError);
-      const message = (error as DocumentValidationError).message;
-      expect(message).toMatch(/Invalid design document/);
-      expect(message).toMatch(/version|pages|name|revision/);
-    }
+    expect(() => parseDocument({ version: 99, name: "", revision: -1, pages: [] })).toThrow(
+      DocumentValidationError,
+    );
+    const validExceptVersion = { ...createEmptyDocument("版"), version: 99 };
+    expect(() => parseDocument(validExceptVersion)).toThrow(DocumentValidationError);
+    expect(() => parseDocument(validExceptVersion)).toThrow(/version/);
     expect(() =>
       parseDocument({
         version: 1,
@@ -125,5 +129,73 @@ describe("document model", () => {
     const file = path.join(dir, "bad.design.json");
     await writeFile(file, "{not json", "utf8");
     await expect(loadDocumentFile(file)).rejects.toThrow(/Invalid JSON/);
+  });
+
+  it("normalizes line geometry so width and height stay non-negative", () => {
+    const fromPoints = lineFromPoints({ x: 100, y: 80 }, { x: 40, y: 50 });
+    expect(fromPoints.x).toBe(40);
+    expect(fromPoints.y).toBe(50);
+    expect(fromPoints.width).toBe(60);
+    expect(fromPoints.height).toBe(30);
+    expect(fromPoints.x1).toBe(60);
+    expect(fromPoints.y1).toBe(30);
+    expect(fromPoints.x2).toBe(0);
+    expect(fromPoints.y2).toBe(0);
+
+    const node = createNodeFromInput({ type: "line", ...fromPoints, stroke: "#111111" });
+    expect(node.width).toBeGreaterThan(0);
+    expect(node.height).toBeGreaterThan(0);
+    expect(() => parseDocument(addNodes(createEmptyDocument(), [{ type: "line", ...fromPoints }]).document)).not.toThrow();
+
+    const viaNegativeBox = createNodeFromInput({ type: "line", x: 80, y: 60, width: -40, height: -20 });
+    expect(viaNegativeBox.x).toBe(40);
+    expect(viaNegativeBox.y).toBe(40);
+    expect(viaNegativeBox.width).toBe(40);
+    expect(viaNegativeBox.height).toBe(20);
+  });
+
+  it("rejects an image node without src at create time", () => {
+    expect(() => createNodeFromInput({ type: "image" })).toThrow(/src/);
+    expect(() => createNodeFromInput({ type: "image", src: "   " })).toThrow(/src/);
+    expect(createNodeFromInput({ type: "image", src: TINY_RED_PNG }).type).toBe("image");
+  });
+
+  it("exports a grouped child with ancestor transforms and keeps local moves", () => {
+    const { document: withNodes, nodes } = addNodes(createEmptyDocument(), [
+      { type: "rect", x: 30, y: 40, width: 20, height: 16, fill: "#111111" },
+      { type: "rect", x: 70, y: 40, width: 20, height: 16, fill: "#222222" },
+    ]);
+    const grouped = groupNodes(withNodes, nodes.map((node) => node.id));
+    const child = grouped.group.children[0];
+    const svg = documentFrameToSvg(grouped.document, { selectionOnly: [child.id] });
+    expect(svg).toContain(`translate(${grouped.group.x} ${grouped.group.y})`);
+    expect(svg).toContain(`translate(${child.x} ${child.y})`);
+    expect(svg).not.toContain(`translate(${nodes[1].x} ${nodes[1].y})`);
+
+    const moved = updateNodes(grouped.document, [{ id: child.id, patch: { x: child.x + 12, y: child.y + 4 } }]);
+    const location = findNodeLocation(moved, child.id);
+    expect(location?.node.x).toBe(child.x + 12);
+    expect(location?.node.y).toBe(child.y + 4);
+    expect(location?.ancestors[0]?.x).toBe(grouped.group.x);
+    expect(location?.ancestors[0]?.y).toBe(grouped.group.y);
+  });
+
+  it("emits cubic and quadratic path commands from pen vertices", () => {
+    const cubic = pathVerticesToD([
+      { x: 0, y: 0, handleOut: { x: 10, y: 20 } },
+      { x: 40, y: 0, handleOut: { x: 8, y: -10 } },
+    ]);
+    expect(cubic).toMatch(/C /);
+    const quadratic = pathVerticesToD([
+      { x: 0, y: 0, handleOut: { x: 12, y: 8 } },
+      { x: 30, y: 10, handleOut: null },
+    ]);
+    expect(quadratic).toMatch(/Q /);
+    const line = pathVerticesToD([
+      { x: 0, y: 0, handleOut: null },
+      { x: 10, y: 10, handleOut: null },
+    ]);
+    expect(line).toMatch(/L /);
+    expect(line).not.toMatch(/[CQ] /);
   });
 });

@@ -24,10 +24,10 @@ export const DEFAULTS = {
   serverPort: 4173,
   autosaveMs: 400,
   watchDebounceMs: 150,
-  /** 画素差分の許容割合（0–1）。レンダリング一貫性テストで使用。ブラウザと resvg のアンチエイリアス差を見込む。 */
-  pixelDiffThreshold: 0.12,
+  /** 画素差分の許容割合（0–1）。ブラウザと書き出しのアンチエイリアス差を見込む。 */
+  pixelDiffThreshold: 0.04,
   /** 画素差分の1画素あたり許容（0–1）。 */
-  pixelMatchTolerance: 0.2,
+  pixelMatchTolerance: 0.1,
 } as const;
 
 export const FILE_EXTENSION = ".design.json";

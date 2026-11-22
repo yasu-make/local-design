@@ -35,3 +35,36 @@ export function hashString(value: string): string {
   }
   return String(hash);
 }
+
+export interface PathVertex {
+  x: number;
+  y: number;
+  handleOut?: Point | null;
+}
+
+export function pathVerticesToD(vertices: PathVertex[]): string {
+  if (vertices.length === 0) return "";
+  const parts = [`M ${vertices[0].x} ${vertices[0].y}`];
+  for (let i = 1; i < vertices.length; i += 1) {
+    const prev = vertices[i - 1];
+    const curr = vertices[i];
+    const c1 = prev.handleOut
+      ? { x: prev.x + prev.handleOut.x, y: prev.y + prev.handleOut.y }
+      : null;
+    const c2 = curr.handleOut
+      ? { x: curr.x - curr.handleOut.x, y: curr.y - curr.handleOut.y }
+      : null;
+    if (c1 && c2) {
+      parts.push(`C ${c1.x} ${c1.y} ${c2.x} ${c2.y} ${curr.x} ${curr.y}`);
+    } else if (c1) {
+      parts.push(`Q ${c1.x} ${c1.y} ${curr.x} ${curr.y}`);
+    } else if (c2) {
+      parts.push(`Q ${c2.x} ${c2.y} ${curr.x} ${curr.y}`);
+    } else {
+      parts.push(`L ${curr.x} ${curr.y}`);
+    }
+  }
+  return parts.join(" ");
+}
+
+export const PATH_CURVE_THRESHOLD = 8;

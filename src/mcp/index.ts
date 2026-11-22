@@ -4,15 +4,18 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { TOOL_NAME, TOOL_VERSION } from "../constants.js";
 import {
+  addFrameOp,
   addNodesOp,
   createDocumentFile,
   deleteNodesOp,
   exportPngOp,
   exportSvgOp,
   getNodeOp,
+  groupNodesOp,
   listFramesOp,
   listNodesOp,
   openDocumentFile,
+  ungroupNodeOp,
   updateNodesOp,
 } from "../core/ops.js";
 import type { AddNodeInput } from "../core/types.js";
@@ -52,6 +55,10 @@ const addNodeShape = z
     fontSize: z.number().optional(),
     fontWeight: z.number().optional(),
     src: z.string().optional(),
+    x1: z.number().optional(),
+    y1: z.number().optional(),
+    x2: z.number().optional(),
+    y2: z.number().optional(),
   })
   .passthrough();
 
@@ -187,6 +194,54 @@ server.registerTool(
   async ({ path: filePath, ids }) => {
     try {
       return ok(await deleteNodesOp(filePath, ids));
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+server.registerTool(
+  "group_nodes",
+  {
+    title: "Group nodes",
+    description: "Group nodes that share a parent into a group node.",
+    inputSchema: { path: z.string(), ids: z.array(z.string()).min(1) },
+  },
+  async ({ path: filePath, ids }) => {
+    try {
+      return ok(await groupNodesOp(filePath, ids));
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+server.registerTool(
+  "ungroup_node",
+  {
+    title: "Ungroup node",
+    description: "Replace a group with its children.",
+    inputSchema: { path: z.string(), groupId: z.string() },
+  },
+  async ({ path: filePath, groupId }) => {
+    try {
+      return ok(await ungroupNodeOp(filePath, groupId));
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+server.registerTool(
+  "add_frame",
+  {
+    title: "Add frame",
+    description: "Add a frame (artboard) to the first page.",
+    inputSchema: { path: z.string(), name: z.string().optional() },
+  },
+  async ({ path: filePath, name }) => {
+    try {
+      return ok(await addFrameOp(filePath, name));
     } catch (error) {
       return fail(error);
     }

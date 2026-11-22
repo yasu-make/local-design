@@ -44,6 +44,10 @@ export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
       fill: z.null(),
       stroke: colorOrNull,
       strokeWidth: z.number().finite().nonnegative(),
+      x1: z.number().finite(),
+      y1: z.number().finite(),
+      x2: z.number().finite(),
+      y2: z.number().finite(),
     }),
     z.object({
       ...baseFields,

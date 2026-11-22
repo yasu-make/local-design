@@ -73,6 +73,7 @@ test("draw a rect, move, change fill, undo, save, reload, export", async ({ page
   await page.getByTestId("export-button").click();
   await page.getByTestId("export-path").fill(out);
   await page.getByTestId("export-confirm").click();
+  await expect(page.getByTestId("export-dialog")).toHaveCount(0);
   await expect(page.getByTestId("status-text")).toHaveText(/書き出しました/);
   const png = await readFile(out);
   expect(readPngSize(png).width).toBeGreaterThan(0);

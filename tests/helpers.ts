@@ -32,6 +32,22 @@ export function readPngSize(buffer: Buffer): { width: number; height: number } {
   return { width: png.width, height: png.height };
 }
 
+export function pngPixel(
+  buffer: Buffer,
+  x: number,
+  y: number,
+): { r: number; g: number; b: number; a: number } {
+  const png = PNG.sync.read(buffer);
+  if (x < 0 || y < 0 || x >= png.width || y >= png.height) {
+    throw new Error(`pixel out of range ${x},${y} in ${png.width}x${png.height}`);
+  }
+  const idx = (png.width * y + x) * 4;
+  return { r: png.data[idx], g: png.data[idx + 1], b: png.data[idx + 2], a: png.data[idx + 3] };
+}
+
+export const TINY_RED_PNG =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
 export function diffPng(a: Buffer, b: Buffer): { mismatch: number; ratio: number; width: number; height: number } {
   const imgA = PNG.sync.read(a);
   const imgB = PNG.sync.read(b);

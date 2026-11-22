@@ -53,8 +53,11 @@ npx tsx src/cli/index.ts create ./poster.design.json --name ポスター
 npx tsx src/cli/index.ts add-node ./poster.design.json --type rect --x 40 --y 40 --width 120 --height 80 --fill '#4A90D9'
 npx tsx src/cli/index.ts add-node ./poster.design.json --type text --x 40 --y 140 --content '見出し'
 npx tsx src/cli/index.ts list-nodes ./poster.design.json
-npx tsx src/cli/index.ts export-png ./poster.design.json --out ./poster.png --scale 2
-npx tsx src/cli/index.ts export-svg ./poster.design.json --out ./poster.svg
+npx tsx src/cli/index.ts group ./poster.design.json <id> <id>
+npx tsx src/cli/index.ts ungroup ./poster.design.json <group-id>
+npx tsx src/cli/index.ts add-frame ./poster.design.json --name 'フレーム 2'
+npx tsx src/cli/index.ts export-png ./poster.design.json --out ./poster.png --scale 2 --transparent
+npx tsx src/cli/index.ts export-svg ./poster.design.json --out ./poster.svg --nodes <id>
 npx tsx src/cli/index.ts open ./poster.design.json
 ```
 

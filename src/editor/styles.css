@@ -285,33 +285,32 @@ button:disabled {
   font-size: 16px;
 }
 
-.preview .app {
+.app.preview {
   grid-template-rows: 1fr;
-}
-
-.preview .toolbar,
-.preview .panel,
-.preview .status,
-.preview .overlay {
-  display: none;
-}
-
-.preview .workspace {
-  grid-template-columns: 1fr;
-}
-
-.preview,
-.preview .app,
-.preview .workspace,
-.preview .viewport {
   background: #ffffff;
 }
 
-.preview .frame-surface {
+.app.preview .toolbar,
+.app.preview .panel,
+.app.preview .status,
+.app.preview .overlay {
+  display: none;
+}
+
+.app.preview .workspace {
+  grid-template-columns: 1fr;
+  background: #ffffff;
+}
+
+.app.preview .viewport {
+  background: #ffffff;
+}
+
+.app.preview .frame-surface {
   box-shadow: none;
 }
 
-.preview .world {
+.app.preview .world {
   transform: none !important;
 }
 

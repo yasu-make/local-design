@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DEFAULTS } from "../constants.js";
 import {
+  addFrame as addFrameToDoc,
   addNodes as addNodesToDoc,
   createEmptyDocument,
   deleteNodes as deleteNodesFromDoc,
@@ -43,6 +44,7 @@ export async function withDocument<T>(
   const resolved = resolveDocumentPath(filePath);
   const doc = await loadDocumentFile(resolved);
   const { document, result } = mutator(doc);
+  parseDocument(document);
   await saveDocumentFile(resolved, document);
   return result;
 }
@@ -106,6 +108,13 @@ export async function ungroupNodeOp(filePath: string, groupId: string) {
     document: ungroupNodeInDoc(doc, groupId),
     result: { ungrouped: groupId },
   }));
+}
+
+export async function addFrameOp(filePath: string, name?: string) {
+  return withDocument(filePath, (doc) => {
+    const { document, frame } = addFrameToDoc(doc, name);
+    return { document, result: frame };
+  });
 }
 
 export async function exportSvgOp(

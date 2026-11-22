@@ -39,6 +39,10 @@ export interface LineNode extends BaseNode {
   fill: null;
   stroke: string | null;
   strokeWidth: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
 }
 
 export interface PathNode extends BaseNode {
@@ -144,5 +148,9 @@ export interface AddNodeInput {
   fontSize?: number;
   fontWeight?: number;
   src?: string;
+  x1?: number;
+  y1?: number;
+  x2?: number;
+  y2?: number;
   children?: AddNodeInput[];
 }

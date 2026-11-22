@@ -11,19 +11,37 @@ interface LayerHandlers {
 
 interface Props extends LayerHandlers {
   frame: Frame;
+  frames: Frame[];
+  onSelectFrame: (id: string) => void;
 }
 
 export function LayerPanel({
   frame,
+  frames,
   selectedIds,
   onSelect,
   onRename,
   onToggleVisible,
   onToggleLocked,
   onReorder,
+  onSelectFrame,
 }: Props) {
   return (
     <aside className="panel" data-testid="layer-panel">
+      <h2>フレーム</h2>
+      <div data-testid="frame-list" style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 10 }}>
+        {frames.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={item.id === frame.id ? "active" : ""}
+            data-testid={`frame-tab-${item.id}`}
+            onClick={() => onSelectFrame(item.id)}
+          >
+            {item.name}
+          </button>
+        ))}
+      </div>
       <h2>レイヤー</h2>
       <LayerList
         nodes={[...frame.children].reverse()}
@@ -53,6 +71,7 @@ function LayerList(props: LayerHandlers & { nodes: DesignNode[]; depth: number }
             <button
               type="button"
               className="icon"
+              data-testid={`layer-hide-${node.id}`}
               title={node.visible ? "非表示" : "表示"}
               onClick={(event) => {
                 event.stopPropagation();
@@ -64,6 +83,7 @@ function LayerList(props: LayerHandlers & { nodes: DesignNode[]; depth: number }
             <button
               type="button"
               className="icon"
+              data-testid={`layer-lock-${node.id}`}
               title={node.locked ? "ロック解除" : "ロック"}
               onClick={(event) => {
                 event.stopPropagation();
@@ -75,6 +95,7 @@ function LayerList(props: LayerHandlers & { nodes: DesignNode[]; depth: number }
             <input
               type="text"
               value={node.name}
+              data-testid={`layer-name-${node.id}`}
               aria-label="レイヤー名"
               onChange={(event) => props.onRename(node.id, event.target.value)}
               onFocus={() => props.onSelect(node.id, false)}
@@ -86,6 +107,7 @@ function LayerList(props: LayerHandlers & { nodes: DesignNode[]; depth: number }
             <button
               type="button"
               className="icon"
+              data-testid={`layer-up-${node.id}`}
               title="前面へ"
               onClick={(event) => {
                 event.stopPropagation();
@@ -97,6 +119,7 @@ function LayerList(props: LayerHandlers & { nodes: DesignNode[]; depth: number }
             <button
               type="button"
               className="icon"
+              data-testid={`layer-down-${node.id}`}
               title="背面へ"
               onClick={(event) => {
                 event.stopPropagation();

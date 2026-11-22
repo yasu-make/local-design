@@ -4,15 +4,18 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULTS, FILE_EXTENSION, TOOL_NAME } from "../constants.js";
 import {
+  addFrameOp,
   addNodesOp,
   createDocumentFile,
   deleteNodesOp,
   exportPngOp,
   exportSvgOp,
   getNodeOp,
+  groupNodesOp,
   listFramesOp,
   listNodesOp,
   openDocumentFile,
+  ungroupNodeOp,
   updateNodesOp,
 } from "../core/ops.js";
 import type { AddNodeInput, NodeType } from "../core/types.js";
@@ -80,6 +83,10 @@ function nodeInputFromFlags(args: string[]): AddNodeInput {
     fontSize: num("--font-size"),
     fontWeight: num("--font-weight"),
     src: str("--src"),
+    x1: num("--x1"),
+    y1: num("--y1"),
+    x2: num("--x2"),
+    y2: num("--y2"),
   };
 }
 
@@ -118,8 +125,11 @@ Commands:
   add-nodes <file> --json '[{...}]'
   update-node <file> <id> [--fill '#f00'] [--json '{...}']
   delete-node <file> <id...>
-  export-png <file> --out <png> [--frame <id>] [--scale 1] [--transparent]
-  export-svg <file> --out <svg> [--frame <id>] [--transparent]
+  group <file> <id...>
+  ungroup <file> <id>
+  add-frame <file> [--name フレーム]
+  export-png <file> --out <png> [--frame <id>] [--scale 1] [--transparent] [--nodes id,id]
+  export-svg <file> --out <svg> [--frame <id>] [--transparent] [--nodes id,id]
 `;
 }
 
@@ -190,6 +200,24 @@ async function main(): Promise<void> {
         const [file, ...ids] = rest.filter((item) => !item.startsWith("--"));
         if (!file || ids.length === 0) fail("delete-node requires <file> <id...>");
         printJson(await deleteNodesOp(file, ids));
+        break;
+      }
+      case "group": {
+        const [file, ...ids] = rest.filter((item) => !item.startsWith("--"));
+        if (!file || ids.length === 0) fail("group requires <file> <id...>");
+        printJson(await groupNodesOp(file, ids));
+        break;
+      }
+      case "ungroup": {
+        const [file, id] = rest;
+        if (!file || !id) fail("ungroup requires <file> <id>");
+        printJson(await ungroupNodeOp(file, id));
+        break;
+      }
+      case "add-frame": {
+        const file = rest[0];
+        if (!file) fail("add-frame requires a file path");
+        printJson(await addFrameOp(file, argValue(rest, "--name")));
         break;
       }
       case "export-png": {

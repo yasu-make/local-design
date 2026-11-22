@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { XMLParser } from "fast-xml-parser";
 import { describe, expect, it } from "vitest";
-import { readPngSize, runCli, tempFile } from "./helpers.js";
+import { pngPixel, readPngSize, runCli, tempFile, TINY_RED_PNG } from "./helpers.js";
 
 describe("CLI", () => {
   it("creates a document, adds shapes and text, and exports PNG/SVG", async () => {
@@ -62,4 +62,82 @@ describe("CLI", () => {
     const after = JSON.parse((await runCli(["list-nodes", file])).stdout) as Array<{ id: string }>;
     expect(after.some((node) => node.id === rect.id)).toBe(false);
   });
+
+  it("groups and ungroups via CLI, and adds line/image plus transparent and selection export", async () => {
+    const file = await tempFile("cli-more.design.json");
+    await runCli(["create", file, "--name", "CLI追加"]);
+    const frames = JSON.parse((await runCli(["list-frames", file])).stdout) as Array<{ id: string }>;
+
+    await runCli([
+      "add-node",
+      file,
+      "--type",
+      "line",
+      "--x",
+      "10",
+      "--y",
+      "10",
+      "--width",
+      "40",
+      "--height",
+      "20",
+      "--x1",
+      "40",
+      "--y1",
+      "0",
+      "--x2",
+      "0",
+      "--y2",
+      "20",
+      "--stroke",
+      "#111111",
+    ]);
+    await runCli([
+      "add-node",
+      file,
+      "--type",
+      "image",
+      "--json",
+      JSON.stringify({ type: "image", x: 60, y: 10, width: 16, height: 16, src: TINY_RED_PNG }),
+    ]);
+    await runCli(["add-node", file, "--type", "rect", "--x", "90", "--y", "10", "--width", "20", "--height", "20", "--fill", "#ff0000"]);
+    await runCli(["add-node", file, "--type", "rect", "--x", "120", "--y", "10", "--width", "20", "--height", "20", "--fill", "#0000ff"]);
+
+    const nodes = JSON.parse((await runCli(["list-nodes", file])).stdout) as Array<{ id: string; type: string }>;
+    expect(nodes.map((node) => node.type).sort()).toEqual(["image", "line", "rect", "rect"]);
+    const line = JSON.parse((await runCli(["get-node", file, nodes.find((node) => node.type === "line")!.id])).stdout) as {
+      width: number;
+      height: number;
+      x1: number;
+      x2: number;
+    };
+    expect(line.width).toBeGreaterThan(0);
+    expect(line.height).toBeGreaterThan(0);
+    expect(line.x1).not.toBe(line.x2);
+
+    const rects = nodes.filter((node) => node.type === "rect");
+    const grouped = JSON.parse((await runCli(["group", file, rects[0].id, rects[1].id])).stdout) as { id: string; type: string };
+    expect(grouped.type).toBe("group");
+    await runCli(["ungroup", file, grouped.id]);
+    const afterUngroup = JSON.parse((await runCli(["list-nodes", file])).stdout) as Array<{ type: string }>;
+    expect(afterUngroup.filter((node) => node.type === "rect")).toHaveLength(2);
+
+    const addedFrame = JSON.parse((await runCli(["add-frame", file, "--name", "フレーム 2"])).stdout) as { id: string; name: string };
+    expect(addedFrame.name).toBe("フレーム 2");
+    const allFrames = JSON.parse((await runCli(["list-frames", file])).stdout) as Array<{ id: string }>;
+    expect(allFrames).toHaveLength(2);
+
+    const transparentPng = path.join(path.dirname(file), "cli-transparent.png");
+    await runCli(["export-png", file, "--out", transparentPng, "--transparent"]);
+    expect(pngPixel(await readFile(transparentPng), 0, 0).a).toBe(0);
+
+    const selectionSvg = path.join(path.dirname(file), "cli-selection.svg");
+    const lineId = nodes.find((node) => node.type === "line")!.id;
+    await runCli(["export-svg", file, "--out", selectionSvg, "--nodes", lineId, "--frame", frames[0].id, "--transparent"]);
+    const svg = await readFile(selectionSvg, "utf8");
+    expect(svg).toContain("<line");
+    expect(svg).not.toContain("<image");
+    expect(svg).not.toMatch(/data-frame-bg/);
+  });
 });
+

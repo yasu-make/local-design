@@ -1,5 +1,5 @@
 import { DEFAULTS } from "../constants.js";
-import { requireFrame } from "./document.js";
+import { ancestorTransformAttr, requireFrame } from "./document.js";
 import type { DesignDocument, DesignNode, Frame } from "./types.js";
 
 export interface SvgRenderOptions {
@@ -46,7 +46,7 @@ function renderNode(node: DesignNode, interactive: boolean): string {
     case "ellipse":
       return `${nodeGroupOpen(node, interactive)}<ellipse cx="${node.width / 2}" cy="${node.height / 2}" rx="${node.width / 2}" ry="${node.height / 2}"${paintAttrs(node)}/></g>`;
     case "line":
-      return `${nodeGroupOpen(node, interactive)}<line x1="0" y1="0" x2="${node.width}" y2="${node.height}"${paintAttrs(node)}/></g>`;
+      return `${nodeGroupOpen(node, interactive)}<line x1="${node.x1}" y1="${node.y1}" x2="${node.x2}" y2="${node.y2}"${paintAttrs(node)}/></g>`;
     case "path":
       return `${nodeGroupOpen(node, interactive)}<path d="${escapeXml(node.d)}"${paintAttrs(node)}/></g>`;
     case "text":
@@ -62,29 +62,40 @@ function renderNode(node: DesignNode, interactive: boolean): string {
   }
 }
 
-function selectedSubtree(frame: Frame, nodeIds: string[]): DesignNode[] {
+function selectedSubtree(
+  frame: Frame,
+  nodeIds: string[],
+): Array<{ node: DesignNode; ancestors: DesignNode[] }> {
   const idSet = new Set(nodeIds);
-  const walk = (nodes: DesignNode[]): DesignNode[] => {
-    const out: DesignNode[] = [];
+  const out: Array<{ node: DesignNode; ancestors: DesignNode[] }> = [];
+  const walk = (nodes: DesignNode[], ancestors: DesignNode[]) => {
     for (const node of nodes) {
-      if (idSet.has(node.id)) out.push(node);
-      else if (node.type === "group") out.push(...walk(node.children));
+      if (idSet.has(node.id)) out.push({ node, ancestors });
+      else if (node.type === "group") walk(node.children, [...ancestors, node]);
     }
-    return out;
   };
-  return walk(frame.children);
+  walk(frame.children, []);
+  return out;
 }
 
 export function frameInnerSvg(frame: Frame, options: SvgRenderOptions = {}): string {
   const interactive = options.interactive ?? false;
-  const nodes = options.selectionOnly?.length
-    ? selectedSubtree(frame, options.selectionOnly)
-    : frame.children;
   const background =
     !options.transparent && frame.fill
       ? `<rect data-frame-bg="true" x="0" y="0" width="${frame.width}" height="${frame.height}" fill="${escapeXml(frame.fill)}" shape-rendering="crispEdges"/>`
       : "";
-  return `${background}${nodes.map((node) => renderNode(node, interactive)).join("")}`;
+  if (options.selectionOnly?.length) {
+    const selected = selectedSubtree(frame, options.selectionOnly);
+    const body = selected
+      .map(({ node, ancestors }) => {
+        const wrap = ancestorTransformAttr(ancestors);
+        const inner = renderNode(node, interactive);
+        return wrap ? `<g transform="${wrap}">${inner}</g>` : inner;
+      })
+      .join("");
+    return `${background}${body}`;
+  }
+  return `${background}${frame.children.map((node) => renderNode(node, interactive)).join("")}`;
 }
 
 export function frameToSvg(frame: Frame, options: SvgRenderOptions = {}): string {

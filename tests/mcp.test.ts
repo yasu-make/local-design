@@ -4,7 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { XMLParser } from "fast-xml-parser";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { MCP, ROOT, readPngSize, tempFile } from "./helpers.js";
+import { MCP, ROOT, pngPixel, readPngSize, tempFile, TINY_RED_PNG } from "./helpers.js";
 
 type ToolResult = {
   content?: Array<{ type: string; text?: string }>;
@@ -130,5 +130,73 @@ describe("MCP server", () => {
       await client.callTool({ name: "list_nodes", arguments: { path: file } }),
     );
     expect(after.some((node) => node.id === rect.id)).toBe(false);
+  });
+
+  it("groups and ungroups, adds line/image, and exports transparent selection", async () => {
+    const file = await tempFile("mcp-more.design.json");
+    parseTool(await client.callTool({ name: "create_document", arguments: { path: file, name: "MCP追加" } }));
+    const opened = parseTool<{ pages: Array<{ frames: Array<{ id: string }> }> }>(
+      await client.callTool({ name: "open_document", arguments: { path: file } }),
+    );
+    const frame = opened.pages[0].frames[0];
+
+    parseTool(
+      await client.callTool({
+        name: "add_nodes",
+        arguments: {
+          path: file,
+          nodes: [
+            { type: "line", x: 10, y: 10, width: 40, height: 16, x1: 40, y1: 0, x2: 0, y2: 16, stroke: "#111111" },
+            { type: "image", x: 60, y: 10, width: 16, height: 16, src: TINY_RED_PNG },
+            { type: "rect", x: 90, y: 10, width: 18, height: 18, fill: "#ff0000" },
+            { type: "rect", x: 120, y: 10, width: 18, height: 18, fill: "#0000ff" },
+          ],
+        },
+      }),
+    );
+
+    const nodes = parseTool<Array<{ id: string; type: string }>>(
+      await client.callTool({ name: "list_nodes", arguments: { path: file } }),
+    );
+    expect(nodes.map((node) => node.type).sort()).toEqual(["image", "line", "rect", "rect"]);
+    const rects = nodes.filter((node) => node.type === "rect");
+    const grouped = parseTool<{ id: string; type: string }>(
+      await client.callTool({ name: "group_nodes", arguments: { path: file, ids: rects.map((node) => node.id) } }),
+    );
+    expect(grouped.type).toBe("group");
+    parseTool(await client.callTool({ name: "ungroup_node", arguments: { path: file, groupId: grouped.id } }));
+
+    const missingSrc = (await client.callTool({
+      name: "add_nodes",
+      arguments: { path: file, nodes: [{ type: "image" }] },
+    })) as ToolResult;
+    expect(missingSrc.isError).toBe(true);
+    expect(textOf(missingSrc)).toMatch(/src/);
+
+    const addedFrame = parseTool<{ id: string; name: string }>(
+      await client.callTool({ name: "add_frame", arguments: { path: file, name: "フレーム 2" } }),
+    );
+    expect(addedFrame.name).toBe("フレーム 2");
+
+    const transparentPng = path.join(path.dirname(file), "mcp-transparent.png");
+    parseTool(
+      await client.callTool({
+        name: "export_png",
+        arguments: { path: file, outPath: transparentPng, transparent: true, frameId: frame.id },
+      }),
+    );
+    expect(pngPixel(await readFile(transparentPng), 0, 0).a).toBe(0);
+
+    const selectionSvg = path.join(path.dirname(file), "mcp-selection.svg");
+    const lineId = nodes.find((node) => node.type === "line")!.id;
+    parseTool(
+      await client.callTool({
+        name: "export_svg",
+        arguments: { path: file, outPath: selectionSvg, frameId: frame.id, nodeIds: [lineId], transparent: true },
+      }),
+    );
+    const svg = await readFile(selectionSvg, "utf8");
+    expect(svg).toContain("<line");
+    expect(svg).not.toContain("<image");
   });
 });

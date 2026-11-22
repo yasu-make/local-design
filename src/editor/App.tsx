@@ -4,9 +4,15 @@ import {
   addNodes,
   cloneDocument,
   deleteNodes,
+  findFrame,
   findNode,
+  findNodeLocation,
   firstFrame,
+  frameDeltaToLocal,
   groupNodes,
+  lineFromPoints,
+  listFrames,
+  nodeInFrameSpace,
   renameNode,
   reorderNode,
   ungroupNode,
@@ -16,9 +22,16 @@ import { DocumentHistory } from "../core/history";
 import { frameInnerSvg } from "../core/svg";
 import type { AddNodeInput, DesignDocument, DesignNode, Frame } from "../core/types";
 import { exportViaApi, fetchDocument, fileFromLocation, putDocument, setFileInLocation, watchDocument } from "./api";
-import { Canvas } from "./Canvas";
+import { Canvas, type SelectedItem } from "./Canvas";
 import { ExportDialog } from "./ExportDialog";
-import { boxFromPoints, hashString, type Point } from "./geometry";
+import {
+  boxFromPoints,
+  hashString,
+  PATH_CURVE_THRESHOLD,
+  pathVerticesToD,
+  type PathVertex,
+  type Point,
+} from "./geometry";
 import { LayerPanel } from "./LayerPanel";
 import { PropertyPanel } from "./PropertyPanel";
 import { Toolbar } from "./Toolbar";
@@ -28,7 +41,12 @@ export type Tool = "select" | "rect" | "ellipse" | "line" | "path" | "text" | "i
 type Interaction =
   | { type: "pan"; start: Point; pan: Point }
   | { type: "draw"; tool: "rect" | "ellipse" | "line"; start: Point; current: Point }
-  | { type: "move"; start: Point; origins: Array<{ id: string; x: number; y: number }>; base: DesignDocument }
+  | {
+      type: "move";
+      start: Point;
+      origins: Array<{ id: string; x: number; y: number; ancestors: DesignNode[] }>;
+      base: DesignDocument;
+    }
   | {
       type: "resize";
       handle: string;
@@ -44,7 +62,8 @@ type Interaction =
       startAngle: number;
       startRotation: number;
       base: DesignDocument;
-    };
+    }
+  | { type: "path-drag"; index: number };
 
 export function App() {
   const preview = new URLSearchParams(window.location.search).get("preview") === "1";
@@ -52,6 +71,7 @@ export function App() {
   const [history, setHistory] = useState<DocumentHistory | null>(null);
   const [doc, setDoc] = useState<DesignDocument | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>("select");
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<Point>({ x: 80, y: 80 });
@@ -61,7 +81,7 @@ export function App() {
   const [status, setStatus] = useState("準備完了");
   const [exportOpen, setExportOpen] = useState(false);
   const [spaceDown, setSpaceDown] = useState(false);
-  const [pathPoints, setPathPoints] = useState<Point[]>([]);
+  const [pathVertices, setPathVertices] = useState<PathVertex[]>([]);
   const [editingText, setEditingText] = useState<{ id: string; value: string } | null>(null);
   const [conflict, setConflict] = useState(false);
   const interaction = useRef<Interaction | null>(null);
@@ -73,18 +93,27 @@ export function App() {
   const docRef = useRef<DesignDocument | null>(null);
   const historyRef = useRef<DocumentHistory | null>(null);
   const selectedRef = useRef<string[]>([]);
-  const pathRef = useRef<Point[]>([]);
+  const selectedFrameIdRef = useRef<string | null>(null);
+  const pathRef = useRef<PathVertex[]>([]);
   const [, setTick] = useState(0);
   docRef.current = doc;
   historyRef.current = history;
   selectedRef.current = selectedIds;
-  pathRef.current = pathPoints;
+  selectedFrameIdRef.current = selectedFrameId;
+  pathRef.current = pathVertices;
 
-  const frame = doc ? firstFrame(doc) : null;
-  const selectedNodes = useMemo(
-    () => (doc ? selectedIds.map((id) => findNode(doc, id)).filter(Boolean) as DesignNode[] : []),
-    [doc, selectedIds],
-  );
+  const frame = doc
+    ? (selectedFrameId ? findFrame(doc, selectedFrameId) : undefined) ?? firstFrame(doc)
+    : null;
+  const frames = doc ? listFrames(doc).map((item) => item.frame) : [];
+  const selectedItems: SelectedItem[] = useMemo(() => {
+    if (!doc) return [];
+    return selectedIds.flatMap((id) => {
+      const location = findNodeLocation(doc, id);
+      if (!location) return [];
+      return [{ node: location.node, ancestors: location.ancestors }];
+    });
+  }, [doc, selectedIds]);
 
   const fingerprint = (value: DesignDocument) => hashString(JSON.stringify(value));
 
@@ -94,6 +123,9 @@ export function App() {
     setDoc(result.document);
     setFilePath(result.path);
     setFileInLocation(result.path);
+    setSelectedFrameId((current) =>
+      current && findFrame(result.document, current) ? current : firstFrame(result.document).id,
+    );
     if (resetHistory) setHistory(new DocumentHistory(result.document));
     setDirty(false);
     setConflict(false);
@@ -120,6 +152,9 @@ export function App() {
           }
           lastWritten.current = fingerprint(result.document);
           setDoc(result.document);
+          setSelectedFrameId((currentId) =>
+            currentId && findFrame(result.document, currentId) ? currentId : firstFrame(result.document).id,
+          );
           setHistory(new DocumentHistory(result.document));
           setStatus("外部の変更を読み込みました");
         } catch (err) {
@@ -153,12 +188,19 @@ export function App() {
   );
 
   useEffect(() => {
-    if (!dirty || !doc) return;
-    const timer = setTimeout(() => {
+    if (!dirty || !doc || conflict) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const active = document.activeElement;
+      if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+        timer = setTimeout(tick, DEFAULTS.autosaveMs);
+        return;
+      }
       void save(doc);
-    }, DEFAULTS.autosaveMs);
+    };
+    timer = setTimeout(tick, DEFAULTS.autosaveMs);
     return () => clearTimeout(timer);
-  }, [dirty, doc, save]);
+  }, [dirty, doc, save, conflict]);
 
   const commit = (next: DesignDocument) => {
     const currentHistory = historyRef.current;
@@ -216,14 +258,17 @@ export function App() {
       setSelectedIds([]);
     }
     if (event.key === "Enter" && points.length >= 2 && current) {
-      const built = buildPath(current, points);
+      const activeFrame =
+        (selectedFrameIdRef.current ? findFrame(current, selectedFrameIdRef.current) : undefined) ??
+        firstFrame(current);
+      const built = buildPath(current, points, activeFrame.id);
       commit(built.document);
       setSelectedIds(built.nodes.map((node) => node.id));
-      setPathPoints([]);
+      setPathVertices([]);
       setTool("select");
     }
     if (event.key === "Escape") {
-      setPathPoints([]);
+      setPathVertices([]);
       setEditingText(null);
       setTool("select");
     }
@@ -265,10 +310,12 @@ export function App() {
     if (tool === "select" && handle) {
       const id = handle.dataset.nodeId;
       const handleId = handle.dataset.handle;
-      const node = id ? findNode(doc, id) : undefined;
+      const location = id ? findNodeLocation(doc, id) : undefined;
+      const node = location?.node;
       if (!id || !handleId || !node || node.locked) return;
       if (handleId === "rotate") {
-        const center = { x: node.x + node.width / 2, y: node.y + node.height / 2 };
+        const placed = nodeInFrameSpace(node, location?.ancestors ?? []);
+        const center = { x: placed.x + placed.width / 2, y: placed.y + placed.height / 2 };
         interaction.current = {
           type: "rotate",
           id,
@@ -294,22 +341,23 @@ export function App() {
       return;
     }
     if (tool === "path") {
-      const nextPoints = [...pathPoints, point];
-      if (event.detail === 2 && nextPoints.length >= 2) {
-        const built = buildPath(doc, nextPoints);
+      if (event.detail === 2 && pathVertices.length >= 2) {
+        const built = buildPath(doc, pathVertices, frame.id);
         commit(built.document);
         setSelectedIds(built.nodes.map((node) => node.id));
-        setPathPoints([]);
+        setPathVertices([]);
         setTool("select");
         return;
       }
-      setPathPoints(nextPoints);
+      const next = [...pathVertices, { x: point.x, y: point.y, handleOut: null }];
+      setPathVertices(next);
+      interaction.current = { type: "path-drag", index: next.length - 1 };
       return;
     }
     if (tool === "text") {
       const { document, nodes } = addNodes(doc, [
         { type: "text", x: point.x, y: point.y, width: 160, height: 24, content: DEFAULTS.textContent },
-      ]);
+      ], frame.id);
       commit(document);
       setSelectedIds([nodes[0].id]);
       setEditingText({ id: nodes[0].id, value: DEFAULTS.textContent });
@@ -328,10 +376,11 @@ export function App() {
       if (node?.locked) return;
       const nextIds = event.shiftKey ? Array.from(new Set([...selectedIds, id])) : [id];
       setSelectedIds(nextIds);
-      const origins = nextIds
-        .map((nodeId) => findNode(doc, nodeId))
-        .filter(Boolean)
-        .map((node) => ({ id: node!.id, x: node!.x, y: node!.y }));
+      const origins = nextIds.flatMap((nodeId) => {
+        const loc = findNodeLocation(doc, nodeId);
+        if (!loc) return [];
+        return [{ id: loc.node.id, x: loc.node.x, y: loc.node.y, ancestors: loc.ancestors }];
+      });
       interaction.current = { type: "move", start: point, origins, base: doc };
       if (event.detail === 2 && node?.type === "text") {
         setEditingText({ id: node.id, value: node.content });
@@ -345,9 +394,6 @@ export function App() {
     if (!doc) return;
     const current = interaction.current;
     if (!current) {
-      if (tool === "path" && pathPoints.length) {
-        /* preview is pathPoints only */
-      }
       return;
     }
     if (current.type === "pan") {
@@ -359,6 +405,18 @@ export function App() {
     }
     const point = pointFromEvent(event);
     if (!point) return;
+    if (current.type === "path-drag") {
+      setPathVertices((prev) => {
+        const next = prev.map((vertex) => ({ ...vertex }));
+        const vertex = next[current.index];
+        if (!vertex) return prev;
+        const dx = point.x - vertex.x;
+        const dy = point.y - vertex.y;
+        vertex.handleOut = Math.hypot(dx, dy) >= PATH_CURVE_THRESHOLD ? { x: dx, y: dy } : null;
+        return next;
+      });
+      return;
+    }
     if (current.type === "draw") {
       interaction.current = { ...current, current: point };
       setTick((value) => value + 1);
@@ -370,14 +428,23 @@ export function App() {
       setDoc(
         updateNodes(
           current.base,
-          current.origins.map((origin) => ({ id: origin.id, patch: { x: origin.x + dx, y: origin.y + dy } })),
+          current.origins.map((origin) => {
+            const local = frameDeltaToLocal(dx, dy, origin.ancestors);
+            return { id: origin.id, patch: { x: origin.x + local.x, y: origin.y + local.y } };
+          }),
         ),
       );
       return;
     }
     if (current.type === "resize") {
-      const dx = point.x - current.start.x;
-      const dy = point.y - current.start.y;
+      const location = findNodeLocation(current.base, current.id);
+      const local = frameDeltaToLocal(
+        point.x - current.start.x,
+        point.y - current.start.y,
+        location?.ancestors ?? [],
+      );
+      const dx = local.x;
+      const dy = local.y;
       let { x, y, width, height } = current.origin;
       if (current.handle.includes("w")) {
         x += dx;
@@ -415,18 +482,15 @@ export function App() {
       const box = boxFromPoints(current.start, current.current);
       const input: AddNodeInput =
         current.tool === "line"
-          ? {
-              type: "line",
-              x: current.start.x,
-              y: current.start.y,
-              width: current.current.x - current.start.x,
-              height: current.current.y - current.start.y,
-            }
+          ? { type: "line", ...lineFromPoints(current.start, current.current) }
           : { type: current.tool, ...box };
-      const { document, nodes } = addNodes(doc, [input]);
+      const { document, nodes } = addNodes(doc, [input], frame?.id);
       commit(document);
       setSelectedIds(nodes.map((node) => node.id));
       setTool("select");
+      return;
+    }
+    if (current.type === "path-drag") {
       return;
     }
     if (current.type === "move" || current.type === "resize" || current.type === "rotate") {
@@ -459,7 +523,7 @@ export function App() {
     const point = pendingImagePoint.current ?? { x: 40, y: 40 };
     const { document, nodes } = addNodes(doc, [
       { type: "image", x: point.x, y: point.y, width: 160, height: 120, src },
-    ]);
+    ], frame?.id);
     commit(document);
     setSelectedIds(nodes.map((node) => node.id));
     setTool("select");
@@ -525,7 +589,12 @@ export function App() {
         {preview ? null : (
           <LayerPanel
             frame={frame}
+            frames={frames}
             selectedIds={selectedIds}
+            onSelectFrame={(id) => {
+              setSelectedFrameId(id);
+              setSelectedIds([]);
+            }}
             onSelect={(id, additive) => setSelectedIds((prev) => (additive ? Array.from(new Set([...prev, id])) : [id]))}
             onRename={(id, name) => commit(renameNode(doc, id, name))}
             onToggleVisible={(id) => {
@@ -541,13 +610,13 @@ export function App() {
         )}
         <Canvas
           frame={frame}
-          selected={preview ? [] : selectedNodes}
+          selected={preview ? [] : selectedItems}
           tool={tool}
           zoom={preview ? 1 : zoom}
           pan={preview ? { x: 0, y: 0 } : pan}
           spaceDown={spaceDown}
           draftBox={draftBox}
-          pathDraft={pathPoints}
+          pathDraft={pathVertices}
           editingText={editingText}
           onViewportPointerDown={onPointerDown}
           onViewportPointerMove={onPointerMove}
@@ -566,12 +635,13 @@ export function App() {
         {preview ? null : (
           <PropertyPanel
             frame={frame}
-            node={selectedNodes[0] ?? null}
+            node={selectedItems[0]?.node ?? null}
             zoom={zoom}
             onChange={(id, patch) => commit(updateNodes(doc, [{ id, patch }]))}
             onFrameChange={(patch) => {
               const next = cloneDocument(doc);
-              Object.assign(firstFrame(next), patch);
+              const target = findFrame(next, frame.id) ?? firstFrame(next);
+              Object.assign(target, patch);
               commit(next);
             }}
           />
@@ -586,6 +656,7 @@ export function App() {
               {conflict ? (
                 <button
                   type="button"
+                  data-testid="conflict-reload"
                   onClick={() => {
                     void load(filePath, true);
                     setError(null);
@@ -636,21 +707,30 @@ function PreviewMarker({ svg }: { svg: string }) {
   );
 }
 
-function buildPath(current: DesignDocument, points: Point[]) {
-  const xs = points.map((point) => point.x);
-  const ys = points.map((point) => point.y);
+function buildPath(current: DesignDocument, vertices: PathVertex[], parentId?: string) {
+  const xs = vertices.map((vertex) => vertex.x);
+  const ys = vertices.map((vertex) => vertex.y);
   const x = Math.min(...xs);
   const y = Math.min(...ys);
-  return addNodes(current, [
-    {
-      type: "path",
-      x,
-      y,
-      width: Math.max(1, Math.max(...xs) - x),
-      height: Math.max(1, Math.max(...ys) - y),
-      d: points.map((point, index) => `${index === 0 ? "M" : "L"} ${point.x - x} ${point.y - y}`).join(" "),
-    },
-  ]);
+  const shifted = vertices.map((vertex) => ({
+    x: vertex.x - x,
+    y: vertex.y - y,
+    handleOut: vertex.handleOut,
+  }));
+  return addNodes(
+    current,
+    [
+      {
+        type: "path",
+        x,
+        y,
+        width: Math.max(1, Math.max(...xs) - x),
+        height: Math.max(1, Math.max(...ys) - y),
+        d: pathVerticesToD(shifted),
+      },
+    ],
+    parentId,
+  );
 }
 
 function fileToDataUrl(file: File): Promise<string> {
