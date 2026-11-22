@@ -30,7 +30,7 @@ function getScope(): paper.PaperScope {
   return scope;
 }
 
-function pathItemFromNode(node: DesignNode, forSilhouette = false): paper.PathItem | null {
+function pathItemFromNode(node: DesignNode, forSilhouette = false, local = false): paper.PathItem | null {
   const s = getScope();
   if (node.type === "group") {
     const kids = node.children.filter((child) =>
@@ -57,7 +57,7 @@ function pathItemFromNode(node: DesignNode, forSilhouette = false): paper.PathIt
       const clipped = combined.intersect(mask);
       combined.remove();
       mask.remove();
-      applyNodeTransform(clipped, node);
+      if (!local) applyNodeTransform(clipped, node);
       return clipped;
     }
     const parts = kids
@@ -71,7 +71,7 @@ function pathItemFromNode(node: DesignNode, forSilhouette = false): paper.PathIt
       part.remove();
       combined = next;
     }
-    applyNodeTransform(combined, node);
+    if (!local) applyNodeTransform(combined, node);
     return combined;
   }
   const d = nodeLocalPathD(node);
@@ -85,7 +85,7 @@ function pathItemFromNode(node: DesignNode, forSilhouette = false): paper.PathIt
       return null;
     }
   }
-  applyNodeTransform(item, node);
+  if (!local) applyNodeTransform(item, node);
   if (forSilhouette) item = expandStrokeOnly(item, node);
   return item;
 }
@@ -167,18 +167,20 @@ function itemToGeometry(result: paper.PathItem): { d: string; x: number; y: numb
   };
 }
 
+function morph(item: paper.PathItem, radius: number, op: "dilate" | "erode"): paper.PathItem {
+  const ring = item.outline({ width: radius * 2, join: "round", cap: "round", insert: false });
+  const next = op === "dilate" ? item.unite(ring) : item.subtract(ring);
+  item.remove();
+  ring.remove();
+  return next;
+}
+
+/** Close (inner) then open (outer) so both concave and convex corners round. */
 function filletItem(item: paper.PathItem, radius: number): paper.PathItem {
   if (radius <= 0) return item;
   try {
-    const ring = item.outline({ width: radius * 2, join: "round", cap: "round", insert: false });
-    const grown = item.unite(ring);
-    item.remove();
-    ring.remove();
-    const rim = grown.outline({ width: radius * 2, join: "round", cap: "round", insert: false });
-    const rounded = grown.subtract(rim);
-    grown.remove();
-    rim.remove();
-    return rounded;
+    const closed = morph(morph(item, radius, "dilate"), radius, "erode");
+    return morph(morph(closed, radius, "erode"), radius, "dilate");
   } catch {
     return item;
   }
@@ -289,6 +291,91 @@ export function unionSilhouettePathData(
   return result;
 }
 
+/** Union of visible paints (including decor) in parent space. Used to hide covered seams. */
+export function unionCoverPathData(
+  nodes: DesignNode[],
+): { d: string; x: number; y: number; width: number; height: number } | null {
+  const visible = nodes.filter((node) => node.visible);
+  if (visible.length === 0) return null;
+  const items = visible
+    .map((node) => pathItemFromNode(node, false))
+    .filter((item): item is paper.PathItem => Boolean(item));
+  if (items.length === 0) return null;
+  try {
+    return itemToGeometry(combine(items, "union"));
+  } catch {
+    for (const item of items) item.remove();
+    return null;
+  }
+}
+
+function collectPaths(item: paper.Item): paper.Path[] {
+  if (item.className === "Path") return [item as paper.Path];
+  const children = "children" in item ? [...((item as paper.CompoundPath).children ?? [])] : [];
+  return children.flatMap((child) => collectPaths(child));
+}
+
+/** Drop reverse-wound holes so a ring becomes a solid disk. */
+function fillHoles(item: paper.PathItem): paper.PathItem {
+  try {
+    const paths = collectPaths(item);
+    if (paths.length === 0) return item;
+    let dominant = paths[0];
+    for (const path of paths) {
+      if (Math.abs(path.area) > Math.abs(dominant.area)) dominant = path;
+    }
+    const sign = Math.sign(dominant.area) || 1;
+    const keep = paths.filter((path) => Math.sign(path.area) === sign);
+    if (keep.length === 0) return item;
+    const clones = keep.map((path) => path.clone({ insert: false }) as paper.PathItem);
+    item.remove();
+    if (clones.length === 1) return clones[0];
+    return combine(clones, "union");
+  } catch {
+    return item;
+  }
+}
+
+/** Exterior fill in the node's local space (no holes). Used for outer glow. */
+export function filledExteriorPathData(
+  node: DesignNode,
+): { d: string; x: number; y: number; width: number; height: number } | null {
+  const item = pathItemFromNode(node, false, true);
+  if (!item) return null;
+  try {
+    return itemToGeometry(fillHoles(item));
+  } catch {
+    item.remove();
+    return null;
+  }
+}
+
+export function dilatedPathData(
+  node: DesignNode,
+  amount: number,
+): { d: string; x: number; y: number; width: number; height: number } | null {
+  const item = pathItemFromNode(node, false);
+  if (!item) return null;
+  if (amount <= 0) {
+    try {
+      return itemToGeometry(item);
+    } catch {
+      item.remove();
+      return null;
+    }
+  }
+  try {
+    const ring = item.outline({ width: amount * 2, join: "round", cap: "round", insert: false });
+    const grown = item.unite(ring);
+    item.remove();
+    ring.remove();
+    return itemToGeometry(grown);
+  } catch {
+    item.remove();
+    return null;
+  }
+}
+
 function ringAroundItem(
   sil: paper.PathItem,
   strokeWidth: number,
@@ -388,19 +475,7 @@ export function exteriorRingPathData(
   return rings;
 }
 
-export function pathDBounds(d: string): { x: number; y: number; width: number; height: number } | null {
-  const s = getScope();
-  const item = new s.CompoundPath(d);
-  const use = item.isEmpty() ? new s.Path(d) : item;
-  if (item !== use) item.remove();
-  if (use.isEmpty()) {
-    use.remove();
-    return null;
-  }
-  const b = use.bounds;
-  use.remove();
-  return { x: b.x, y: b.y, width: Math.max(1, b.width), height: Math.max(1, b.height) };
-}
+export { pathDBounds } from "./path-shape.js";
 
 export function pathNodeFromBoolean(
   nodes: DesignNode[],

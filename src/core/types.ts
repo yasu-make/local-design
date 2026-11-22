@@ -134,10 +134,10 @@ export interface BaseNode {
   strokeLineJoin?: StrokeLineJoin;
   strokeLineCap?: StrokeLineCap;
   effects?: Effect[];
-  /** Local rotation/scale pivot. Default is the content center for groups, else width/2,height/2. */
+  /** Local rotation/scale pivot. Default is the content center (path `d` bounds, group children). */
   pivotX?: number;
   pivotY?: number;
-  /** `decor` / `seam: false` skips group outline seams and the union silhouette. */
+  /** `decor` / `seam: false` skips group outline, seams, and the union silhouette. Use on highlights, not the body. */
   seam?: boolean;
   role?: NodeRole;
   blendMode?: BlendMode;

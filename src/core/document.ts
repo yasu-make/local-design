@@ -1,5 +1,6 @@
 import { DEFAULTS } from "../constants.js";
 import { pathDBounds, pathNodeFromBoolean } from "./boolean.js";
+import { assertPathD } from "./path-shape.js";
 import { createId } from "./ids.js";
 import { parseDocument } from "./schema.js";
 import {
@@ -239,24 +240,16 @@ function strokeFromInput(input: AddNodeInput): { stroke: Paint; strokeWidth: num
   };
 }
 
-function packChildren(children: DesignNode[]): {
-  children: DesignNode[];
-  originX: number;
-  originY: number;
-  width: number;
-  height: number;
-} {
+/** Size the group box from children without shifting group x/y or child coordinates. */
+function childrenExtent(children: DesignNode[]): { width: number; height: number } {
   if (children.length === 0) {
-    return { children, originX: 0, originY: 0, width: DEFAULTS.nodeWidth, height: DEFAULTS.nodeHeight };
+    return { width: DEFAULTS.nodeWidth, height: DEFAULTS.nodeHeight };
   }
-  const minX = Math.min(...children.map((child) => child.x));
-  const minY = Math.min(...children.map((child) => child.y));
+  const minX = Math.min(0, ...children.map((child) => child.x));
+  const minY = Math.min(0, ...children.map((child) => child.y));
   const maxX = Math.max(...children.map((child) => child.x + child.width));
   const maxY = Math.max(...children.map((child) => child.y + child.height));
   return {
-    children: children.map((child) => ({ ...child, x: child.x - minX, y: child.y - minY })),
-    originX: minX,
-    originY: minY,
     width: Math.max(1, maxX - minX),
     height: Math.max(1, maxY - minY),
   };
@@ -329,6 +322,7 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
       const fallbackW = input.width ?? DEFAULTS.nodeWidth;
       const fallbackH = input.height ?? DEFAULTS.nodeHeight;
       const d = input.d ?? `M 0 0 L ${fallbackW} ${fallbackH}`;
+      assertPathD(d);
       let width = input.width;
       let height = input.height;
       if (input.d && (width === undefined || height === undefined)) {
@@ -390,24 +384,19 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
       };
     }
     case "group": {
-      let children = (input.children ?? []).map((child) => createNodeFromInput(child));
-      let gx = x;
-      let gy = y;
+      const children = (input.children ?? []).map((child) => createNodeFromInput(child));
       let gw = input.width;
       let gh = input.height;
       if (gw === undefined || gh === undefined) {
-        const packed = packChildren(children);
-        children = packed.children;
-        gx = x + packed.originX;
-        gy = y + packed.originY;
-        gw = gw ?? packed.width;
-        gh = gh ?? packed.height;
+        const extent = childrenExtent(children);
+        gw = gw ?? extent.width;
+        gh = gh ?? extent.height;
       }
       return {
         id,
         name,
-        x: gx,
-        y: gy,
+        x,
+        y,
         width: gw,
         height: gh,
         ...appearance,
@@ -474,6 +463,18 @@ function applyPatch(node: DesignNode, patch: Record<string, unknown>): DesignNod
   for (const [key, value] of Object.entries(patch)) {
     if (forbidden.has(key)) continue;
     if (value !== undefined) next[key] = value;
+  }
+  if (typeof patch.d === "string") {
+    assertPathD(patch.d);
+  }
+  const widthPatched = Object.hasOwn(patch, "width");
+  const heightPatched = Object.hasOwn(patch, "height");
+  if (node.type === "path" && typeof patch.d === "string" && (!widthPatched || !heightPatched)) {
+    const bounds = pathDBounds(patch.d);
+    if (bounds) {
+      if (!widthPatched) next.width = Math.max(1, bounds.x + bounds.width);
+      if (!heightPatched) next.height = Math.max(1, bounds.y + bounds.height);
+    }
   }
   if (typeof next.width === "number" && typeof next.height === "number" && typeof next.x === "number" && typeof next.y === "number") {
     const box = normalizeBox(next.x, next.y, next.width, next.height);

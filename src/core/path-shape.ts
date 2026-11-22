@@ -1,4 +1,48 @@
+import paper from "paper";
 import type { DesignNode } from "./types.js";
+
+let boundsScope: paper.PaperScope | null = null;
+
+function getBoundsScope(): paper.PaperScope {
+  if (!boundsScope) {
+    boundsScope = new paper.PaperScope();
+    boundsScope.setup(new boundsScope.Size(1, 1));
+  }
+  boundsScope.activate();
+  return boundsScope;
+}
+
+export function pathDBounds(d: string): { x: number; y: number; width: number; height: number } | null {
+  const s = getBoundsScope();
+  const item = new s.CompoundPath(d);
+  const use = item.isEmpty() ? new s.Path(d) : item;
+  if (item !== use) item.remove();
+  if (use.isEmpty()) {
+    use.remove();
+    return null;
+  }
+  const b = use.bounds;
+  use.remove();
+  return { x: b.x, y: b.y, width: Math.max(1, b.width), height: Math.max(1, b.height) };
+}
+
+/** Reject arcs with rx=0 and ry=0 (zero-length / dropped by resvg). */
+export function assertPathD(d: string): void {
+  const trimmed = d.trim();
+  if (!trimmed) throw new Error("Path d is empty");
+  const arc = /[aA]\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*,?\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/g;
+  let match = arc.exec(trimmed);
+  while (match) {
+    const rx = Number(match[1]);
+    const ry = Number(match[2]);
+    if (rx === 0 && ry === 0) {
+      throw new Error(
+        `Path d has a zero-length arc (rx and ry are 0) at "${match[0]}". Use a line, or give the arc a non-zero radius.`,
+      );
+    }
+    match = arc.exec(trimmed);
+  }
+}
 
 export function rectToPathD(width: number, height: number, cornerRadius = 0): string {
   if (cornerRadius <= 0) {

@@ -2,9 +2,16 @@ import { DEFAULTS } from "../constants.js";
 import { ancestorTransformAttr, nodeTransformAttr, requireFrame } from "./document.js";
 import { effectsFilterXml } from "./effects.js";
 import { browserImageHref, isDataUrl, isRemoteUrl } from "./image-href.js";
-import { clipElementForNode, clipPathShape } from "./path-shape.js";
+import { clipElementForNode, clipPathShape, pathDBounds } from "./path-shape.js";
 import { hasPaint, isGradient, linearGradientCoords, normalizeStops } from "./paint.js";
-import { exteriorRingPathData, isStructuralNode, unionSilhouettePathData } from "./boolean.js";
+import {
+  dilatedPathData,
+  exteriorRingPathData,
+  filledExteriorPathData,
+  isStructuralNode,
+  unionCoverPathData,
+  unionSilhouettePathData,
+} from "./boolean.js";
 import { nodePivot } from "./transform.js";
 import { floodFromColor } from "./color.js";
 import { isExportTransparent } from "./export-flags.js";
@@ -233,15 +240,28 @@ function seamWidth(outline: NonNullable<GroupNode["outline"]>): number {
   return Math.max(1.5, outline.strokeWidth / 3);
 }
 
+function maskSeamByAbove(ctx: SvgRenderContext, xml: string, above: DesignNode[]): string {
+  if (!xml) return "";
+  const cover = unionCoverPathData(above);
+  if (!cover) return xml;
+  const maskId = ctx.uid("seam");
+  ctx.defs.push(
+    `<mask id="${maskId}" maskUnits="userSpaceOnUse" x="-8000" y="-8000" width="16000" height="16000"><rect x="-8000" y="-8000" width="16000" height="16000" fill="#ffffff"/><path transform="translate(${cover.x} ${cover.y})" d="${escapeXml(cover.d)}" fill="#000000" fill-rule="evenodd"/></mask>`,
+  );
+  return `<g mask="url(#${maskId})">${xml}</g>`;
+}
+
 function renderSeamStroke(
   ctx: SvgRenderContext,
   outline: NonNullable<GroupNode["outline"]>,
   child: DesignNode,
+  above: DesignNode[],
 ): string {
   if (!isStructuralNode(child)) return "";
   const join = outline.strokeLineJoin ?? "round";
   const width = seamWidth(outline);
   const stroke = strokePaintAttr(ctx, outline.stroke);
+  let xml = "";
   if (child.type === "group") {
     const sil = unionSilhouettePathData(child.children, Boolean(child.clip));
     const own =
@@ -250,20 +270,59 @@ function renderSeamStroke(
         : "";
     const nested = child.clip
       ? ""
-      : child.children.map((nestedChild) => renderSeamStroke(ctx, outline, nestedChild)).join("");
-    return `<g transform="${nodeTransformAttr(child)}">${own}${nested}</g>`;
+      : child.children
+          .map((nestedChild, index) => renderSeamStroke(ctx, outline, nestedChild, child.children.slice(index + 1)))
+          .join("");
+    xml = `<g transform="${nodeTransformAttr(child)}">${own}${nested}</g>`;
+  } else {
+    const geom = shapeGeometry(child);
+    if (!geom) return "";
+    xml = `<g transform="${nodeTransformAttr(child)}"><${geom.tag} ${geom.attrs}${attr("fill", "none")}${stroke}${attr("stroke-width", width)}${attr("stroke-linejoin", join)}${attr("stroke-linecap", "round")}/></g>`;
   }
-  const geom = shapeGeometry(child);
-  if (!geom) return "";
-  return `<g transform="${nodeTransformAttr(child)}"><${geom.tag} ${geom.attrs}${attr("fill", "none")}${stroke}${attr("stroke-width", width)}${attr("stroke-linejoin", join)}${attr("stroke-linecap", "round")}/></g>`;
+  return maskSeamByAbove(ctx, xml, above);
 }
 
 function renderGroupOutlineDetail(ctx: SvgRenderContext, node: GroupNode): string {
   if (!node.outline?.detail || !hasPaint(node.outline.stroke) || node.outline.strokeWidth <= 0) return "";
   const skipMask = Boolean(node.clip);
-  return node.children
-    .filter((child, index) => !(skipMask && index === 0))
-    .map((child) => renderSeamStroke(ctx, node.outline!, child))
+  const kids = node.children.filter((child, index) => !(skipMask && index === 0));
+  return kids.map((child, index) => renderSeamStroke(ctx, node.outline!, child, kids.slice(index + 1))).join("");
+}
+
+function maxStrokeWidth(nodes: DesignNode[]): number {
+  let max = 0;
+  for (const node of nodes) {
+    if (node.type === "group") {
+      max = Math.max(max, maxStrokeWidth(node.children));
+    } else if ("stroke" in node && hasPaint(node.stroke) && node.strokeWidth > 0) {
+      max = Math.max(max, node.strokeWidth);
+    }
+  }
+  return max;
+}
+
+function clipPathXml(ctx: SvgRenderContext, maskNode: DesignNode, rest: DesignNode[]): string {
+  const pad = maxStrokeWidth(rest);
+  const grown = pad > 0 ? dilatedPathData(maskNode, pad) : null;
+  if (grown) {
+    return `<path transform="translate(${grown.x} ${grown.y})" d="${escapeXml(grown.d)}" fill-rule="evenodd"/>`;
+  }
+  return clipPathShape(maskNode, nodeTransformAttr(maskNode));
+}
+
+function renderOuterGlowLayers(ctx: SvgRenderContext, node: DesignNode, effects: Effect[]): string {
+  const glows = effects.filter((effect): effect is Extract<Effect, { type: "outerGlow" }> => effect.type === "outerGlow");
+  if (glows.length === 0) return "";
+  const geom = filledExteriorPathData(node);
+  if (!geom) return "";
+  return glows
+    .map((effect) => {
+      const id = ctx.uid("glow");
+      const xml = effectsFilterXml(id, [effect], Math.max(geom.width, node.width), Math.max(geom.height, node.height));
+      if (!xml) return "";
+      ctx.defs.push(xml);
+      return `<g filter="url(#${id})"><path transform="translate(${geom.x} ${geom.y})" d="${escapeXml(geom.d)}" fill="#ffffff" fill-rule="nonzero"/></g>`;
+    })
     .join("");
 }
 
@@ -302,7 +361,7 @@ function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolea
         const rest = node.children.slice(1);
         const clipId = ctx.uid("mask");
         ctx.defs.push(
-          `<clipPath id="${clipId}" clipPathUnits="userSpaceOnUse">${clipPathShape(maskNode, nodeTransformAttr(maskNode))}</clipPath>`,
+          `<clipPath id="${clipId}" clipPathUnits="userSpaceOnUse">${clipPathXml(ctx, maskNode, rest)}</clipPath>`,
         );
         body = `${ring}<g clip-path="url(#${clipId})">${rest.map((child) => renderNode(ctx, child, interactive)).join("")}${detail}</g>`;
       } else {
@@ -316,17 +375,28 @@ function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolea
     }
   }
   const extent = filterExtent(node);
-  const filtered = ctx.wrapFilters(body, node.effects ?? [], extent.width, extent.height);
-  return `${open}${filtered}</g>`;
+  const effects = node.effects ?? [];
+  const glowXml = renderOuterGlowLayers(ctx, node, effects);
+  const restEffects = glowXml ? effects.filter((effect) => effect.type !== "outerGlow") : effects;
+  const filtered = ctx.wrapFilters(body, restEffects, extent.width, extent.height);
+  return `${open}${glowXml}${filtered}</g>`;
 }
 
 function filterExtent(node: DesignNode): { width: number; height: number } {
   let width = Math.max(1, node.width);
   let height = Math.max(1, node.height);
+  if (node.type === "path") {
+    const bounds = pathDBounds(node.d);
+    if (bounds) {
+      width = Math.max(width, bounds.x + bounds.width);
+      height = Math.max(height, bounds.y + bounds.height);
+    }
+  }
   if (node.type === "group") {
     for (const child of node.children) {
-      width = Math.max(width, child.x + child.width);
-      height = Math.max(height, child.y + child.height);
+      const childExtent = filterExtent(child);
+      width = Math.max(width, child.x + childExtent.width);
+      height = Math.max(height, child.y + childExtent.height);
     }
     const extra = node.outline?.strokeWidth ?? 0;
     width += extra * 2;

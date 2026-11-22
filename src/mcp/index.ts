@@ -285,7 +285,7 @@ server.registerTool(
   "add_nodes",
   {
     title: "Add nodes",
-    description: `Add one or more nodes to a frame or group. ${COORDINATE_SYSTEM} ${STROKE_DEFAULT_HELP} Fill/stroke: hex string (#RRGGBBAA is translucent), null, or a gradient {type:"linear", angle, stops} / {type:"radial", cx, cy, r, stops}. Hard-edged shine: two stops at the same offset, e.g. {offset:0.4,color:"#ffffff"} then {offset:0.4,color:"#ffffff00"}. blendMode: multiply|screen|overlay|... Effects: dropShadow, outerGlow, innerShadow, innerGlow, layerBlur. Groups rotate around content center (or pivotX/pivotY). outline is an exterior ring; outline.detail draws seams (outline.detailWidth, default thinner). Skip seams on highlights with seam:false or role:"decor". clip=true: first child is clipPath. Omit width/height on group/path to size from content. Image src: data URL or a path in the document folder; export also allows cwd, --asset-root, LOCAL_DESIGN_ASSET_ROOTS.`,
+    description: `Add one or more nodes to a frame or group. Returns {nodes, warnings}. ${COORDINATE_SYSTEM} ${STROKE_DEFAULT_HELP} Fill/stroke: hex string (#RRGGBBAA is translucent), null, or a gradient {type:"linear", angle, stops} / {type:"radial", cx, cy, r, stops}. Hard-edged shine: two stops at the same offset, e.g. {offset:0.4,color:"#ffffff"} then {offset:0.4,color:"#ffffff00"}. blendMode: multiply|screen|overlay|... Effects: dropShadow, outerGlow, innerShadow, innerGlow, layerBlur. Groups rotate/scale around content center (path d bounds included, or pivotX/pivotY). outline is an exterior ring; outline.detail draws only visible seams (hidden under parts above). outline.detailWidth is seam width. role:"decor" or seam:false skips outline and seams — highlights only, not the body. clip=true: first child is clipPath (inflated so clipped strokes keep full width). Omit width/height on group/path to size the box from content; group x/y and child x/y are not shifted. Zero-radius arcs (A 0 0 ...) are rejected. Image src: data URL or a path in the document folder; export also allows cwd, --asset-root, LOCAL_DESIGN_ASSET_ROOTS.`,
     inputSchema: {
       path: z.string(),
       parentId: z.string().optional(),
@@ -305,7 +305,7 @@ server.registerTool(
   "update_nodes",
   {
     title: "Update nodes",
-    description: `Patch one or more nodes by id. ${COORDINATE_SYSTEM} Patch keys include x, y, width, height, rotation, pivotX, pivotY, scaleX, scaleY, opacity, blendMode, seam, role, fill, stroke, strokeWidth, strokeAlign (inside|center|outside), strokeLineJoin, strokeLineCap, effects, outline, clip, d, src, content, and type-specific fields.`,
+    description: `Patch one or more nodes by id. Returns {nodes, warnings}; group nodes include childIds, not nested children. ${COORDINATE_SYSTEM} Patch keys include x, y, width, height, rotation, pivotX, pivotY, scaleX, scaleY, opacity, blendMode, seam, role, fill, stroke, strokeWidth, strokeAlign (inside|center|outside), strokeLineJoin, strokeLineCap, effects, outline, clip, d, src, content, and type-specific fields. Patching path d recomputes width/height unless those keys are also set. Outlined groups whose body is role:"decor" warn because decor gets no outline/seam.`,
     inputSchema: {
       path: z.string(),
       updates: z.array(z.object({ id: z.string(), patch: z.record(z.unknown()) })).min(1),
@@ -394,7 +394,7 @@ server.registerTool(
   {
     title: "Boolean operation",
     description:
-      "Combine sibling shapes into one path: union, subtract (first minus the rest), intersect, or exclude. Operands must share a parent. The first id keeps its fill/gradient, opacity, and z-index. Optional radius fillets inner and outer corners after the operation.",
+      "Combine sibling shapes into one path: union, subtract (first minus the rest), intersect, or exclude. Operands must share a parent. The first id keeps its fill/gradient, opacity, and z-index. Optional radius rounds both convex (outer) and concave (inner) corners (close then open).",
     inputSchema: {
       path: z.string(),
       ids: z.array(z.string()).min(1),
@@ -497,7 +497,7 @@ server.registerTool(
   {
     title: "Export PNG",
     description:
-      "Export a frame or selection to PNG. Image src may be a data URL, a path in the document folder, the working directory, LOCAL_DESIGN_ASSET_ROOTS, or assetRoots. The editor HTTP route still only serves the document folder.",
+      "Export a frame or selection to PNG. Response includes warnings if content is within ~4% of the frame edge or off-center. Image src may be a data URL, a path in the document folder, the working directory, LOCAL_DESIGN_ASSET_ROOTS, or assetRoots. The editor HTTP route still only serves the document folder.",
     inputSchema: {
       path: z.string(),
       outPath: z.string(),
@@ -522,7 +522,7 @@ server.registerTool(
   {
     title: "Export SVG",
     description:
-      "Export a frame or selection to SVG. Images are embedded. Paths may be in the document folder, the working directory, LOCAL_DESIGN_ASSET_ROOTS, or assetRoots.",
+      "Export a frame or selection to SVG. Response includes warnings if content is within ~4% of the frame edge or off-center. Images are embedded. Paths may be in the document folder, the working directory, LOCAL_DESIGN_ASSET_ROOTS, or assetRoots.",
     inputSchema: {
       path: z.string(),
       outPath: z.string(),
@@ -546,7 +546,7 @@ server.registerTool(
   {
     title: "Export all frames",
     description:
-      "Batch-export frames to a folder. formats defaults to png; scales defaults to [1]. pattern tokens: {name} {id} {scale} {ext} {index}. Default pattern is {name}@{scale}x.{ext}. SVG is written once per frame (scale 1).",
+      "Batch-export frames to a folder. formats defaults to png; scales defaults to [1]. pattern tokens: {name} {id} {scale} {ext} {index}. Default pattern is {name}@{scale}x.{ext}. SVG is written once per frame (scale 1). Response includes layout warnings when content is near the frame edge or off-center.",
     inputSchema: {
       path: z.string(),
       outDir: z.string(),

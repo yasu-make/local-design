@@ -183,10 +183,12 @@ describe("trial 3: auto-sized group rotation pivots on content center", () => {
       rotation: 45,
       children: [{ type: "rect", x: 40, y: 0, width: 20, height: 80, fill: "#111111" }],
     });
-    expect(node.width).toBe(20);
+    expect(node.width).toBe(60);
     expect(node.height).toBe(80);
-    expect(node.x).toBe(40);
+    expect(node.x).toBe(0);
     expect(node.y).toBe(0);
+    expect(node.type).toBe("group");
+    if (node.type === "group") expect(node.children[0].x).toBe(40);
     const doc = addNodes(createEmptyDocument({ frame: { width: 100, height: 80, fill: "#ffffff" } }), [
       {
         type: "group",

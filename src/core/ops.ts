@@ -25,6 +25,7 @@ import { loadDocumentFile, resolveDocumentPath, saveDocumentFile } from "./io.js
 import { exportFramePng, writePngFile } from "./png.js";
 import { parseDocument } from "./schema.js";
 import { frameToSvg } from "./svg.js";
+import { collectNodeWarnings, layoutWarnings } from "./warnings.js";
 import type {
   AddNodeInput,
   BatchExportOptions,
@@ -97,10 +98,21 @@ export async function getNodeOp(filePath: string, nodeId: string) {
   return node;
 }
 
+function presentNode(node: DesignNode) {
+  if (node.type === "group") {
+    const { children, ...rest } = node;
+    return { ...rest, childIds: children.map((child) => child.id), childCount: children.length };
+  }
+  return node;
+}
+
 export async function addNodesOp(filePath: string, nodes: AddNodeInput[], parentId?: string) {
   return withDocument(filePath, (doc) => {
     const { document, nodes: created } = addNodesToDoc(doc, nodes, parentId);
-    return { document, result: created };
+    return {
+      document,
+      result: { nodes: created.map(presentNode), warnings: collectNodeWarnings(created) },
+    };
   });
 }
 
@@ -110,7 +122,13 @@ export async function updateNodesOp(
 ) {
   return withDocument(filePath, (doc) => {
     const document = updateNodesInDoc(doc, updates);
-    return { document, result: updates.map((item) => findNode(document, item.id)) };
+    const nodes = updates
+      .map((item) => findNode(document, item.id))
+      .filter((node): node is DesignNode => Boolean(node));
+    return {
+      document,
+      result: { nodes: nodes.map(presentNode), warnings: collectNodeWarnings(nodes) },
+    };
   });
 }
 
@@ -196,7 +214,11 @@ export async function exportSvgOp(
     transparent: options.transparent,
   });
   await writeFile(resolveDocumentPath(outPath), svg, "utf8");
-  return { outPath: resolveDocumentPath(outPath), bytes: Buffer.byteLength(svg) };
+  return {
+    outPath: resolveDocumentPath(outPath),
+    bytes: Buffer.byteLength(svg),
+    warnings: layoutWarnings(frame),
+  };
 }
 
 export async function exportPngOp(
@@ -217,6 +239,7 @@ export async function exportPngOp(
     width: Math.round(frame.width * scale),
     height: Math.round(frame.height * scale),
     scale,
+    warnings: layoutWarnings(frame),
   };
 }
 

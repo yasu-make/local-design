@@ -7,6 +7,7 @@ import { exportFramePng } from "./png.js";
 import { resolveDocumentPath } from "./io.js";
 import { frameToSvg } from "./svg.js";
 import type { BatchExportOptions, DesignDocument, Frame } from "./types.js";
+import { layoutWarnings } from "./warnings.js";
 
 export function sanitizeFileToken(value: string): string {
   const cleaned = value.replace(/[<>:"/\\|?*]/g, "_").replace(/\s+/g, " ").trim();
@@ -27,6 +28,7 @@ export function applyExportPattern(
 
 export interface BatchExportResult {
   files: Array<{ frameId: string; name: string; scale: number; format: "png" | "svg"; outPath: string }>;
+  warnings: string[];
 }
 
 export async function exportAllFrames(
@@ -43,6 +45,7 @@ export async function exportAllFrames(
     ? options.frameIds.map((id) => requireFrame(doc, id))
     : listed.map((item) => item.frame);
   const files: BatchExportResult["files"] = [];
+  const warnings = [...new Set(frames.flatMap((frame) => layoutWarnings(frame)))];
   let index = 0;
   for (const frame of frames) {
     const prepared = options.documentPath
@@ -75,5 +78,5 @@ export async function exportAllFrames(
       }
     }
   }
-  return { files };
+  return { files, warnings };
 }

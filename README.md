@@ -107,13 +107,17 @@ npx tsx src/cli/index.ts open ./icon.design.json
   - `{ "type": "innerGlow", "blur": 8, "color": "#FFFFFF", "opacity": 0.55 }`
   - `{ "type": "layerBlur", "blur": 4 }`
 - グループ:
-  - `rotation` / `scaleX` / `scaleY` は子全体の変換。回転中心は **中身の中心**（`pivotX` `pivotY` で明示可）。幅・高さを省略したグループは中身に合わせて箱を詰める
-  - `outline`: `{ "stroke": "#222222", "strokeWidth": 10, "strokeLineJoin": "round", "detail": false }` で各パーツの **外側リング**（穴は塗りつぶさない）。`detail: true` で接線のシーム。`detailWidth` はシーム幅（省略時はアウトラインより細い）。クリップグループ同士の境にもシームを入れる
-  - ハイライト点・光沢は `seam: false` または `role: "decor"` でシームとシルエットから外す
-  - `clip: true` で **先頭の子が残りをクリップ**（先頭は描画しない）。SVG の `clipPath` には図形だけを入れ、`<g>` は使わない
+  - `rotation` / `scaleX` / `scaleY` は子全体の変換。回転・拡縮の中心は **中身の中心**（パス `d` の箱、子の座標を含む。`pivotX` `pivotY` で明示可）
+  - 幅・高さを省略したグループは中身から箱のサイズだけ決める。**グループの x/y や子の座標はずらさない**
+  - `outline`: `{ "stroke": "#222222", "strokeWidth": 10, "strokeLineJoin": "round", "detail": false }` で各パーツの **外側リング**（穴は塗りつぶさない）。`detail: true` で接線のシーム（上に重なったパーツに隠れた辺は描かない）。`detailWidth` はシーム幅（省略時はアウトラインより細い）
+  - `role: "decor"` または `seam: false` のノードは **アウトラインもシームもシルエットも付かない**。ハイライト点・光沢だけに使う。本体を decor にするとアウトラインが出ない（MCP が警告する）
+  - `clip: true` で **先頭の子が残りをクリップ**（先頭は描画しない）。クリップは線幅ぶん広げ、クリップ内のストロークが半分に欠けないようにする。SVG の `clipPath` には図形だけを入れ、`<g>` は使わない
 - `add_nodes` で幅・高さを省略した group / path は **中身からサイズを決める**（既定の 120×80 で切らない）
-- `boolean_op` の `radius` は和・差のあとに角を丸める（内側の隅も含む）
-- `path.d` はノードローカル座標の SVG パス。パスの描画はノード箱でクリップしない
+- `update_nodes` で path の `d` だけ変えると幅・高さを描画箱からやり直す（`width` / `height` も同時に送ったときはそのまま）
+- `boolean_op` の `radius` は和・差のあとに **外側の尖りと内側の隅の両方** を丸める（クローズのあとオープン）
+- `outerGlow` は形が囲む穴の中を塗らない
+- `path.d` はノードローカル座標の SVG パス。パスの描画はノード箱でクリップしない。半径 0 の弧（`A 0 0 ...`）はエラー
+- 書き出し（export / preview）は、中身がフレーム端の約 4% 以内、または明らかに中央からずれていると `warnings` を返す
 - `image.src` は data URL、またはローカルパス。HTTP の `/api/asset` は **文書ディレクトリ以下のみ**（外は 403）。CLI / MCP の書き出しは文書フォルダに加え、作業ディレクトリ、`--asset-root` / `assetRoots`、環境変数 `LOCAL_DESIGN_ASSET_ROOTS` を許す。拒否時のエラーに直し方を書く
 - フレームの `fill: null` は PNG/SVG とも **既定で透明**（白で潰さない）。白背景にしたいときは `fill` を色にするか `transparent: false` を明示する
 
@@ -129,7 +133,7 @@ Roblox シミュレーター風の厚塗りアイコンは、次の順が安定�
 4. その path を `group_nodes` し、グループに:
    - `outline`: 太い暗色（例 `#1a1a1a`、幅 12–20、`strokeLineJoin: "round"`）
    - `effects`: `outerGlow`（色は塗りに合わせる）と、必要なら `innerShadow`
-5. 光沢は別の楕円をグループに入れ、`clip: true` の子グループで本体にクリップする。硬い反射は同じ offset の stop を 2 つ。ハイライトは `role: "decor"`。
+5. 光沢は別の楕円をグループに入れ、`clip: true` の子グループで本体にクリップする。硬い反射は同じ offset の stop を 2 つ。ハイライトだけ `role: "decor"`（本体には付けない。decor にはアウトラインもシームも出ない）。
 6. `export_all` で PNG 1x/2x と SVG を同じフォルダへ。パターン既定は `{name}@{scale}x.{ext}`。
 
 MCP の例（要点）:

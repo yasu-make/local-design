@@ -1,3 +1,4 @@
+import { pathDBounds } from "./path-shape.js";
 import type { DesignNode } from "./types.js";
 
 /** SVG-style 2D affine: x' = a*x + c*y + e, y' = b*x + d*y + f */
@@ -74,21 +75,53 @@ export function applyLinear(m: Affine, dx: number, dy: number): { x: number; y: 
   return { x: m.a * dx + m.c * dy, y: m.b * dx + m.d * dy };
 }
 
+/** Content box in the node's local space (before the node's own x/y). */
+export function localContentBox(node: DesignNode): { minX: number; minY: number; maxX: number; maxY: number } {
+  if (node.type === "path") {
+    const bounds = pathDBounds(node.d);
+    if (bounds) {
+      return {
+        minX: bounds.x,
+        minY: bounds.y,
+        maxX: bounds.x + bounds.width,
+        maxY: bounds.y + bounds.height,
+      };
+    }
+  }
+  if (node.type === "line") {
+    return {
+      minX: Math.min(node.x1, node.x2),
+      minY: Math.min(node.y1, node.y2),
+      maxX: Math.max(node.x1, node.x2),
+      maxY: Math.max(node.y1, node.y2),
+    };
+  }
+  if (node.type === "group") {
+    const kids = node.children.filter((child) => child.visible);
+    if (kids.length > 0) {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const child of kids) {
+        const box = localContentBox(child);
+        minX = Math.min(minX, child.x + box.minX);
+        minY = Math.min(minY, child.y + box.minY);
+        maxX = Math.max(maxX, child.x + box.maxX);
+        maxY = Math.max(maxY, child.y + box.maxY);
+      }
+      return { minX, minY, maxX, maxY };
+    }
+  }
+  return { minX: 0, minY: 0, maxX: node.width, maxY: node.height };
+}
+
 export function nodePivot(node: DesignNode): { x: number; y: number } {
   if (node.pivotX !== undefined && node.pivotY !== undefined) {
     return { x: node.pivotX, y: node.pivotY };
   }
-  if (node.type === "group" && node.children.length > 0) {
-    const kids = node.children.filter((child) => child.visible);
-    if (kids.length > 0) {
-      const minX = Math.min(...kids.map((child) => child.x));
-      const minY = Math.min(...kids.map((child) => child.y));
-      const maxX = Math.max(...kids.map((child) => child.x + child.width));
-      const maxY = Math.max(...kids.map((child) => child.y + child.height));
-      return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
-    }
-  }
-  return { x: node.width / 2, y: node.height / 2 };
+  const box = localContentBox(node);
+  return { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
 }
 
 export function nodeLocalMatrix(node: DesignNode): Affine {

@@ -50,13 +50,13 @@ function dropShadowXml(effect: Extract<Effect, { type: "dropShadow" }>, result: 
 function outerGlowXml(effect: Extract<Effect, { type: "outerGlow" }>, result: string): string {
   const { color, opacity } = flood(effect.color, effect.opacity);
   const spreadAmount = effect.spread ?? 0;
+  const blur = Math.max(0, effect.blur);
   const spread =
     spreadAmount > 0
       ? `<feMorphology in="SourceAlpha" operator="dilate" radius="${spreadAmount}" result="${result}-spread"/>`
       : "";
   const src = spreadAmount > 0 ? `${result}-spread` : "SourceAlpha";
-  const blur = Math.max(0, effect.blur);
-  return `${spread}<feGaussianBlur in="${src}" stdDeviation="${blur}" result="${result}-blur"/><feFlood flood-color="${escapeXml(color)}" flood-opacity="${opacity}" result="${result}-color"/><feComposite in="${result}-color" in2="${result}-blur" operator="in" result="${result}"/>`;
+  return `${spread}<feGaussianBlur in="${src}" stdDeviation="${blur}" result="${result}-blur"/><feFlood flood-color="${escapeXml(color)}" flood-opacity="${opacity}" result="${result}-color"/><feComposite in="${result}-color" in2="${result}-blur" operator="in" result="${result}-glow"/><feComposite in="${result}-glow" in2="SourceAlpha" operator="out" result="${result}"/>`;
 }
 
 function innerShadowXml(

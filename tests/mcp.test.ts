@@ -220,7 +220,7 @@ describe("MCP server", () => {
     expect(frame.height).toBe(512);
     expect(frame.fill).toBeNull();
 
-    const created = parseTool<Array<{ id: string; type: string }>>(
+    const created = parseTool<{ nodes: Array<{ id: string; type: string }> }>(
       await client.callTool({
         name: "add_nodes",
         arguments: {
@@ -251,7 +251,7 @@ describe("MCP server", () => {
     const unioned = parseTool<{ id: string; type: string; d: string }>(
       await client.callTool({
         name: "boolean_op",
-        arguments: { path: file, ids: created.map((node) => node.id), op: "union" },
+        arguments: { path: file, ids: created.nodes.map((node) => node.id), op: "union" },
       }),
     );
     expect(unioned.type).toBe("path");
@@ -383,7 +383,7 @@ describe("MCP server", () => {
         arguments: { path: file, name: "Z", frame: { width: 80, height: 80, fill: "#ffffff" } },
       }),
     );
-    const created = parseTool<Array<{ id: string; name: string }>>(
+    const created = parseTool<{ nodes: Array<{ id: string; name: string }> }>(
       await client.callTool({
         name: "add_nodes",
         arguments: {
@@ -398,7 +398,7 @@ describe("MCP server", () => {
     parseTool(
       await client.callTool({
         name: "reorder_nodes",
-        arguments: { path: file, ids: [created[0].id], to: "front" },
+        arguments: { path: file, ids: [created.nodes[0].id], to: "front" },
       }),
     );
     const after = parseTool<Array<{ id: string; name: string }>>(
@@ -409,7 +409,7 @@ describe("MCP server", () => {
     const unioned = parseTool<{ opacity: number; fill: unknown }>(
       await client.callTool({
         name: "boolean_op",
-        arguments: { path: file, ids: [created[1].id, created[0].id], op: "union" },
+        arguments: { path: file, ids: [created.nodes[1].id, created.nodes[0].id], op: "union" },
       }),
     );
     expect(unioned.opacity).toBe(0.4);
