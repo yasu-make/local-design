@@ -23,7 +23,7 @@ test("line tool drawn up-left stores positive size and endpoints", async ({ page
   const file = await saveDoc(createEmptyDocument("線"), "line.design.json");
   await page.goto(`/?file=${encodeURIComponent(file)}`);
   await expect(page.getByTestId("frame-surface")).toBeVisible();
-  await page.getByTestId("tool-line").click();
+  await page.getByRole("button", { name: "Line" }).click();
   const frame = page.getByTestId("frame-surface");
   const box = await frame.boundingBox();
   if (!box) throw new Error("frame bounding box missing");
@@ -31,8 +31,8 @@ test("line tool drawn up-left stores positive size and endpoints", async ({ page
   await page.mouse.down();
   await page.mouse.move(box.x + 40, box.y + 40);
   await page.mouse.up();
-  await page.getByTestId("save-button").click();
-  await expect(page.getByTestId("status-text")).toHaveText(/保存しました/, { timeout: 10_000 });
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByTestId("status-text")).toHaveText(/Saved/, { timeout: 10_000 });
   const saved = await loadDoc(file);
   const line = saved.pages[0].frames[0].children[0] as LineNode;
   expect(line.type).toBe("line");
@@ -46,7 +46,7 @@ test("pen tool drag emits a curve command", async ({ page }) => {
   const file = await saveDoc(createEmptyDocument("ペン"), "pen.design.json");
   await page.goto(`/?file=${encodeURIComponent(file)}`);
   await expect(page.getByTestId("frame-surface")).toBeVisible();
-  await page.getByTestId("tool-path").click();
+  await page.getByRole("button", { name: "Pen" }).click();
   const frame = page.getByTestId("frame-surface");
   const box = await frame.boundingBox();
   if (!box) throw new Error("frame bounding box missing");
@@ -60,8 +60,8 @@ test("pen tool drag emits a curve command", async ({ page }) => {
   await page.mouse.up();
   await expect(page.getByTestId("path-draft")).toBeVisible();
   await page.keyboard.press("Enter");
-  await page.getByTestId("save-button").click();
-  await expect(page.getByTestId("status-text")).toHaveText(/保存しました/, { timeout: 10_000 });
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByTestId("status-text")).toHaveText(/Saved/, { timeout: 10_000 });
   const saved = await loadDoc(file);
   const pathNode = saved.pages[0].frames[0].children[0] as PathNode;
   expect(pathNode.type).toBe("path");
@@ -77,10 +77,10 @@ test("UI SVG export supports scale and transparent PNG", async ({ page }) => {
   await expect(page.getByTestId("frame-surface")).toBeVisible();
 
   const svgOut = path.join(path.dirname(file), "ui.svg");
-  await page.getByTestId("export-button").click();
+  await page.getByRole("button", { name: "Export" }).click();
   await page.getByTestId("export-kind").selectOption("svg");
   await page.getByTestId("export-path").fill(svgOut);
-  await page.getByTestId("export-confirm").click();
+  await page.getByTestId("export-dialog").getByRole("button", { name: "Export" }).click();
   await expect(page.getByTestId("export-dialog")).toHaveCount(0);
   await expect(page.getByTestId("status-text")).toHaveText(/ui\.svg/);
   const svg = await readFile(svgOut, "utf8");
@@ -88,12 +88,12 @@ test("UI SVG export supports scale and transparent PNG", async ({ page }) => {
   expect(svg).toContain("<rect");
 
   const pngOut = path.join(path.dirname(file), "ui-2x.png");
-  await page.getByTestId("export-button").click();
+  await page.getByRole("button", { name: "Export" }).click();
   await page.getByTestId("export-kind").selectOption("png");
   await page.getByTestId("export-scale").selectOption("2");
   await page.getByTestId("export-transparent").check();
   await page.getByTestId("export-path").fill(pngOut);
-  await page.getByTestId("export-confirm").click();
+  await page.getByTestId("export-dialog").getByRole("button", { name: "Export" }).click();
   await expect(page.getByTestId("export-dialog")).toHaveCount(0);
   await expect(page.getByTestId("status-text")).toHaveText(/ui-2x\.png/);
   const png = await readFile(pngOut);
@@ -118,8 +118,8 @@ test("layer rename, hide, lock, and reorder", async ({ page }) => {
   await page.getByTestId(`layer-hide-${back.id}`).click();
   await page.getByTestId(`layer-lock-${front.id}`).click();
   await page.getByTestId(`layer-down-${front.id}`).click();
-  await page.getByTestId("save-button").click();
-  await expect(page.getByTestId("status-text")).toHaveText(/保存しました/, { timeout: 10_000 });
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByTestId("status-text")).toHaveText(/Saved/, { timeout: 10_000 });
 
   const saved = await loadDoc(file);
   const children = saved.pages[0].frames[0].children;
@@ -162,11 +162,11 @@ test("UI group and ungroup, and moving a grouped child keeps the group origin", 
   await page.goto(`/?file=${encodeURIComponent(file)}`);
   await page.locator(`[data-node-id="${first.id}"]`).click();
   await page.locator(`[data-node-id="${second.id}"]`).click({ modifiers: ["Shift"] });
-  await page.getByTestId("group-button").click();
+  await page.getByRole("button", { name: "Group", exact: true }).click();
   await expect(page.locator("[data-testid^='layer-group_']")).toHaveCount(1);
 
-  await page.getByTestId("save-button").click();
-  await expect(page.getByTestId("status-text")).toHaveText(/保存しました/, { timeout: 10_000 });
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByTestId("status-text")).toHaveText(/Saved/, { timeout: 10_000 });
   const afterGroup = await loadDoc(file);
   const group = afterGroup.pages[0].frames[0].children[0];
   expect(group.type).toBe("group");
@@ -182,8 +182,8 @@ test("UI group and ungroup, and moving a grouped child keeps the group origin", 
   await page.mouse.down();
   await page.mouse.move(handleBox.x + handleBox.width / 2 + 24, handleBox.y + handleBox.height / 2 + 10);
   await page.mouse.up();
-  await page.getByTestId("save-button").click();
-  await expect(page.getByTestId("status-text")).toHaveText(/保存しました/, { timeout: 10_000 });
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByTestId("status-text")).toHaveText(/Saved/, { timeout: 10_000 });
   const afterMove = await loadDoc(file);
   const movedGroup = afterMove.pages[0].frames[0].children[0];
   expect(movedGroup.type).toBe("group");
@@ -192,9 +192,9 @@ test("UI group and ungroup, and moving a grouped child keeps the group origin", 
   expect(movedGroup.children[0].x).toBeGreaterThan(child.x);
 
   await page.getByTestId(`layer-name-${movedGroup.id}`).click();
-  await page.getByTestId("ungroup-button").click();
-  await page.getByTestId("save-button").click();
-  await expect(page.getByTestId("status-text")).toHaveText(/保存しました/, { timeout: 10_000 });
+  await page.getByRole("button", { name: "Ungroup", exact: true }).click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByTestId("status-text")).toHaveText(/Saved/, { timeout: 10_000 });
   const afterUngroup = await loadDoc(file);
   expect(afterUngroup.pages[0].frames[0].children.every((node) => node.type !== "group")).toBe(true);
 });
@@ -214,10 +214,10 @@ test("selecting a second frame is used for export", async ({ page }) => {
   await expect(page.getByTestId(`layer-name-${doc.pages[0].frames[1].children[0].id}`)).toHaveValue("第二");
 
   const svgOut = path.join(path.dirname(file), "frame2.svg");
-  await page.getByTestId("export-button").click();
+  await page.getByRole("button", { name: "Export" }).click();
   await page.getByTestId("export-kind").selectOption("svg");
   await page.getByTestId("export-path").fill(svgOut);
-  await page.getByTestId("export-confirm").click();
+  await page.getByTestId("export-dialog").getByRole("button", { name: "Export" }).click();
   await expect(page.getByTestId("export-dialog")).toHaveCount(0);
   await expect(page.getByTestId("status-text")).toHaveText(/frame2\.svg/);
   const svg = await readFile(svgOut, "utf8");
@@ -229,7 +229,7 @@ test("image node can be added with a file picker", async ({ page }) => {
   const file = await saveDoc(createEmptyDocument("画像"), "image.design.json");
   await page.goto(`/?file=${encodeURIComponent(file)}`);
   await expect(page.getByTestId("frame-surface")).toBeVisible();
-  await page.getByTestId("tool-image").click();
+  await page.getByRole("button", { name: "Image" }).click();
   await page.locator('input[type="file"]').setInputFiles({
     name: "dot.png",
     mimeType: "image/png",

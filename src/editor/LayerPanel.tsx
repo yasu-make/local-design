@@ -1,4 +1,31 @@
+import {
+  ChevronDown,
+  ChevronUp,
+  Circle,
+  Eye,
+  EyeOff,
+  Folder,
+  Image as ImageIcon,
+  Lock,
+  LockOpen,
+  Minus,
+  PenTool,
+  Square,
+  Type,
+  type LucideIcon,
+} from "lucide-react";
 import type { DesignNode, Frame } from "../core/types";
+import { COPY } from "./copy";
+
+const TYPE_ICONS: Record<DesignNode["type"], LucideIcon> = {
+  rect: Square,
+  ellipse: Circle,
+  line: Minus,
+  path: PenTool,
+  text: Type,
+  image: ImageIcon,
+  group: Folder,
+};
 
 interface LayerHandlers {
   selectedIds: string[];
@@ -28,21 +55,22 @@ export function LayerPanel({
 }: Props) {
   return (
     <aside className="panel" data-testid="layer-panel">
-      <h2>フレーム</h2>
-      <div data-testid="frame-list" style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 10 }}>
+      <h2>{COPY.frames}</h2>
+      <div className="frame-tabs" data-testid="frame-list">
         {frames.map((item) => (
           <button
             key={item.id}
             type="button"
             className={item.id === frame.id ? "active" : ""}
             data-testid={`frame-tab-${item.id}`}
+            data-doc-content
             onClick={() => onSelectFrame(item.id)}
           >
             {item.name}
           </button>
         ))}
       </div>
-      <h2>レイヤー</h2>
+      <h2>{COPY.layers}</h2>
       <LayerList
         nodes={[...frame.children].reverse()}
         selectedIds={selectedIds}
@@ -59,81 +87,98 @@ export function LayerPanel({
 
 function LayerList(props: LayerHandlers & { nodes: DesignNode[]; depth: number }) {
   return (
-    <div>
-      {props.nodes.map((node) => (
-        <div key={node.id}>
-          <div
-            className={`layer ${props.selectedIds.includes(node.id) ? "selected" : ""}`}
-            data-testid={`layer-${node.id}`}
-            style={{ paddingLeft: 4 + props.depth * 12 }}
-            onClick={(event) => props.onSelect(node.id, event.shiftKey)}
-          >
-            <button
-              type="button"
-              className="icon"
-              data-testid={`layer-hide-${node.id}`}
-              title={node.visible ? "非表示" : "表示"}
-              onClick={(event) => {
-                event.stopPropagation();
-                props.onToggleVisible(node.id);
-              }}
+    <div className="layer-list">
+      {props.nodes.map((node) => {
+        const TypeIcon = TYPE_ICONS[node.type];
+        return (
+          <div key={node.id}>
+            <div
+              className={`layer ${props.selectedIds.includes(node.id) ? "selected" : ""}`}
+              data-testid={`layer-${node.id}`}
+              style={{ paddingLeft: 6 + props.depth * 12 }}
+              onClick={(event) => props.onSelect(node.id, event.shiftKey)}
             >
-              {node.visible ? "●" : "○"}
-            </button>
-            <button
-              type="button"
-              className="icon"
-              data-testid={`layer-lock-${node.id}`}
-              title={node.locked ? "ロック解除" : "ロック"}
-              onClick={(event) => {
-                event.stopPropagation();
-                props.onToggleLocked(node.id);
-              }}
-            >
-              {node.locked ? "鎖" : "○"}
-            </button>
-            <input
-              type="text"
-              value={node.name}
-              data-testid={`layer-name-${node.id}`}
-              aria-label="レイヤー名"
-              onChange={(event) => props.onRename(node.id, event.target.value)}
-              onFocus={() => props.onSelect(node.id, false)}
-              onClick={(event) => {
-                event.stopPropagation();
-                props.onSelect(node.id, false);
-              }}
-            />
-            <button
-              type="button"
-              className="icon"
-              data-testid={`layer-up-${node.id}`}
-              title="前面へ"
-              onClick={(event) => {
-                event.stopPropagation();
-                props.onReorder(node.id, "up");
-              }}
-            >
-              ↑
-            </button>
-            <button
-              type="button"
-              className="icon"
-              data-testid={`layer-down-${node.id}`}
-              title="背面へ"
-              onClick={(event) => {
-                event.stopPropagation();
-                props.onReorder(node.id, "down");
-              }}
-            >
-              ↓
-            </button>
+              <button
+                type="button"
+                className="icon"
+                data-testid={`layer-hide-${node.id}`}
+                aria-label={node.visible ? COPY.hide : COPY.show}
+                title={node.visible ? COPY.hide : COPY.show}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  props.onToggleVisible(node.id);
+                }}
+              >
+                {node.visible ? (
+                  <Eye size={13} strokeWidth={1.75} aria-hidden />
+                ) : (
+                  <EyeOff size={13} strokeWidth={1.75} aria-hidden />
+                )}
+              </button>
+              <button
+                type="button"
+                className="icon"
+                data-testid={`layer-lock-${node.id}`}
+                aria-label={node.locked ? COPY.unlock : COPY.lock}
+                title={node.locked ? COPY.unlock : COPY.lock}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  props.onToggleLocked(node.id);
+                }}
+              >
+                {node.locked ? (
+                  <Lock size={13} strokeWidth={1.75} aria-hidden />
+                ) : (
+                  <LockOpen size={13} strokeWidth={1.75} aria-hidden />
+                )}
+              </button>
+              <TypeIcon className="layer-type" size={13} strokeWidth={1.75} aria-hidden />
+              <input
+                type="text"
+                value={node.name}
+                data-testid={`layer-name-${node.id}`}
+                data-doc-content
+                aria-label={COPY.layerName}
+                onChange={(event) => props.onRename(node.id, event.target.value)}
+                onFocus={() => props.onSelect(node.id, false)}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  props.onSelect(node.id, false);
+                }}
+              />
+              <button
+                type="button"
+                className="icon"
+                data-testid={`layer-up-${node.id}`}
+                aria-label={COPY.bringForward}
+                title={COPY.bringForward}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  props.onReorder(node.id, "up");
+                }}
+              >
+                <ChevronUp size={13} strokeWidth={1.75} aria-hidden />
+              </button>
+              <button
+                type="button"
+                className="icon"
+                data-testid={`layer-down-${node.id}`}
+                aria-label={COPY.sendBackward}
+                title={COPY.sendBackward}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  props.onReorder(node.id, "down");
+                }}
+              >
+                <ChevronDown size={13} strokeWidth={1.75} aria-hidden />
+              </button>
+            </div>
+            {node.type === "group" ? (
+              <LayerList {...props} nodes={[...node.children].reverse()} depth={props.depth + 1} />
+            ) : null}
           </div>
-          {node.type === "group" ? (
-            <LayerList {...props} nodes={[...node.children].reverse()} depth={props.depth + 1} />
-          ) : null}
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

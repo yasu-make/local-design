@@ -52,6 +52,9 @@ describe("document model", () => {
     const grouped = groupNodes(doc, nodes.map((node) => node.id));
     doc = grouped.document;
     expect(grouped.group.type).toBe("group");
+    expect(grouped.group.name).toBe("Group");
+    expect(nodes[0].name).toBe("Rectangle");
+    expect(nodes[1].name).toBe("Ellipse");
     expect(grouped.group.x).toBe(10);
     expect(grouped.group.y).toBe(20);
     expect(grouped.group.children[0].x).toBe(0);

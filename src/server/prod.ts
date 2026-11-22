@@ -28,5 +28,5 @@ app.use((req, res, next) => {
 
 http.createServer(app).listen(args.port, args.host, () => {
   const url = `http://${args.host}:${args.port}${args.file ? `/?file=${encodeURIComponent(path.resolve(args.file))}` : ""}`;
-  process.stderr.write(`local-design を起動しました: ${url}\n`);
+  process.stderr.write(`Started local-design: ${url}\n`);
 });

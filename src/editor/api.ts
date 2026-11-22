@@ -1,9 +1,10 @@
 import type { DesignDocument } from "../core/types";
+import { COPY } from "./copy";
 
 export async function fetchDocument(file: string): Promise<{ path: string; document: DesignDocument }> {
   const res = await fetch(`/api/document?file=${encodeURIComponent(file)}`);
   const body = await res.json();
-  if (!res.ok) throw new Error(body.error ?? "読み込みに失敗しました");
+  if (!res.ok) throw new Error(body.error ?? COPY.loadFailed);
   return body;
 }
 
@@ -14,7 +15,7 @@ export async function putDocument(file: string, document: DesignDocument): Promi
     body: JSON.stringify({ path: file, document }),
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error ?? "保存に失敗しました");
+  if (!res.ok) throw new Error(body.error ?? COPY.saveFailedShort);
 }
 
 export async function exportViaApi(
@@ -34,7 +35,7 @@ export async function exportViaApi(
     body: JSON.stringify(payload),
   });
   const body = await res.json();
-  if (!res.ok) throw new Error(body.error ?? "書き出しに失敗しました。出力先を確認してもう一度試してください。");
+  if (!res.ok) throw new Error(body.error ?? COPY.exportFailed);
   return body;
 }
 

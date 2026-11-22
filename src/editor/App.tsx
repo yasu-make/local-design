@@ -32,6 +32,7 @@ import {
   type PathVertex,
   type Point,
 } from "./geometry";
+import { COPY } from "./copy";
 import { LayerPanel } from "./LayerPanel";
 import { PropertyPanel } from "./PropertyPanel";
 import { Toolbar } from "./Toolbar";
@@ -78,7 +79,7 @@ export function App() {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState("準備完了");
+  const [status, setStatus] = useState<string>(COPY.ready);
   const [exportOpen, setExportOpen] = useState(false);
   const [spaceDown, setSpaceDown] = useState(false);
   const [pathVertices, setPathVertices] = useState<PathVertex[]>([]);
@@ -129,7 +130,7 @@ export function App() {
     if (resetHistory) setHistory(new DocumentHistory(result.document));
     setDirty(false);
     setConflict(false);
-    setStatus("読み込みました");
+    setStatus(COPY.loaded);
   }, []);
 
   useEffect(() => {
@@ -147,7 +148,7 @@ export function App() {
           if (fingerprint(result.document) === lastWritten.current) return;
           if (dirty) {
             setConflict(true);
-            setError("ファイルが外部で更新されました。読み直すと未保存の変更は失われます。");
+            setError(COPY.conflict);
             return;
           }
           lastWritten.current = fingerprint(result.document);
@@ -156,7 +157,7 @@ export function App() {
             currentId && findFrame(result.document, currentId) ? currentId : firstFrame(result.document).id,
           );
           setHistory(new DocumentHistory(result.document));
-          setStatus("外部の変更を読み込みました");
+          setStatus(COPY.reloadedExternal);
         } catch (err) {
           setError(err instanceof Error ? err.message : String(err));
         }
@@ -173,10 +174,10 @@ export function App() {
         await putDocument(filePath, next);
         lastWritten.current = fingerprint(next);
         setDirty(false);
-        setStatus("保存しました");
+        setStatus(COPY.saved);
         setError(null);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "保存に失敗しました。もう一度保存してください。");
+        setError(err instanceof Error ? err.message : COPY.saveFailed);
       } finally {
         setSaving(false);
         setTimeout(() => {
@@ -539,11 +540,18 @@ export function App() {
             if (value) setFilePath(value);
           }}
         >
-          <h1>local-design</h1>
-          <p>ドキュメントのパスを指定して開きます。無い場合は新規作成します。</p>
-          <input name="path" data-testid="open-path" placeholder="/path/to/file.design.json" required />
-          <button type="submit" data-testid="open-button">
-            開く
+          <h1>{COPY.brand}</h1>
+          <p>{COPY.openHint}</p>
+          <input
+            name="path"
+            data-testid="open-path"
+            data-doc-content
+            aria-label="Document path"
+            placeholder="/path/to/file.design.json"
+            required
+          />
+          <button type="submit" className="primary" data-testid="open-button">
+            {COPY.open}
           </button>
         </form>
       </div>
@@ -551,7 +559,7 @@ export function App() {
   }
 
   if (!doc || !frame || !history) {
-    return <div className="start">読み込み中…</div>;
+    return <div className="start">{COPY.loading}</div>;
   }
 
   return (
@@ -649,20 +657,23 @@ export function App() {
       </div>
       {preview ? null : (
         <footer className="status">
-          <span data-testid="status-text">{saving ? "保存中…" : dirty ? "未保存" : status}</span>
+          <span data-testid="status-text" aria-live="polite">
+            {saving ? COPY.saving : dirty ? COPY.unsaved : status}
+          </span>
           {error ? (
             <span className="error" data-testid="error-text">
               {error}
               {conflict ? (
                 <button
                   type="button"
+                  className="text-btn"
                   data-testid="conflict-reload"
                   onClick={() => {
                     void load(filePath, true);
                     setError(null);
                   }}
                 >
-                  読み直す
+                  {COPY.reload}
                 </button>
               ) : null}
             </span>
@@ -686,9 +697,9 @@ export function App() {
                 transparent: opts.transparent,
               });
               setExportOpen(false);
-              setStatus(`書き出しました: ${outPath}`);
+              setStatus(COPY.exported(outPath));
             } catch (err) {
-              setError(err instanceof Error ? err.message : "書き出しに失敗しました。出力先を確認してもう一度試してください。");
+              setError(err instanceof Error ? err.message : COPY.exportFailed);
             }
           }}
         />
@@ -737,7 +748,7 @@ function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("画像の読み込みに失敗しました"));
+    reader.onerror = () => reject(new Error(COPY.imageLoadFailed));
     reader.readAsDataURL(file);
   });
 }

@@ -1,6 +1,6 @@
 # local-design
 
-ローカルで動く簡易ベクターデザインツールです。ブラウザのエディタ、CLI、MCP から同じ `*.design.json` を読み書きし、PNG / SVG を書き出せます。クラウド、アカウント、テレメトリはありません。
+ローカルで動く簡易ベクターデザインツールです。ブラウザのエディタ、CLI、MCP から同じ `*.design.json` を読み書きし、PNG / SVG を書き出せます。クラウド、アカウント、テレメトリはありません。エディタの UI は英語です。
 
 対象: macOS + Node.js LTS。起動は次のどれか一つです。
 
@@ -11,7 +11,7 @@ npm run dev
 npx tsx src/cli/index.ts open ./example.design.json
 ```
 
-ブラウザで `http://127.0.0.1:4173/?file=/絶対パス/example.design.json` を開きます。パス未指定なら画面から開けます。
+ブラウザで `http://127.0.0.1:4173/?file=/絶対パス/example.design.json` を開きます。パス未指定なら Open 画面から開けます。
 
 ## MCP の登録
 
@@ -55,11 +55,19 @@ npx tsx src/cli/index.ts add-node ./poster.design.json --type text --x 40 --y 14
 npx tsx src/cli/index.ts list-nodes ./poster.design.json
 npx tsx src/cli/index.ts group ./poster.design.json <id> <id>
 npx tsx src/cli/index.ts ungroup ./poster.design.json <group-id>
-npx tsx src/cli/index.ts add-frame ./poster.design.json --name 'フレーム 2'
+npx tsx src/cli/index.ts add-frame ./poster.design.json --name 'Frame 2'
 npx tsx src/cli/index.ts export-png ./poster.design.json --out ./poster.png --scale 2 --transparent
 npx tsx src/cli/index.ts export-svg ./poster.design.json --out ./poster.svg --nodes <id>
 npx tsx src/cli/index.ts open ./poster.design.json
 ```
+
+## エディタ
+
+ツールバーは Select / Rectangle / Ellipse / Line / Pen / Text / Image のアイコン（ツールチップ付き）です。操作は Undo / Redo / Group / Ungroup / Save / Export。左パネルは Frames と Layers、右パネルは Properties。書き出しダイアログは Export です。
+
+- 未保存はステータスバーに Unsaved と出ます。
+- 外部でファイルが変わると警告し、Reload で読み直します。未保存の変更は破棄されます。
+- 書き出しに失敗すると Export failed と出し、出力先の確認を促します。
 
 ## ファイル形式
 
@@ -73,7 +81,7 @@ npx tsx src/cli/index.ts open ./poster.design.json
 - `path.d` はノードローカル座標の SVG パス
 - `image.src` は data URL または文書からの相対パス
 
-既定値で未確定のものは `src/constants.ts` に **仮** と書いて集約しています。
+既定値で未確定のものは `src/constants.ts` に集約しています。新規ノード名の既定は Rectangle / Ellipse / Line / Path / Text / Image / Group、文書名は Untitled、フレームは Frame 1 です。
 
 ## 同時編集
 

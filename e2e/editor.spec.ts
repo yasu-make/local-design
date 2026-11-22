@@ -19,7 +19,7 @@ test("draw a rect, move, change fill, undo, save, reload, export", async ({ page
   await page.goto(`/?file=${encodeURIComponent(file)}`);
   await expect(page.getByTestId("frame-surface")).toBeVisible();
 
-  await page.getByTestId("tool-rect").click();
+  await page.getByRole("button", { name: "Rectangle" }).click();
   const frame = page.getByTestId("frame-surface");
   const box = await frame.boundingBox();
   if (!box) throw new Error("frame bounding box missing");
@@ -50,13 +50,13 @@ test("draw a rect, move, change fill, undo, save, reload, export", async ({ page
     .poll(async () => Number(await page.getByTestId("prop-y").inputValue()))
     .toBeGreaterThan(yBefore);
 
-  await page.getByTestId("undo-button").click();
+  await page.getByRole("button", { name: "Undo" }).click();
   await expect
     .poll(async () => Number(await page.getByTestId("prop-x").inputValue()))
     .toBeCloseTo(xBefore, 0);
 
-  await page.getByTestId("save-button").click();
-  await expect(page.getByTestId("status-text")).toHaveText(/保存しました/, { timeout: 10_000 });
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByTestId("status-text")).toHaveText(/Saved/, { timeout: 10_000 });
 
   const saved = JSON.parse(await readFile(file, "utf8")) as {
     pages: Array<{ frames: Array<{ children: Array<{ type: string; fill: string | null }> }> }>;
@@ -70,11 +70,11 @@ test("draw a rect, move, change fill, undo, save, reload, export", async ({ page
   await expect(page.getByTestId("prop-fill")).toHaveValue("#ff0000");
 
   const out = path.join(path.dirname(file), "ui.png");
-  await page.getByTestId("export-button").click();
+  await page.getByRole("button", { name: "Export" }).click();
   await page.getByTestId("export-path").fill(out);
-  await page.getByTestId("export-confirm").click();
+  await page.getByTestId("export-dialog").getByRole("button", { name: "Export" }).click();
   await expect(page.getByTestId("export-dialog")).toHaveCount(0);
-  await expect(page.getByTestId("status-text")).toHaveText(/書き出しました/);
+  await expect(page.getByTestId("status-text")).toHaveText(/Exported/);
   const png = await readFile(out);
   expect(readPngSize(png).width).toBeGreaterThan(0);
   expect(readPngSize(png).height).toBeGreaterThan(0);
@@ -83,7 +83,7 @@ test("draw a rect, move, change fill, undo, save, reload, export", async ({ page
 test("start screen can open a path", async ({ page }) => {
   const file = await newDoc();
   await page.goto("/");
-  await page.getByTestId("open-path").fill(file);
-  await page.getByTestId("open-button").click();
+  await page.getByRole("textbox", { name: "Document path" }).fill(file);
+  await page.getByRole("button", { name: "Open" }).click();
   await expect(page.getByTestId("frame-surface")).toBeVisible();
 });

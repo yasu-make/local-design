@@ -28,7 +28,7 @@ app.use(vite.middlewares);
 
 httpServer.listen(args.port, args.host, () => {
   const url = `http://${args.host}:${args.port}${args.file ? `/?file=${encodeURIComponent(path.resolve(args.file))}` : ""}`;
-  process.stderr.write(`local-design を起動しました: ${url}\n`);
+  process.stderr.write(`Started local-design: ${url}\n`);
   if (args.openBrowser) {
     const start = process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
     import("node:child_process")
