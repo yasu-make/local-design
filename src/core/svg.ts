@@ -4,7 +4,8 @@ import { effectsFilterXml } from "./effects.js";
 import { browserImageHref, isDataUrl, isRemoteUrl } from "./image-href.js";
 import { clipElementForNode, clipPathShape } from "./path-shape.js";
 import { hasPaint, isGradient, linearGradientCoords, normalizeStops } from "./paint.js";
-import { exteriorRingPathData } from "./boolean.js";
+import { exteriorRingPathData, isStructuralNode, unionSilhouettePathData } from "./boolean.js";
+import { nodePivot } from "./transform.js";
 import { floodFromColor } from "./color.js";
 import { isExportTransparent } from "./export-flags.js";
 import type {
@@ -56,13 +57,7 @@ class SvgRenderContext {
     if (!hasPaint(paint)) return null;
     if (!isGradient(paint)) return paint as string;
     const id = this.uid(`${kind}-grad`);
-    const stops = normalizeStops(paint.stops)
-      .map((stop) => {
-        const { color, opacity } = floodFromColor(stop.color);
-        const opacityAttr = opacity < 1 ? attr("stop-opacity", opacity) : "";
-        return `<stop offset="${stop.offset}" stop-color="${escapeXml(color)}"${opacityAttr}/>`;
-      })
-      .join("");
+    const stops = emitGradientStops(paint.stops);
     if (paint.type === "linear") {
       const c = linearGradientCoords(paint);
       this.defs.push(
@@ -107,20 +102,45 @@ function strokeJoinCap(node: DesignNode): string {
   return `${attr("stroke-linejoin", join)}${attr("stroke-linecap", cap)}`;
 }
 
+function emitGradientStops(stops: Array<{ offset: number; color: string }>): string {
+  const normalized = normalizeStops(stops);
+  return normalized
+    .map((stop, index) => {
+      const { color, opacity } = floodFromColor(stop.color);
+      let offset = stop.offset;
+      const prev = normalized[index - 1];
+      if (prev && prev.offset === stop.offset) {
+        offset = Math.min(1, stop.offset + 1e-4);
+      }
+      const opacityAttr = opacity < 1 ? attr("stop-opacity", opacity) : "";
+      return `<stop offset="${offset}" stop-color="${escapeXml(color)}"${opacityAttr}/>`;
+    })
+    .join("");
+}
+
 function fillAttr(ctx: SvgRenderContext, paint: Paint): string {
-  const value = ctx.paintUrl(paint, "fill");
-  return attr("fill", value ?? "none");
+  if (!hasPaint(paint)) return attr("fill", "none");
+  if (isGradient(paint)) return attr("fill", ctx.paintUrl(paint, "fill") ?? "none");
+  const { color, opacity } = floodFromColor(paint);
+  return attr("fill", color) + (opacity < 1 ? attr("fill-opacity", opacity) : "");
 }
 
 function strokePaintAttr(ctx: SvgRenderContext, paint: Paint): string {
-  const value = ctx.paintUrl(paint, "stroke");
-  return value ? attr("stroke", value) : "";
+  if (!hasPaint(paint)) return "";
+  if (isGradient(paint)) {
+    const value = ctx.paintUrl(paint, "stroke");
+    return value ? attr("stroke", value) : "";
+  }
+  const { color, opacity } = floodFromColor(paint);
+  return attr("stroke", color) + (opacity < 1 ? attr("stroke-opacity", opacity) : "");
 }
 
 function nodeGroupOpen(node: DesignNode, interactive: boolean): string {
   const extra = interactive ? ` data-node-id="${escapeXml(node.id)}"` : "";
   const opacity = node.opacity !== 1 ? attr("opacity", node.opacity) : "";
-  return `<g overflow="visible"${extra}${attr("data-name", node.name)}${opacity} transform="${nodeTransformAttr(node)}">`;
+  const blend =
+    node.blendMode && node.blendMode !== "normal" ? ` style="mix-blend-mode:${node.blendMode}"` : "";
+  return `<g overflow="visible"${extra}${attr("data-name", node.name)}${opacity}${blend} transform="${nodeTransformAttr(node)}">`;
 }
 
 function shapeGeometry(node: DesignNode): { tag: string; attrs: string; clip: string } | null {
@@ -197,28 +217,53 @@ function paintShape(
 function renderGroupOutline(ctx: SvgRenderContext, node: GroupNode): string {
   if (!node.outline || !hasPaint(node.outline.stroke) || node.outline.strokeWidth <= 0) return "";
   const join = node.outline.strokeLineJoin ?? "round";
-  const ring = exteriorRingPathData(node.children, node.outline.strokeWidth, join, "round", node.clip);
-  if (!ring) return "";
+  const rings = exteriorRingPathData(node.children, node.outline.strokeWidth, join, "round", node.clip);
+  if (rings.length === 0) return "";
   const fill = fillAttr(ctx, node.outline.stroke);
-  return `<path transform="translate(${ring.x} ${ring.y})" d="${escapeXml(ring.d)}" fill-rule="evenodd"${fill}${attr("stroke", "none")}/>`;
+  return rings
+    .map(
+      (ring) =>
+        `<path transform="translate(${ring.x} ${ring.y})" d="${escapeXml(ring.d)}" fill-rule="evenodd"${fill}${attr("stroke", "none")}/>`,
+    )
+    .join("");
+}
+
+function seamWidth(outline: NonNullable<GroupNode["outline"]>): number {
+  if (outline.detailWidth !== undefined) return outline.detailWidth;
+  return Math.max(1.5, outline.strokeWidth / 3);
+}
+
+function renderSeamStroke(
+  ctx: SvgRenderContext,
+  outline: NonNullable<GroupNode["outline"]>,
+  child: DesignNode,
+): string {
+  if (!isStructuralNode(child)) return "";
+  const join = outline.strokeLineJoin ?? "round";
+  const width = seamWidth(outline);
+  const stroke = strokePaintAttr(ctx, outline.stroke);
+  if (child.type === "group") {
+    const sil = unionSilhouettePathData(child.children, Boolean(child.clip));
+    const own =
+      sil && child.clip
+        ? `<path transform="translate(${sil.x} ${sil.y})" d="${escapeXml(sil.d)}" fill="none" fill-rule="evenodd"${stroke}${attr("stroke-width", width)}${attr("stroke-linejoin", join)}${attr("stroke-linecap", "round")}/>`
+        : "";
+    const nested = child.clip
+      ? ""
+      : child.children.map((nestedChild) => renderSeamStroke(ctx, outline, nestedChild)).join("");
+    return `<g transform="${nodeTransformAttr(child)}">${own}${nested}</g>`;
+  }
+  const geom = shapeGeometry(child);
+  if (!geom) return "";
+  return `<g transform="${nodeTransformAttr(child)}"><${geom.tag} ${geom.attrs}${attr("fill", "none")}${stroke}${attr("stroke-width", width)}${attr("stroke-linejoin", join)}${attr("stroke-linecap", "round")}/></g>`;
 }
 
 function renderGroupOutlineDetail(ctx: SvgRenderContext, node: GroupNode): string {
   if (!node.outline?.detail || !hasPaint(node.outline.stroke) || node.outline.strokeWidth <= 0) return "";
-  const join = node.outline.strokeLineJoin ?? "round";
-  const innerW = Math.max(1.5, node.outline.strokeWidth / 3);
-  const stroke = strokePaintAttr(ctx, node.outline.stroke);
   const skipMask = Boolean(node.clip);
   return node.children
-    .filter((child, index) => child.visible && !(skipMask && index === 0))
-    .map((child) => {
-      const geom = shapeGeometry(child);
-      if (!geom) {
-        if (child.type !== "group") return "";
-        return `<g transform="${nodeTransformAttr(child)}">${renderGroupOutlineDetail(ctx, child)}</g>`;
-      }
-      return `<g transform="${nodeTransformAttr(child)}"><${geom.tag} ${geom.attrs}${attr("fill", "none")}${stroke}${attr("stroke-width", innerW)}${attr("stroke-linejoin", join)}${attr("stroke-linecap", "round")}/></g>`;
-    })
+    .filter((child, index) => !(skipMask && index === 0))
+    .map((child) => renderSeamStroke(ctx, node.outline!, child))
     .join("");
 }
 
@@ -286,6 +331,14 @@ function filterExtent(node: DesignNode): { width: number; height: number } {
     const extra = node.outline?.strokeWidth ?? 0;
     width += extra * 2;
     height += extra * 2;
+  }
+  if (node.rotation) {
+    const pivot = nodePivot(node);
+    const dx = Math.max(pivot.x, width - pivot.x);
+    const dy = Math.max(pivot.y, height - pivot.y);
+    const rad = Math.hypot(dx, dy);
+    width = Math.max(width, pivot.x + rad);
+    height = Math.max(height, pivot.y + rad);
   }
   return { width, height };
 }

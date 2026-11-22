@@ -65,9 +65,9 @@ npx tsx src/cli/index.ts update-frame ./icon.design.json <frame-id> --width 512 
 npx tsx src/cli/index.ts add-node ./icon.design.json --type rect --x 40 --y 40 --width 120 --height 80 --fill '#4A90D9'
 npx tsx src/cli/index.ts add-node ./icon.design.json --type path --json '{"type":"path","d":"M 0 0 L 40 40","stroke":"#222222","strokeWidth":8,"strokeAlign":"outside"}'
 npx tsx src/cli/index.ts duplicate ./icon.design.json <id> --dx 24 --dy 24
-npx tsx src/cli/index.ts boolean ./icon.design.json union <id> <id>
+npx tsx src/cli/index.ts boolean ./icon.design.json union <id> <id> --radius 8
 npx tsx src/cli/index.ts reorder ./icon.design.json <id> --to front
-npx tsx src/cli/index.ts export-all ./icon.design.json --out-dir ./out --formats png,svg --scales 1,2 --transparent
+npx tsx src/cli/index.ts export-all ./icon.design.json --out-dir ./out --formats png,svg --scales 1,2 --transparent --asset-root ./assets
 npx tsx src/cli/index.ts open ./icon.design.json
 ```
 
@@ -89,13 +89,15 @@ npx tsx src/cli/index.ts open ./icon.design.json
 - `pages[]` → `frames[]`（アートボード）→ `children[]`（ノード）
 - フレーム: `id` `name` `x` `y` `width` `height` `fill`（`null` で透明）
 - ノード種別: `rect` `ellipse` `line` `path` `text` `image` `group`
-- 共通: `id` `name` `x` `y` `width` `height` `rotation` `scaleX` `scaleY` `opacity` `visible` `locked` `effects` `strokeAlign` `strokeLineJoin` `strokeLineCap`
+- 共通: `id` `name` `x` `y` `width` `height` `rotation` `scaleX` `scaleY` `opacity` `visible` `locked` `effects` `strokeAlign` `strokeLineJoin` `strokeLineCap` `pivotX` `pivotY` `seam` `role` `blendMode`
 - 塗り・線 (`fill` / `stroke`):
   - ソリッド: `#RGB` / `#RRGGBB` / `#RRGGBBAA`
   - なし: `null`
   - 線形: `{ "type": "linear", "angle": 90, "stops": [{ "offset": 0, "color": "#fff" }, { "offset": 1, "color": "#00f" }] }`
     - `angle` は度。0 が左→右、90 が上→下。`x1,y1,x2,y2`（0–1）を直接指定してもよい
+    - 硬いハイライト: 同じ `offset` に 2 つの stop を並べる（例 `0.4` の白の次に `0.4` の透明）。resvg 向けに 2 つ目はわずかにずらして出す
   - 放射: `{ "type": "radial", "cx": 0.35, "cy": 0.3, "r": 0.7, "stops": [...] }`
+- `blendMode`: SVG の `mix-blend-mode`（`multiply` `screen` `overlay` など）。8 桁 HEX のアルファは `fill-opacity` / `stroke-opacity` になる
 - `strokeAlign`: `inside` | `center`（既定）| `outside`
 - `strokeLineJoin`: `miter` | `round` | `bevel`、`strokeLineCap`: `butt` | `round` | `square`
 - `effects`（`blur` は SVG の `stdDeviation`）:
@@ -105,12 +107,14 @@ npx tsx src/cli/index.ts open ./icon.design.json
   - `{ "type": "innerGlow", "blur": 8, "color": "#FFFFFF", "opacity": 0.55 }`
   - `{ "type": "layerBlur", "blur": 4 }`
 - グループ:
-  - `rotation` / `scaleX` / `scaleY` は子全体の変換
-  - `outline`: `{ "stroke": "#222222", "strokeWidth": 10, "strokeLineJoin": "round", "detail": false }` で子の和集合シルエットの **外側リング**（穴は塗りつぶさない）。`detail: true` でパーツの接線にも細い線を入れる
+  - `rotation` / `scaleX` / `scaleY` は子全体の変換。回転中心は **中身の中心**（`pivotX` `pivotY` で明示可）。幅・高さを省略したグループは中身に合わせて箱を詰める
+  - `outline`: `{ "stroke": "#222222", "strokeWidth": 10, "strokeLineJoin": "round", "detail": false }` で各パーツの **外側リング**（穴は塗りつぶさない）。`detail: true` で接線のシーム。`detailWidth` はシーム幅（省略時はアウトラインより細い）。クリップグループ同士の境にもシームを入れる
+  - ハイライト点・光沢は `seam: false` または `role: "decor"` でシームとシルエットから外す
   - `clip: true` で **先頭の子が残りをクリップ**（先頭は描画しない）。SVG の `clipPath` には図形だけを入れ、`<g>` は使わない
 - `add_nodes` で幅・高さを省略した group / path は **中身からサイズを決める**（既定の 120×80 で切らない）
+- `boolean_op` の `radius` は和・差のあとに角を丸める（内側の隅も含む）
 - `path.d` はノードローカル座標の SVG パス。パスの描画はノード箱でクリップしない
-- `image.src` は data URL、または **文書ファイルと同じディレクトリ以下の相対パス**（`..` や絶対パスで外へは出られない。書き出し時に埋め込み、エディタでは `/api/asset` 経由）
+- `image.src` は data URL、またはローカルパス。HTTP の `/api/asset` は **文書ディレクトリ以下のみ**（外は 403）。CLI / MCP の書き出しは文書フォルダに加え、作業ディレクトリ、`--asset-root` / `assetRoots`、環境変数 `LOCAL_DESIGN_ASSET_ROOTS` を許す。拒否時のエラーに直し方を書く
 - フレームの `fill: null` は PNG/SVG とも **既定で透明**（白で潰さない）。白背景にしたいときは `fill` を色にするか `transparent: false` を明示する
 
 既定値は `src/constants.ts` に集約しています。
@@ -125,7 +129,7 @@ Roblox シミュレーター風の厚塗りアイコンは、次の順が安定�
 4. その path を `group_nodes` し、グループに:
    - `outline`: 太い暗色（例 `#1a1a1a`、幅 12–20、`strokeLineJoin: "round"`）
    - `effects`: `outerGlow`（色は塗りに合わせる）と、必要なら `innerShadow`
-5. 光沢は別の楕円をグループに入れ、`clip: true` の子グループで本体にクリップする。
+5. 光沢は別の楕円をグループに入れ、`clip: true` の子グループで本体にクリップする。硬い反射は同じ offset の stop を 2 つ。ハイライトは `role: "decor"`。
 6. `export_all` で PNG 1x/2x と SVG を同じフォルダへ。パターン既定は `{name}@{scale}x.{ext}`。
 
 MCP の例（要点）:
@@ -148,9 +152,9 @@ MCP の例（要点）:
 }
 ```
 
-`boolean_op` のオペランドは同じ親の兄弟である必要があります。`subtract` は先頭 id から残りを引きます。先頭 id の塗り・グラデーション・不透明度・重なり順を結果が引き継ぎます。重なり順だけ変えるときは `reorder_nodes`（`forward` / `backward` / `front` / `back` / `index`）を使います。
+`boolean_op` のオペランドは同じ親の兄弟である必要があります。`subtract` は先頭 id から残りを引きます。先頭 id の塗り・グラデーション・不透明度・重なり順を結果が引き継ぎます。`radius` で角を丸めます。重なり順だけ変えるときは `reorder_nodes`（`forward` / `backward` / `front` / `back` / `index`）を使います。
 
-作例（グラデーション + グループアウトライン + グロー）は `docs/samples/` にあります。
+作例（グラデーション + グループアウトライン + グロー + 硬いハイライト `docs/samples/shine.png`）は `docs/samples/` にあります。
 
 ## 同時編集
 

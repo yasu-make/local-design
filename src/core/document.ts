@@ -10,6 +10,7 @@ import {
   invert,
   multiply,
   nodeLocalMatrix,
+  nodePivot,
 } from "./transform.js";
 import type {
   AddNodeInput,
@@ -223,6 +224,11 @@ function appearanceFromInput(input: AddNodeInput) {
     strokeLineJoin: input.strokeLineJoin ?? DEFAULTS.strokeLineJoin,
     strokeLineCap: input.strokeLineCap ?? DEFAULTS.strokeLineCap,
     effects: (input.effects ? structuredClone(input.effects) : []) as Effect[],
+    pivotX: input.pivotX,
+    pivotY: input.pivotY,
+    seam: input.seam,
+    role: input.role,
+    blendMode: input.blendMode,
   };
 }
 
@@ -233,11 +239,27 @@ function strokeFromInput(input: AddNodeInput): { stroke: Paint; strokeWidth: num
   };
 }
 
-function fitBoxFromChildren(children: DesignNode[]): { width: number; height: number } {
-  if (children.length === 0) return { width: DEFAULTS.nodeWidth, height: DEFAULTS.nodeHeight };
-  const maxX = Math.max(...children.map((child) => child.x + child.width), 1);
-  const maxY = Math.max(...children.map((child) => child.y + child.height), 1);
-  return { width: Math.max(1, maxX), height: Math.max(1, maxY) };
+function packChildren(children: DesignNode[]): {
+  children: DesignNode[];
+  originX: number;
+  originY: number;
+  width: number;
+  height: number;
+} {
+  if (children.length === 0) {
+    return { children, originX: 0, originY: 0, width: DEFAULTS.nodeWidth, height: DEFAULTS.nodeHeight };
+  }
+  const minX = Math.min(...children.map((child) => child.x));
+  const minY = Math.min(...children.map((child) => child.y));
+  const maxX = Math.max(...children.map((child) => child.x + child.width));
+  const maxY = Math.max(...children.map((child) => child.y + child.height));
+  return {
+    children: children.map((child) => ({ ...child, x: child.x - minX, y: child.y - minY })),
+    originX: minX,
+    originY: minY,
+    width: Math.max(1, maxX - minX),
+    height: Math.max(1, maxY - minY),
+  };
 }
 
 export function createNodeFromInput(input: AddNodeInput): DesignNode {
@@ -368,15 +390,26 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
       };
     }
     case "group": {
-      const children = (input.children ?? []).map((child) => createNodeFromInput(child));
-      const fitted = fitBoxFromChildren(children);
+      let children = (input.children ?? []).map((child) => createNodeFromInput(child));
+      let gx = x;
+      let gy = y;
+      let gw = input.width;
+      let gh = input.height;
+      if (gw === undefined || gh === undefined) {
+        const packed = packChildren(children);
+        children = packed.children;
+        gx = x + packed.originX;
+        gy = y + packed.originY;
+        gw = gw ?? packed.width;
+        gh = gh ?? packed.height;
+      }
       return {
         id,
         name,
-        x,
-        y,
-        width: input.width ?? fitted.width,
-        height: input.height ?? fitted.height,
+        x: gx,
+        y: gy,
+        width: gw,
+        height: gh,
         ...appearance,
         type: "group",
         fill: null,
@@ -668,6 +701,7 @@ export function booleanNodes(
   doc: DesignDocument,
   ids: string[],
   op: BooleanOp,
+  radius = 0,
 ): { document: DesignDocument; node: PathNode } {
   if (ids.length < 1) throw new Error("Boolean operation needs at least one node");
   const next = cloneDocument(doc);
@@ -682,16 +716,21 @@ export function booleanNodes(
   }
   const selected = locations.map((location) => location.node);
   const first = selected[0];
-  const result = pathNodeFromBoolean(selected, op, {
-    fill: fillOf(first),
-    stroke: strokeOf(first),
-    strokeWidth: "strokeWidth" in first ? first.strokeWidth : 0,
-    strokeAlign: first.strokeAlign,
-    strokeLineJoin: first.strokeLineJoin,
-    strokeLineCap: first.strokeLineCap,
-    effects: structuredClone(first.effects),
-    opacity: first.opacity,
-  });
+  const result = pathNodeFromBoolean(
+    selected,
+    op,
+    {
+      fill: fillOf(first),
+      stroke: strokeOf(first),
+      strokeWidth: "strokeWidth" in first ? first.strokeWidth : 0,
+      strokeAlign: first.strokeAlign,
+      strokeLineJoin: first.strokeLineJoin,
+      strokeLineCap: first.strokeLineCap,
+      effects: structuredClone(first.effects),
+      opacity: first.opacity,
+    },
+    radius,
+  );
   const idSet = new Set(ids);
   const firstIndex = locations[0].index;
   const removedBefore = locations.filter((location) => location.index < firstIndex).length;
@@ -720,7 +759,8 @@ export function frameSpaceOrigin(ancestors: DesignNode[]): { x: number; y: numbe
 export function nodeInFrameSpace(node: DesignNode, ancestors: DesignNode[]) {
   const m = multiply(ancestorMatrix(ancestors), nodeLocalMatrix(node));
   const origin = apply(m, 0, 0);
-  const center = apply(m, node.width / 2, node.height / 2);
+  const pivot = nodePivot(node);
+  const center = apply(m, pivot.x, pivot.y);
   return {
     x: origin.x,
     y: origin.y,
@@ -733,8 +773,7 @@ export function nodeInFrameSpace(node: DesignNode, ancestors: DesignNode[]) {
 }
 
 export function nodeTransformAttr(node: DesignNode): string {
-  const cx = node.width / 2;
-  const cy = node.height / 2;
+  const { x: cx, y: cy } = nodePivot(node);
   const rotate = node.rotation ? ` rotate(${node.rotation} ${cx} ${cy})` : "";
   const sx = node.scaleX ?? 1;
   const sy = node.scaleY ?? 1;

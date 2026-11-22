@@ -4,6 +4,24 @@ export type StrokeAlign = "inside" | "center" | "outside";
 export type StrokeLineJoin = "miter" | "round" | "bevel";
 export type StrokeLineCap = "butt" | "round" | "square";
 export type BooleanOp = "union" | "subtract" | "intersect" | "exclude";
+export type NodeRole = "shape" | "decor";
+export type BlendMode =
+  | "normal"
+  | "multiply"
+  | "screen"
+  | "overlay"
+  | "darken"
+  | "lighten"
+  | "color-dodge"
+  | "color-burn"
+  | "hard-light"
+  | "soft-light"
+  | "difference"
+  | "exclusion"
+  | "hue"
+  | "saturation"
+  | "color"
+  | "luminosity";
 export type ReorderTo = "forward" | "backward" | "front" | "back" | "index";
 export type ReorderAction =
   | { to: Exclude<ReorderTo, "index"> }
@@ -92,8 +110,10 @@ export interface Outline {
   stroke: Paint;
   strokeWidth: number;
   strokeLineJoin?: StrokeLineJoin;
-  /** When true, also stroke each child so seams inside the silhouette get a line. */
+  /** When true, also stroke structural children so seams inside the silhouette get a line. */
   detail?: boolean;
+  /** Seam stroke width. Defaults to about one third of strokeWidth. */
+  detailWidth?: number;
 }
 
 export interface BaseNode {
@@ -114,6 +134,13 @@ export interface BaseNode {
   strokeLineJoin?: StrokeLineJoin;
   strokeLineCap?: StrokeLineCap;
   effects?: Effect[];
+  /** Local rotation/scale pivot. Default is the content center for groups, else width/2,height/2. */
+  pivotX?: number;
+  pivotY?: number;
+  /** `decor` / `seam: false` skips group outline seams and the union silhouette. */
+  seam?: boolean;
+  role?: NodeRole;
+  blendMode?: BlendMode;
 }
 
 export interface RectNode extends BaseNode {
@@ -235,6 +262,8 @@ export interface BatchExportOptions {
   /** Tokens: {name} {id} {scale} {ext} {index} */
   pattern?: string;
   transparent?: boolean;
+  /** Extra directories CLI/MCP export may read images from. The HTTP asset route ignores this. */
+  assetRoots?: string[];
 }
 
 export interface FrameInput {
@@ -287,4 +316,9 @@ export interface AddNodeInput {
   outline?: Outline | null;
   clip?: boolean;
   children?: AddNodeInput[];
+  pivotX?: number;
+  pivotY?: number;
+  seam?: boolean;
+  role?: NodeRole;
+  blendMode?: BlendMode;
 }

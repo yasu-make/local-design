@@ -45,7 +45,9 @@ export async function exportAllFrames(
   const files: BatchExportResult["files"] = [];
   let index = 0;
   for (const frame of frames) {
-    const prepared = options.documentPath ? await embedFrameImages(frame, options.documentPath) : frame;
+    const prepared = options.documentPath
+      ? await embedFrameImages(frame, options.documentPath, options.assetRoots)
+      : frame;
     for (const format of formats) {
       const formatScales = format === "svg" ? [1] : scales;
       for (const scale of formatScales) {

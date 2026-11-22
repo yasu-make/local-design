@@ -92,7 +92,27 @@ export const outlineSchema = z.object({
   strokeWidth: z.number().finite().nonnegative(),
   strokeLineJoin: z.enum(["miter", "round", "bevel"]).optional(),
   detail: z.boolean().optional(),
+  detailWidth: z.number().finite().nonnegative().optional(),
 });
+
+export const blendModeSchema = z.enum([
+  "normal",
+  "multiply",
+  "screen",
+  "overlay",
+  "darken",
+  "lighten",
+  "color-dodge",
+  "color-burn",
+  "hard-light",
+  "soft-light",
+  "difference",
+  "exclusion",
+  "hue",
+  "saturation",
+  "color",
+  "luminosity",
+]);
 
 const baseFields = {
   id: z.string().min(1),
@@ -111,6 +131,11 @@ const baseFields = {
   strokeLineJoin: z.enum(["miter", "round", "bevel"]).default(DEFAULTS.strokeLineJoin),
   strokeLineCap: z.enum(["butt", "round", "square"]).default(DEFAULTS.strokeLineCap),
   effects: z.array(effectSchema).default([]),
+  pivotX: z.number().finite().optional(),
+  pivotY: z.number().finite().optional(),
+  seam: z.boolean().optional(),
+  role: z.enum(["shape", "decor"]).optional(),
+  blendMode: blendModeSchema.optional(),
 };
 
 export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>

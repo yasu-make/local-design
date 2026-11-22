@@ -56,6 +56,58 @@ export function resolveImagePath(src: string, documentPath?: string): string {
   return trimmed;
 }
 
+export function parseAssetRoots(raw?: string): string[] {
+  if (!raw) return [];
+  return raw
+    .split(/[:;]/g)
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map((item) => path.resolve(item));
+}
+
+export function exportAssetRoots(documentPath?: string, extraRoots: string[] = []): string[] {
+  const roots: string[] = [];
+  const add = (dir: string) => {
+    const resolved = path.resolve(dir);
+    if (!roots.includes(resolved)) roots.push(resolved);
+  };
+  if (documentPath) add(path.dirname(documentPath));
+  for (const root of extraRoots) add(root);
+  for (const root of parseAssetRoots(process.env.LOCAL_DESIGN_ASSET_ROOTS)) add(root);
+  add(process.cwd());
+  return roots;
+}
+
+export function isAllowedAssetPath(filePath: string, roots: string[]): boolean {
+  return roots.some((root) => isInsideDirectory(filePath, root));
+}
+
+/**
+ * Resolve an image for CLI/MCP export. Allowed: the document directory,
+ * extra asset roots, LOCAL_DESIGN_ASSET_ROOTS, and the process working directory.
+ */
+export function resolveExportAssetPath(
+  src: string,
+  documentPath?: string,
+  extraRoots: string[] = [],
+): string {
+  const trimmed = src.trim();
+  if (!trimmed) {
+    throw new AssetPathError("Image src is empty");
+  }
+  if (isDataUrl(trimmed) || isRemoteUrl(trimmed)) return trimmed;
+  const roots = exportAssetRoots(documentPath, extraRoots);
+  const resolved = path.isAbsolute(trimmed)
+    ? path.resolve(trimmed)
+    : path.resolve(documentPath ? path.dirname(documentPath) : process.cwd(), trimmed);
+  if (isAllowedAssetPath(resolved, roots)) return resolved;
+  const docDir = documentPath ? path.resolve(path.dirname(documentPath)) : "(no document)";
+  throw new AssetPathError(
+    `Image path is outside allowed directories (src: ${src}, resolved: ${resolved}, document folder: ${docDir}). ` +
+      `Place the file in the document folder, pass --asset-root <dir> (MCP: assetRoots), or set LOCAL_DESIGN_ASSET_ROOTS.`,
+  );
+}
+
 function mimeFromPath(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
   if (ext === ".jpg" || ext === ".jpeg") return "image/jpeg";
@@ -70,14 +122,19 @@ export async function fileToDataUrl(filePath: string): Promise<string> {
   return `data:${mimeFromPath(filePath)};base64,${bytes.toString("base64")}`;
 }
 
-export async function embedImageSrc(src: string, documentPath?: string): Promise<string> {
+export async function embedImageSrc(
+  src: string,
+  documentPath?: string,
+  extraRoots: string[] = [],
+): Promise<string> {
   const trimmed = src.trim();
   if (!trimmed || isDataUrl(trimmed) || /^https?:/i.test(trimmed)) return trimmed;
-  const resolved = documentPath ? resolveDocumentAssetPath(trimmed, documentPath) : resolveImagePath(trimmed);
+  const resolved = resolveExportAssetPath(trimmed, documentPath, extraRoots);
   if (resolved.startsWith("file:")) return resolved;
   try {
     return await fileToDataUrl(resolved);
   } catch (error) {
+    if (error instanceof AssetPathError) throw error;
     const err = error as NodeJS.ErrnoException;
     if (err.code === "ENOENT") {
       throw new Error(`Image not found: ${src} (resolved to ${resolved} from ${documentPath ?? "(no document path)"})`);
@@ -98,12 +155,16 @@ export function collectImageSrcs(nodes: DesignNode[]): string[] {
   return out;
 }
 
-export async function embedFrameImages(frame: Frame, documentPath?: string): Promise<Frame> {
+export async function embedFrameImages(
+  frame: Frame,
+  documentPath?: string,
+  extraRoots: string[] = [],
+): Promise<Frame> {
   const clone = structuredClone(frame);
   const walk = async (nodes: DesignNode[]) => {
     for (const node of nodes) {
       if (node.type === "image") {
-        node.src = await embedImageSrc(node.src, documentPath);
+        node.src = await embedImageSrc(node.src, documentPath, extraRoots);
       }
       if (node.type === "group") await walk(node.children);
     }

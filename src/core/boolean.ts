@@ -3,6 +3,14 @@ import { hasPaint } from "./paint.js";
 import { createId } from "./ids.js";
 import { nodeLocalPathD } from "./path-shape.js";
 import type { BooleanOp, DesignNode, PathNode, StrokeLineCap, StrokeLineJoin } from "./types.js";
+import { nodePivot } from "./transform.js";
+
+export function isStructuralNode(node: DesignNode): boolean {
+  if (!node.visible) return false;
+  if (node.seam === false) return false;
+  if (node.role === "decor") return false;
+  return true;
+}
 
 let scope: paper.PaperScope | null = null;
 
@@ -22,20 +30,16 @@ function getScope(): paper.PaperScope {
   return scope;
 }
 
-function nodeCenter(node: DesignNode): paper.Point {
-  const s = getScope();
-  return new s.Point(node.x + node.width / 2, node.y + node.height / 2);
-}
-
 function pathItemFromNode(node: DesignNode, forSilhouette = false): paper.PathItem | null {
   const s = getScope();
   if (node.type === "group") {
-    const kids = node.children.filter((child) => child.visible);
+    const kids = node.children.filter((child) =>
+      forSilhouette && !node.clip ? isStructuralNode(child) : child.visible,
+    );
     if (kids.length === 0) return null;
     if (node.clip && kids.length > 0) {
       const mask = pathItemFromNode(kids[0], forSilhouette);
-      const rest = kids
-        .slice(1)
+      const rest = (forSilhouette ? kids.slice(1).filter(isStructuralNode) : kids.slice(1))
         .map((child) => pathItemFromNode(child, forSilhouette))
         .filter((item): item is paper.PathItem => Boolean(item));
       if (!mask || rest.length === 0) {
@@ -107,7 +111,8 @@ function expandStrokeOnly(item: paper.PathItem, node: DesignNode): paper.PathIte
 
 function applyNodeTransform(item: paper.PathItem, node: DesignNode): void {
   item.translate(new (getScope().Point)(node.x, node.y));
-  const center = nodeCenter(node);
+  const pivot = nodePivot(node);
+  const center = new (getScope().Point)(node.x + pivot.x, node.y + pivot.y);
   if (node.rotation) item.rotate(node.rotation, center);
   const sx = node.scaleX ?? 1;
   const sy = node.scaleY ?? 1;
@@ -162,13 +167,34 @@ function itemToGeometry(result: paper.PathItem): { d: string; x: number; y: numb
   };
 }
 
-export function booleanPathData(nodes: DesignNode[], op: BooleanOp): { d: string; x: number; y: number; width: number; height: number } {
+function filletItem(item: paper.PathItem, radius: number): paper.PathItem {
+  if (radius <= 0) return item;
+  try {
+    const ring = item.outline({ width: radius * 2, join: "round", cap: "round", insert: false });
+    const grown = item.unite(ring);
+    item.remove();
+    ring.remove();
+    const rim = grown.outline({ width: radius * 2, join: "round", cap: "round", insert: false });
+    const rounded = grown.subtract(rim);
+    grown.remove();
+    rim.remove();
+    return rounded;
+  } catch {
+    return item;
+  }
+}
+
+export function booleanPathData(
+  nodes: DesignNode[],
+  op: BooleanOp,
+  radius = 0,
+): { d: string; x: number; y: number; width: number; height: number } {
   const items = nodes.map((node) => {
     const item = pathItemFromNode(node, false);
     if (!item) throw new Error(`Cannot use ${node.type} node ${node.id} in a boolean operation`);
     return item;
   });
-  return itemToGeometry(combine(items, op));
+  return itemToGeometry(filletItem(combine(items, op), radius));
 }
 
 function geometryKey(nodes: DesignNode[]): string {
@@ -188,6 +214,8 @@ function geometryKey(nodes: DesignNode[]): string {
     st: "stroke" in node ? [node.stroke, node.strokeWidth, node.strokeLineJoin, node.strokeLineCap] : undefined,
     fl: "fill" in node ? node.fill : undefined,
     clip: node.type === "group" ? node.clip : undefined,
+    seam: node.seam,
+    role: node.role,
     ch: node.type === "group" ? node.children.map(walk) : undefined,
   });
   return JSON.stringify(nodes.map(walk));
@@ -196,7 +224,9 @@ function geometryKey(nodes: DesignNode[]): string {
 const silhouetteCache = new Map<string, { d: string; x: number; y: number; width: number; height: number } | null>();
 
 function silhouetteItem(nodes: DesignNode[], clip: boolean): paper.PathItem | null {
-  const visible = nodes.filter((node) => node.visible);
+  const visible = clip
+    ? nodes.filter((node, index) => node.visible && (index === 0 || isStructuralNode(node)))
+    : nodes.filter(isStructuralNode);
   if (visible.length === 0) return null;
   if (clip) {
     return pathItemFromNode(
@@ -259,27 +289,103 @@ export function unionSilhouettePathData(
   return result;
 }
 
-/** Filled ring just outside the union silhouette (and around holes). */
+function ringAroundItem(
+  sil: paper.PathItem,
+  strokeWidth: number,
+  join: StrokeLineJoin,
+  cap: StrokeLineCap,
+): paper.PathItem | null {
+  try {
+    const ribbon = sil.outline({ width: strokeWidth * 2, join, cap, insert: false });
+    const ring = ribbon.subtract(sil);
+    sil.remove();
+    ribbon.remove();
+    return ring;
+  } catch {
+    sil.remove();
+    return null;
+  }
+}
+
+function geometryFromRing(ring: paper.PathItem | null): {
+  d: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+} | null {
+  if (!ring) return null;
+  try {
+    return itemToGeometry(ring);
+  } catch {
+    ring.remove();
+    return null;
+  }
+}
+
+function holeItems(sil: paper.PathItem): paper.PathItem[] {
+  const s = getScope();
+  if (!(sil instanceof s.CompoundPath) || sil.children.length < 2) return [];
+  const parts = [...sil.children] as paper.Path[];
+  parts.sort((a, b) => Math.abs(b.area) - Math.abs(a.area));
+  return parts.slice(1).map((part) => part.clone());
+}
+
+function subtractItems(base: paper.PathItem, cutters: paper.PathItem[]): paper.PathItem {
+  let result = base;
+  for (const cutter of cutters) {
+    try {
+      const next = result.subtract(cutter);
+      result.remove();
+      cutter.remove();
+      result = next;
+    } catch {
+      cutter.remove();
+    }
+  }
+  return result;
+}
+
+/**
+ * Filled ring just outside each structural child's silhouette (and around that
+ * child's holes). Other children's holes are punched out of a ring so one loop
+ * cannot paint into another loop's opening.
+ */
 export function exteriorRingPathData(
   nodes: DesignNode[],
   strokeWidth: number,
   join: StrokeLineJoin = "round",
   cap: StrokeLineCap = "round",
   clip = false,
-): { d: string; x: number; y: number; width: number; height: number } | null {
-  if (strokeWidth <= 0) return null;
-  const sil = silhouetteItem(nodes, clip);
-  if (!sil) return null;
-  try {
-    const ribbon = sil.outline({ width: strokeWidth * 2, join, cap, insert: false });
-    const ring = ribbon.subtract(sil);
-    sil.remove();
-    ribbon.remove();
-    return itemToGeometry(ring);
-  } catch {
-    sil.remove();
-    return null;
+): Array<{ d: string; x: number; y: number; width: number; height: number }> {
+  if (strokeWidth <= 0) return [];
+  if (clip) {
+    const sil = silhouetteItem(nodes, true);
+    if (!sil) return [];
+    const geom = geometryFromRing(ringAroundItem(sil, strokeWidth, join, cap));
+    return geom ? [geom] : [];
   }
+  const kids = nodes.filter(isStructuralNode);
+  const sils = kids
+    .map((kid) => pathItemFromNode(kid, true))
+    .filter((item): item is paper.PathItem => Boolean(item));
+  const holeSets = sils.map((sil) => holeItems(sil));
+  const rings: Array<{ d: string; x: number; y: number; width: number; height: number }> = [];
+  for (let index = 0; index < sils.length; index += 1) {
+    const others = holeSets.flatMap((holes, holeIndex) => (holeIndex === index ? [] : holes.map((hole) => hole.clone())));
+    let ring = ringAroundItem(sils[index], strokeWidth, join, cap);
+    if (!ring) {
+      for (const hole of others) hole.remove();
+      continue;
+    }
+    if (others.length > 0) ring = subtractItems(ring, others);
+    const geom = geometryFromRing(ring);
+    if (geom) rings.push(geom);
+  }
+  for (const holes of holeSets) {
+    for (const hole of holes) hole.remove();
+  }
+  return rings;
 }
 
 export function pathDBounds(d: string): { x: number; y: number; width: number; height: number } | null {
@@ -303,8 +409,9 @@ export function pathNodeFromBoolean(
     PathNode,
     "fill" | "stroke" | "strokeWidth" | "strokeAlign" | "strokeLineJoin" | "strokeLineCap" | "effects" | "opacity"
   >,
+  radius = 0,
 ): PathNode {
-  const geometry = booleanPathData(nodes, op);
+  const geometry = booleanPathData(nodes, op, radius);
   return {
     id: createId("path"),
     name: op.charAt(0).toUpperCase() + op.slice(1),

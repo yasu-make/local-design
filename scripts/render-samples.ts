@@ -179,6 +179,43 @@ function boltDoc(): DesignDocument {
   ], 256, "#ffd43b");
 }
 
+function shineDoc(): DesignDocument {
+  return wrapIcon(
+    "Shine",
+    [
+      {
+        type: "ellipse",
+        x: 28,
+        y: 28,
+        width: 200,
+        height: 200,
+        fill: radial(0.35, 0.3, 0.7, [
+          [0, "#fff4d0"],
+          [0.45, "#f5c542"],
+          [1, "#b45309"],
+        ]),
+      },
+      {
+        type: "ellipse",
+        x: 52,
+        y: 44,
+        width: 152,
+        height: 88,
+        role: "decor",
+        seam: false,
+        fill: linear(90, [
+          [0, "#ffffffdd"],
+          [0.42, "#ffffffdd"],
+          [0.42, "#ffffff00"],
+          [1, "#ffffff00"],
+        ]),
+      },
+    ],
+    256,
+    "#ffe08a",
+  );
+}
+
 function gradientsDoc(): DesignDocument {
   return addNodes(createEmptyDocument({ frame: { name: "Gradients", width: 160, height: 80, fill: "#ffffff" } }), [
     {
@@ -251,6 +288,7 @@ const docs: Array<[string, DesignDocument, number[]]> = [
   ["energy", boltDoc(), [1, 2]],
   ["gradients", gradientsDoc(), [1, 2]],
   ["effects", effectsDoc(), [1, 2]],
+  ["shine", shineDoc(), [1, 2]],
 ];
 
 await mkdir(OUT, { recursive: true });

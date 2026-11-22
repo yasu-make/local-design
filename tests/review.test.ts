@@ -258,8 +258,10 @@ describe("11: group and path size from content and do not crop", () => {
       type: "group",
       children: [{ type: "rect", x: 10, y: 10, width: 200, height: 160, fill: "#ff0000" }],
     });
-    expect(node.width).toBe(210);
-    expect(node.height).toBe(170);
+    expect(node.width).toBe(200);
+    expect(node.height).toBe(160);
+    expect(node.x).toBe(10);
+    expect(node.y).toBe(10);
   });
 
   it("sizes a path from d and still paints past 120x80", () => {

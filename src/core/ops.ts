@@ -164,9 +164,9 @@ export async function duplicateNodesOp(
   });
 }
 
-export async function booleanNodesOp(filePath: string, ids: string[], op: BooleanOp) {
+export async function booleanNodesOp(filePath: string, ids: string[], op: BooleanOp, radius = 0) {
   return withDocument(filePath, (doc) => {
-    const { document, node } = booleanNodesInDoc(doc, ids, op);
+    const { document, node } = booleanNodesInDoc(doc, ids, op, radius);
     return { document, result: node };
   });
 }
@@ -178,19 +178,19 @@ export async function reorderNodesOp(filePath: string, ids: string[], action: Re
   });
 }
 
-async function preparedFrame(filePath: string, frameId?: string) {
+async function preparedFrame(filePath: string, frameId?: string, extraRoots: string[] = []) {
   const resolved = resolveDocumentPath(filePath);
   const doc = await openDocumentFile(resolved);
   const frame = requireFrame(doc, frameId);
-  return { doc, frame: await embedFrameImages(frame, resolved), resolved };
+  return { doc, frame: await embedFrameImages(frame, resolved, extraRoots), resolved };
 }
 
 export async function exportSvgOp(
   filePath: string,
   outPath: string,
-  options: { frameId?: string; nodeIds?: string[]; transparent?: boolean } = {},
+  options: { frameId?: string; nodeIds?: string[]; transparent?: boolean; assetRoots?: string[] } = {},
 ) {
-  const { frame } = await preparedFrame(filePath, options.frameId);
+  const { frame } = await preparedFrame(filePath, options.frameId, options.assetRoots);
   const svg = frameToSvg(frame, {
     selectionOnly: options.nodeIds,
     transparent: options.transparent,
@@ -202,9 +202,9 @@ export async function exportSvgOp(
 export async function exportPngOp(
   filePath: string,
   outPath: string,
-  options: { frameId?: string; nodeIds?: string[]; scale?: number; transparent?: boolean } = {},
+  options: { frameId?: string; nodeIds?: string[]; scale?: number; transparent?: boolean; assetRoots?: string[] } = {},
 ) {
-  const { frame } = await preparedFrame(filePath, options.frameId);
+  const { frame } = await preparedFrame(filePath, options.frameId, options.assetRoots);
   const scale = options.scale ?? 1;
   const png = exportFramePng(frame, {
     nodeIds: options.nodeIds,

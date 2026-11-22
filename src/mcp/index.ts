@@ -106,7 +106,27 @@ const outlineShape = z.object({
   strokeWidth: z.number(),
   strokeLineJoin: z.enum(["miter", "round", "bevel"]).optional(),
   detail: z.boolean().optional(),
+  detailWidth: z.number().optional(),
 });
+
+const blendModeShape = z.enum([
+  "normal",
+  "multiply",
+  "screen",
+  "overlay",
+  "darken",
+  "lighten",
+  "color-dodge",
+  "color-burn",
+  "hard-light",
+  "soft-light",
+  "difference",
+  "exclusion",
+  "hue",
+  "saturation",
+  "color",
+  "luminosity",
+]);
 
 const addNodeShape: z.ZodType<AddNodeInput> = z.lazy(() =>
   z.object({
@@ -144,6 +164,11 @@ const addNodeShape: z.ZodType<AddNodeInput> = z.lazy(() =>
     outline: outlineShape.nullable().optional(),
     clip: z.boolean().optional(),
     children: z.array(addNodeShape).optional(),
+    pivotX: z.number().optional(),
+    pivotY: z.number().optional(),
+    seam: z.boolean().optional(),
+    role: z.enum(["shape", "decor"]).optional(),
+    blendMode: blendModeShape.optional(),
   }) as z.ZodType<AddNodeInput>,
 );
 
@@ -260,7 +285,7 @@ server.registerTool(
   "add_nodes",
   {
     title: "Add nodes",
-    description: `Add one or more nodes to a frame or group. ${COORDINATE_SYSTEM} ${STROKE_DEFAULT_HELP} Fill/stroke: hex string, null, or a gradient object {type:"linear", angle, stops:[{offset,color}]} / {type:"radial", cx, cy, r, stops}. Effects: dropShadow, outerGlow, innerShadow, innerGlow, layerBlur (blur is SVG stdDeviation). Groups: rotation/scaleX/scaleY transform children as a whole; outline is a filled exterior ring around the union silhouette (holes stay holes; set outline.detail for inner seam lines); clip=true uses the first child as a clipPath (shapes with transforms, no <g>). Omit width/height on group/path to size from content. Image src may be a data URL or a path relative to the document file.`,
+    description: `Add one or more nodes to a frame or group. ${COORDINATE_SYSTEM} ${STROKE_DEFAULT_HELP} Fill/stroke: hex string (#RRGGBBAA is translucent), null, or a gradient {type:"linear", angle, stops} / {type:"radial", cx, cy, r, stops}. Hard-edged shine: two stops at the same offset, e.g. {offset:0.4,color:"#ffffff"} then {offset:0.4,color:"#ffffff00"}. blendMode: multiply|screen|overlay|... Effects: dropShadow, outerGlow, innerShadow, innerGlow, layerBlur. Groups rotate around content center (or pivotX/pivotY). outline is an exterior ring; outline.detail draws seams (outline.detailWidth, default thinner). Skip seams on highlights with seam:false or role:"decor". clip=true: first child is clipPath. Omit width/height on group/path to size from content. Image src: data URL or a path in the document folder; export also allows cwd, --asset-root, LOCAL_DESIGN_ASSET_ROOTS.`,
     inputSchema: {
       path: z.string(),
       parentId: z.string().optional(),
@@ -280,7 +305,7 @@ server.registerTool(
   "update_nodes",
   {
     title: "Update nodes",
-    description: `Patch one or more nodes by id. ${COORDINATE_SYSTEM} Patch keys include x, y, width, height, rotation, scaleX, scaleY, opacity, fill, stroke, strokeWidth, strokeAlign (inside|center|outside), strokeLineJoin, strokeLineCap, effects, outline, clip, d, src, content, and type-specific fields.`,
+    description: `Patch one or more nodes by id. ${COORDINATE_SYSTEM} Patch keys include x, y, width, height, rotation, pivotX, pivotY, scaleX, scaleY, opacity, blendMode, seam, role, fill, stroke, strokeWidth, strokeAlign (inside|center|outside), strokeLineJoin, strokeLineCap, effects, outline, clip, d, src, content, and type-specific fields.`,
     inputSchema: {
       path: z.string(),
       updates: z.array(z.object({ id: z.string(), patch: z.record(z.unknown()) })).min(1),
@@ -369,16 +394,17 @@ server.registerTool(
   {
     title: "Boolean operation",
     description:
-      "Combine sibling shapes into one path: union, subtract (first minus the rest), intersect, or exclude. Operands must share a parent. The first id keeps its fill/gradient, opacity, and z-index (stack position). Rect, ellipse, path, line, and groups of those are supported.",
+      "Combine sibling shapes into one path: union, subtract (first minus the rest), intersect, or exclude. Operands must share a parent. The first id keeps its fill/gradient, opacity, and z-index. Optional radius fillets inner and outer corners after the operation.",
     inputSchema: {
       path: z.string(),
       ids: z.array(z.string()).min(1),
       op: z.enum(["union", "subtract", "intersect", "exclude"]),
+      radius: z.number().optional(),
     },
   },
-  async ({ path: filePath, ids, op }) => {
+  async ({ path: filePath, ids, op, radius }) => {
     try {
-      return ok(await booleanNodesOp(filePath, ids, op as BooleanOp));
+      return ok(await booleanNodesOp(filePath, ids, op as BooleanOp, radius ?? 0));
     } catch (error) {
       return fail(error);
     }
@@ -470,7 +496,8 @@ server.registerTool(
   "export_png",
   {
     title: "Export PNG",
-    description: "Export a frame or selection to PNG. Relative image src values are resolved against the document file.",
+    description:
+      "Export a frame or selection to PNG. Image src may be a data URL, a path in the document folder, the working directory, LOCAL_DESIGN_ASSET_ROOTS, or assetRoots. The editor HTTP route still only serves the document folder.",
     inputSchema: {
       path: z.string(),
       outPath: z.string(),
@@ -478,11 +505,12 @@ server.registerTool(
       nodeIds: z.array(z.string()).optional(),
       scale: z.number().optional(),
       transparent: z.boolean().optional(),
+      assetRoots: z.array(z.string()).optional(),
     },
   },
-  async ({ path: filePath, outPath, frameId, nodeIds, scale, transparent }) => {
+  async ({ path: filePath, outPath, frameId, nodeIds, scale, transparent, assetRoots }) => {
     try {
-      return ok(await exportPngOp(filePath, outPath, { frameId, nodeIds, scale, transparent }));
+      return ok(await exportPngOp(filePath, outPath, { frameId, nodeIds, scale, transparent, assetRoots }));
     } catch (error) {
       return fail(error);
     }
@@ -493,18 +521,20 @@ server.registerTool(
   "export_svg",
   {
     title: "Export SVG",
-    description: "Export a frame or selection to SVG. Relative image src values are resolved against the document file and embedded.",
+    description:
+      "Export a frame or selection to SVG. Images are embedded. Paths may be in the document folder, the working directory, LOCAL_DESIGN_ASSET_ROOTS, or assetRoots.",
     inputSchema: {
       path: z.string(),
       outPath: z.string(),
       frameId: z.string().optional(),
       nodeIds: z.array(z.string()).optional(),
       transparent: z.boolean().optional(),
+      assetRoots: z.array(z.string()).optional(),
     },
   },
-  async ({ path: filePath, outPath, frameId, nodeIds, transparent }) => {
+  async ({ path: filePath, outPath, frameId, nodeIds, transparent, assetRoots }) => {
     try {
-      return ok(await exportSvgOp(filePath, outPath, { frameId, nodeIds, transparent }));
+      return ok(await exportSvgOp(filePath, outPath, { frameId, nodeIds, transparent, assetRoots }));
     } catch (error) {
       return fail(error);
     }
@@ -525,11 +555,14 @@ server.registerTool(
       frameIds: z.array(z.string()).optional(),
       pattern: z.string().optional(),
       transparent: z.boolean().optional(),
+      assetRoots: z.array(z.string()).optional(),
     },
   },
-  async ({ path: filePath, outDir, formats, scales, frameIds, pattern, transparent }) => {
+  async ({ path: filePath, outDir, formats, scales, frameIds, pattern, transparent, assetRoots }) => {
     try {
-      return ok(await exportAllOp(filePath, { outDir, formats, scales, frameIds, pattern, transparent }));
+      return ok(
+        await exportAllOp(filePath, { outDir, formats, scales, frameIds, pattern, transparent, assetRoots }),
+      );
     } catch (error) {
       return fail(error);
     }

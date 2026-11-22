@@ -88,6 +88,32 @@ export function PropertyPanel({ frame, node, zoom, onChange, onFrameChange }: Pr
                 />
               </Field>
             </div>
+            <label className="field">
+              <span>{COPY.blend}</span>
+              <select
+                data-testid="prop-blend"
+                value={node.blendMode ?? "normal"}
+                onChange={(event) => onChange(node.id, { blendMode: event.target.value })}
+              >
+                <option value="normal">normal</option>
+                <option value="multiply">multiply</option>
+                <option value="screen">screen</option>
+                <option value="overlay">overlay</option>
+                <option value="darken">darken</option>
+                <option value="lighten">lighten</option>
+              </select>
+            </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                data-testid="prop-seam"
+                checked={node.seam !== false && node.role !== "decor"}
+                onChange={(event) =>
+                  onChange(node.id, event.target.checked ? { seam: true, role: "shape" } : { seam: false, role: "decor" })
+                }
+              />
+              {COPY.seam}
+            </label>
           </Section>
           {"fill" in node && node.type !== "group" && node.type !== "line" && node.type !== "image" ? (
             <Section title={COPY.fill}>
@@ -199,6 +225,15 @@ export function PropertyPanel({ frame, node, zoom, onChange, onFrameChange }: Pr
                     />
                     {COPY.outlineDetail}
                   </label>
+                  {node.outline.detail ? (
+                    <Num
+                      id="prop-outline-dw"
+                      testId="prop-outline-detail-width"
+                      label={COPY.outlineDetailWidth}
+                      value={node.outline.detailWidth ?? Math.max(1.5, node.outline.strokeWidth / 3)}
+                      onChange={(detailWidth) => onChange(node.id, { outline: { ...node.outline, detailWidth } })}
+                    />
+                  ) : null}
                 </>
               ) : null}
               <label className="check-row">

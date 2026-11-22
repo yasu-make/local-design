@@ -44,6 +44,14 @@ function flag(args: string[], name: string): boolean {
   return args.includes(name);
 }
 
+function argValues(args: string[], name: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === name && args[i + 1] !== undefined) out.push(args[i + 1]);
+  }
+  return out;
+}
+
 function parseJsonFlag<T>(args: string[], name: string): T | undefined {
   const raw = argValue(args, name);
   if (!raw) return undefined;
@@ -107,6 +115,11 @@ function nodeInputFromFlags(args: string[]): AddNodeInput {
     effects: parseJsonFlag(args, "--effects"),
     outline: parseJsonFlag(args, "--outline"),
     clip: flag(args, "--clip") ? true : flag(args, "--no-clip") ? false : undefined,
+    pivotX: num("--pivot-x"),
+    pivotY: num("--pivot-y"),
+    seam: flag(args, "--seam") ? true : flag(args, "--no-seam") ? false : undefined,
+    role: str("--role") as AddNodeInput["role"],
+    blendMode: str("--blend") as AddNodeInput["blendMode"],
   };
 }
 
@@ -165,13 +178,13 @@ Commands:
   group <file> <id...>
   ungroup <file> <id>
   duplicate <file> <id...> [--dx 24] [--dy 24]
-  boolean <file> <union|subtract|intersect|exclude> <id...>
+  boolean <file> <union|subtract|intersect|exclude> <id...> [--radius 8]
   reorder <file> <id...> --to forward|backward|front|back|index [--index 0]
   add-frame <file> [--name Frame] [--width 512] [--height 512] [--fill none]
   update-frame <file> <id> [--width 512] [--height 512] [--fill none]
-  export-png <file> --out <png> [--frame <id>] [--scale 1] [--transparent] [--nodes id,id]
-  export-svg <file> --out <svg> [--frame <id>] [--transparent] [--nodes id,id]
-  export-all <file> --out-dir <dir> [--formats png,svg] [--scales 1,2] [--pattern '{name}@{scale}x.{ext}']
+  export-png <file> --out <png> [--frame <id>] [--scale 1] [--transparent] [--nodes id,id] [--asset-root <dir>]
+  export-svg <file> --out <svg> [--frame <id>] [--transparent] [--nodes id,id] [--asset-root <dir>]
+  export-all <file> --out-dir <dir> [--formats png,svg] [--scales 1,2] [--pattern '{name}@{scale}x.{ext}'] [--asset-root <dir>]
 `;
 }
 
@@ -295,9 +308,11 @@ async function main(): Promise<void> {
       case "boolean": {
         const file = rest[0];
         const op = rest[1] as BooleanOp;
-        const ids = rest.slice(2).filter((item) => !item.startsWith("--"));
+        const radiusRaw = argValue(rest, "--radius");
+        const flagValues = new Set([radiusRaw].filter((item): item is string => Boolean(item)));
+        const ids = rest.slice(2).filter((item) => !item.startsWith("--") && !flagValues.has(item));
         if (!file || !op || ids.length === 0) fail("boolean requires <file> <union|subtract|intersect|exclude> <id...>");
-        printJson(await booleanNodesOp(file, ids, op));
+        printJson(await booleanNodesOp(file, ids, op, radiusRaw === undefined ? 0 : Number(radiusRaw)));
         break;
       }
       case "reorder": {
@@ -322,6 +337,7 @@ async function main(): Promise<void> {
             nodeIds: argValue(rest, "--nodes")?.split(","),
             scale: argValue(rest, "--scale") ? Number(argValue(rest, "--scale")) : 1,
             transparent: flag(rest, "--transparent"),
+            assetRoots: argValues(rest, "--asset-root"),
           }),
         );
         break;
@@ -335,6 +351,7 @@ async function main(): Promise<void> {
             frameId: argValue(rest, "--frame"),
             nodeIds: argValue(rest, "--nodes")?.split(","),
             transparent: flag(rest, "--transparent"),
+            assetRoots: argValues(rest, "--asset-root"),
           }),
         );
         break;
@@ -353,6 +370,7 @@ async function main(): Promise<void> {
             frameIds: argValue(rest, "--frames")?.split(","),
             pattern: argValue(rest, "--pattern"),
             transparent: flag(rest, "--transparent"),
+            assetRoots: argValues(rest, "--asset-root"),
           }),
         );
         break;
@@ -390,6 +408,10 @@ function patchFromFlags(args: string[]): Record<string, unknown> {
     ["--font-weight", "fontWeight", "number"],
     ["--d", "d", "string"],
     ["--src", "src", "string"],
+    ["--pivot-x", "pivotX", "number"],
+    ["--pivot-y", "pivotY", "number"],
+    ["--blend", "blendMode", "string"],
+    ["--role", "role", "string"],
   ];
   for (const [flagName, key, kind] of map) {
     const value = argValue(args, flagName);
@@ -412,6 +434,8 @@ function patchFromFlags(args: string[]): Record<string, unknown> {
   if (outline !== undefined) patch.outline = outline;
   if (flag(args, "--clip")) patch.clip = true;
   if (flag(args, "--no-clip")) patch.clip = false;
+  if (flag(args, "--seam")) patch.seam = true;
+  if (flag(args, "--no-seam")) patch.seam = false;
   if (flag(args, "--hide")) patch.visible = false;
   if (flag(args, "--show")) patch.visible = true;
   if (flag(args, "--lock")) patch.locked = true;

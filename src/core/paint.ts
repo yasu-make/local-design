@@ -20,7 +20,7 @@ export function solidColorOf(paint: Paint): string | null {
   return typeof paint === "string" ? paint : null;
 }
 
-export function hasPaint(paint: Paint): boolean {
+export function hasPaint(paint: Paint): paint is Exclude<Paint, null> {
   if (paint === null || paint === undefined) return false;
   if (typeof paint === "string") return paint.length > 0;
   return paint.stops.length >= 2;

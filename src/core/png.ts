@@ -14,6 +14,7 @@ export interface PngExportOptions {
   scale?: number;
   transparent?: boolean;
   documentPath?: string;
+  assetRoots?: string[];
 }
 
 export function rasterizeSvg(svg: string, scale = 1, background?: string): Buffer {
@@ -42,7 +43,9 @@ export function exportFramePng(frame: Frame, options: PngExportOptions = {}): Bu
 }
 
 export async function exportFramePngAsync(frame: Frame, options: PngExportOptions = {}): Promise<Buffer> {
-  const prepared = options.documentPath ? await embedFrameImages(frame, options.documentPath) : frame;
+  const prepared = options.documentPath
+    ? await embedFrameImages(frame, options.documentPath, options.assetRoots)
+    : frame;
   return exportFramePng(prepared, { ...options, documentPath: undefined });
 }
 

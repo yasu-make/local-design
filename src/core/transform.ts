@@ -74,9 +74,25 @@ export function applyLinear(m: Affine, dx: number, dy: number): { x: number; y: 
   return { x: m.a * dx + m.c * dy, y: m.b * dx + m.d * dy };
 }
 
+export function nodePivot(node: DesignNode): { x: number; y: number } {
+  if (node.pivotX !== undefined && node.pivotY !== undefined) {
+    return { x: node.pivotX, y: node.pivotY };
+  }
+  if (node.type === "group" && node.children.length > 0) {
+    const kids = node.children.filter((child) => child.visible);
+    if (kids.length > 0) {
+      const minX = Math.min(...kids.map((child) => child.x));
+      const minY = Math.min(...kids.map((child) => child.y));
+      const maxX = Math.max(...kids.map((child) => child.x + child.width));
+      const maxY = Math.max(...kids.map((child) => child.y + child.height));
+      return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+    }
+  }
+  return { x: node.width / 2, y: node.height / 2 };
+}
+
 export function nodeLocalMatrix(node: DesignNode): Affine {
-  const cx = node.width / 2;
-  const cy = node.height / 2;
+  const { x: cx, y: cy } = nodePivot(node);
   const sx = node.scaleX ?? 1;
   const sy = node.scaleY ?? 1;
   return multiply(
@@ -93,9 +109,10 @@ export function decomposeNodeTransform(
   m: Affine,
   width: number,
   height: number,
+  pivot = { x: width / 2, y: height / 2 },
 ): { x: number; y: number; rotation: number; scaleX: number; scaleY: number } {
-  const cx = width / 2;
-  const cy = height / 2;
+  const cx = pivot.x;
+  const cy = pivot.y;
   const scaleX = Math.hypot(m.a, m.b) || 0;
   let scaleY = Math.hypot(m.c, m.d) || 0;
   const det = m.a * m.d - m.b * m.c;
@@ -114,7 +131,7 @@ export function decomposeNodeTransform(
 
 export function bakeGroupIntoChild(group: DesignNode, child: DesignNode): DesignNode {
   const m = multiply(nodeLocalMatrix(group), nodeLocalMatrix(child));
-  const baked = decomposeNodeTransform(m, child.width, child.height);
+  const baked = decomposeNodeTransform(m, child.width, child.height, nodePivot(child));
   return {
     ...child,
     x: baked.x,
