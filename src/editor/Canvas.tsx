@@ -71,24 +71,29 @@ export function Canvas({
         data-testid="world"
         style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
       >
-        <div
-          ref={onFrameEl}
-          className="frame-surface"
-          data-testid="frame-surface"
-          style={{
-            width: frame.width,
-            height: frame.height,
-            background: frame.fill ?? "transparent",
-          }}
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width={frame.width}
-            height={frame.height}
-            viewBox={`0 0 ${frame.width} ${frame.height}`}
-            style={{ width: frame.width, height: frame.height, display: "block" }}
-            dangerouslySetInnerHTML={{ __html: frameInnerSvg(frame, { interactive: true }) }}
-          />
+        <div className="frame-block" style={{ width: frame.width, height: frame.height }}>
+          <div className="frame-label" data-testid="frame-label" data-doc-content>
+            {frame.name}
+          </div>
+          <div
+            ref={onFrameEl}
+            className="frame-surface"
+            data-testid="frame-surface"
+            style={{
+              width: frame.width,
+              height: frame.height,
+              background: frame.fill ?? "transparent",
+            }}
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width={frame.width}
+              height={frame.height}
+              viewBox={`0 0 ${frame.width} ${frame.height}`}
+              style={{ width: frame.width, height: frame.height, display: "block" }}
+              dangerouslySetInnerHTML={{ __html: frameInnerSvg(frame, { interactive: true }) }}
+            />
+          </div>
         </div>
         <svg
           className="overlay"
@@ -98,6 +103,7 @@ export function Canvas({
         >
           {selected.map(({ node, ancestors }) => {
             const wrap = ancestorTransformAttr(ancestors);
+            const handleSize = 7 / zoom;
             return (
               <g key={node.id} transform={wrap || undefined}>
                 <rect
@@ -106,7 +112,7 @@ export function Canvas({
                   width={node.width}
                   height={node.height}
                   fill="none"
-                  stroke="#0d99ff"
+                  stroke="var(--accent)"
                   strokeWidth={1 / zoom}
                   transform={
                     node.rotation
@@ -120,10 +126,11 @@ export function Canvas({
                     data-handle={handle.id}
                     data-node-id={node.id}
                     className="handle"
-                    x={handle.x - 4 / zoom}
-                    y={handle.y - 4 / zoom}
-                    width={8 / zoom}
-                    height={8 / zoom}
+                    x={handle.x - handleSize / 2}
+                    y={handle.y - handleSize / 2}
+                    width={handleSize}
+                    height={handleSize}
+                    rx={1 / zoom}
                     style={{ cursor: handle.cursor }}
                   />
                 ))}
@@ -132,8 +139,8 @@ export function Canvas({
                   data-handle="rotate"
                   data-node-id={node.id}
                   cx={node.x + node.width / 2}
-                  cy={node.y - 24 / zoom}
-                  r={5 / zoom}
+                  cy={node.y - 22 / zoom}
+                  r={4.5 / zoom}
                 />
               </g>
             );
@@ -145,7 +152,7 @@ export function Canvas({
             <path
               data-testid="path-draft"
               fill="none"
-              stroke="#0d99ff"
+              stroke="var(--accent)"
               strokeWidth={1.5 / zoom}
               d={pathVerticesToD(pathDraft)}
             />
@@ -159,6 +166,7 @@ export function Canvas({
                   key={node.id}
                   className="text-editor"
                   data-testid="text-editor"
+                  data-doc-content
                   style={{
                     left: node.x + ancestors.reduce((sum, item) => sum + item.x, 0),
                     top: node.y + ancestors.reduce((sum, item) => sum + item.y, 0),

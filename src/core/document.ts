@@ -14,7 +14,7 @@ function commitValid(doc: DesignDocument): DesignDocument {
   return parseDocument(doc);
 }
 
-export function createEmptyDocument(name = "無題"): DesignDocument {
+export function createEmptyDocument(name: string = DEFAULTS.untitled): DesignDocument {
   return {
     version: DEFAULTS.documentVersion,
     name,
@@ -288,24 +288,7 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
 }
 
 function defaultName(type: AddNodeInput["type"]): string {
-  switch (type) {
-    case "rect":
-      return "矩形";
-    case "ellipse":
-      return "楕円";
-    case "line":
-      return "線";
-    case "path":
-      return "パス";
-    case "text":
-      return "テキスト";
-    case "image":
-      return "画像";
-    case "group":
-      return "グループ";
-    default:
-      return "ノード";
-  }
+  return DEFAULTS.nodeNames[type] ?? DEFAULTS.nodeNames.node;
 }
 
 function resolveParentList(doc: DesignDocument, parentId?: string): DesignNode[] {
@@ -413,7 +396,7 @@ export function groupNodes(doc: DesignDocument, ids: string[]): { document: Desi
   const children = selected.map((node) => ({ ...node, x: node.x - minX, y: node.y - minY }));
   const group: GroupNode = {
     id: createId("group"),
-    name: "グループ",
+    name: DEFAULTS.nodeNames.group,
     type: "group",
     x: minX,
     y: minY,

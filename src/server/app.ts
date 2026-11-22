@@ -115,7 +115,7 @@ async function loadOrCreate(filePath: string): Promise<DesignDocument> {
     return await loadDocumentFile(filePath);
   } catch (error) {
     if (error instanceof Error && error.message.startsWith("File not found")) {
-      const doc = createEmptyDocument(path.basename(filePath, ".design.json") || "無題");
+      const doc = createEmptyDocument(path.basename(filePath, ".design.json") || DEFAULTS.untitled);
       await saveDocumentFile(filePath, doc);
       return doc;
     }

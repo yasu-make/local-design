@@ -127,7 +127,7 @@ Commands:
   delete-node <file> <id...>
   group <file> <id...>
   ungroup <file> <id>
-  add-frame <file> [--name フレーム]
+  add-frame <file> [--name Frame]
   export-png <file> --out <png> [--frame <id>] [--scale 1] [--transparent] [--nodes id,id]
   export-svg <file> --out <svg> [--frame <id>] [--transparent] [--nodes id,id]
 `;

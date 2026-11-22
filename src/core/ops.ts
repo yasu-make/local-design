@@ -23,7 +23,7 @@ import type { AddNodeInput, DesignDocument, DesignNode, Frame } from "./types.js
 
 export async function createDocumentFile(filePath: string, name?: string): Promise<DesignDocument> {
   const resolved = resolveDocumentPath(filePath);
-  const doc = createEmptyDocument(name ?? (path.basename(resolved, ".design.json") || "無題"));
+  const doc = createEmptyDocument(name ?? (path.basename(resolved, ".design.json") || DEFAULTS.untitled));
   await saveDocumentFile(resolved, doc);
   return doc;
 }

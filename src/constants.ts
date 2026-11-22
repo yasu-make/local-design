@@ -1,11 +1,11 @@
 /**
- * 仮: 未確定の既定値はすべてここに集約する。
- * プロダクト判断が固まったらこのファイルだけを更新する。
+ * Unsettled defaults live here. Change this file when product defaults change.
  */
 export const DEFAULTS = {
   documentVersion: 1,
-  pageName: "ページ 1",
-  frameName: "フレーム 1",
+  untitled: "Untitled",
+  pageName: "Page 1",
+  frameName: "Frame 1",
   frameWidth: 800,
   frameHeight: 600,
   frameFill: "#ffffff",
@@ -19,14 +19,24 @@ export const DEFAULTS = {
   fontSize: 16,
   fontWeight: 400,
   textFill: "#222222",
-  textContent: "テキスト",
+  textContent: "Text",
+  nodeNames: {
+    rect: "Rectangle",
+    ellipse: "Ellipse",
+    line: "Line",
+    path: "Path",
+    text: "Text",
+    image: "Image",
+    group: "Group",
+    node: "Node",
+  },
   serverHost: "127.0.0.1",
   serverPort: 4173,
   autosaveMs: 400,
   watchDebounceMs: 150,
-  /** 画素差分の許容割合（0–1）。ブラウザと書き出しのアンチエイリアス差を見込む。 */
+  /** Allowed pixel-diff ratio (0–1) between canvas and export anti-aliasing. */
   pixelDiffThreshold: 0.04,
-  /** 画素差分の1画素あたり許容（0–1）。 */
+  /** Per-pixel match tolerance (0–1). */
   pixelMatchTolerance: 0.1,
 } as const;
 

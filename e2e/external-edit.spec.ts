@@ -61,12 +61,13 @@ test("dirty editor shows a conflict on external edit and reload restores the fil
   await page.getByTestId("frame-name").click();
   await page.getByTestId("frame-name").press("End");
   await page.keyboard.type("編集中");
-  await expect(page.getByTestId("status-text")).toHaveText("未保存");
+  await expect(page.getByTestId("status-text")).toHaveText("Unsaved");
   await expect(page.getByTestId("frame-name")).toHaveValue(/編集中/);
 
   await runCli(["update-node", file, seed.nodes[0].id, "--name", "外部矩形"]);
 
-  await expect(page.getByTestId("error-text")).toContainText("外部", { timeout: 10_000 });
+  await expect(page.getByTestId("error-text")).toContainText("disk", { timeout: 10_000 });
+  await expect(page.getByRole("button", { name: "Reload" })).toBeVisible();
   await expect(page.getByTestId("conflict-reload")).toBeVisible();
   await expect(page.locator('[data-testid="layer-panel"] input[value="外部矩形"]')).toHaveCount(0);
   await expect(page.getByTestId("frame-name")).toHaveValue(/編集中/);

@@ -1,3 +1,5 @@
+import { COPY } from "./copy";
+
 interface Props {
   defaultOut: string;
   hasSelection: boolean;
@@ -27,45 +29,45 @@ export function ExportDialog({ defaultOut, hasSelection, onClose, onExport }: Pr
   return (
     <div className="modal-backdrop" data-testid="export-dialog">
       <form className="modal" onSubmit={submit}>
-        <h2>書き出し</h2>
+        <h2>{COPY.exportTitle}</h2>
         <label>
-          形式
+          {COPY.format}
           <select name="kind" defaultValue="png" data-testid="export-kind">
             <option value="png">PNG</option>
             <option value="svg">SVG</option>
           </select>
         </label>
         <label>
-          対象
+          {COPY.target}
           <select name="target" defaultValue="frame" data-testid="export-target">
-            <option value="frame">フレーム</option>
+            <option value="frame">{COPY.frame}</option>
             <option value="selection" disabled={!hasSelection}>
-              選択
+              {COPY.selection}
             </option>
           </select>
         </label>
         <label>
-          倍率
+          {COPY.scale}
           <select name="scale" defaultValue="1" data-testid="export-scale">
             <option value="1">1x</option>
             <option value="2">2x</option>
             <option value="3">3x</option>
           </select>
         </label>
-        <label>
+        <label className="check-row">
           <input type="checkbox" name="transparent" data-testid="export-transparent" />
-          背景を透明にする
+          {COPY.transparent}
         </label>
         <label>
-          出力先
-          <input name="outPath" data-testid="export-path" defaultValue={defaultOut} required />
+          {COPY.outputPath}
+          <input name="outPath" data-testid="export-path" data-doc-content defaultValue={defaultOut} required />
         </label>
-        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+        <div className="modal-actions">
           <button type="button" onClick={onClose}>
-            キャンセル
+            {COPY.cancel}
           </button>
-          <button type="submit" data-testid="export-confirm">
-            書き出す
+          <button type="submit" className="primary" data-testid="export-confirm">
+            {COPY.export}
           </button>
         </div>
       </form>
