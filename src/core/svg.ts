@@ -1,10 +1,12 @@
 import { DEFAULTS } from "../constants.js";
 import { ancestorTransformAttr, nodeTransformAttr, requireFrame } from "./document.js";
-import { effectFilterXml, effectPad } from "./effects.js";
+import { effectsFilterXml } from "./effects.js";
 import { browserImageHref, isDataUrl, isRemoteUrl } from "./image-href.js";
-import { clipElementForNode, nodeLocalPathD } from "./path-shape.js";
+import { clipElementForNode, clipPathShape } from "./path-shape.js";
 import { hasPaint, isGradient, linearGradientCoords, normalizeStops } from "./paint.js";
-import { unionSilhouettePathData } from "./boolean.js";
+import { exteriorRingPathData } from "./boolean.js";
+import { floodFromColor } from "./color.js";
+import { isExportTransparent } from "./export-flags.js";
 import type {
   DesignDocument,
   DesignNode,
@@ -12,7 +14,6 @@ import type {
   Frame,
   GroupNode,
   Paint,
-  PathNode,
   StrokeAlign,
   StrokeLineCap,
   StrokeLineJoin,
@@ -56,7 +57,11 @@ class SvgRenderContext {
     if (!isGradient(paint)) return paint as string;
     const id = this.uid(`${kind}-grad`);
     const stops = normalizeStops(paint.stops)
-      .map((stop) => `<stop offset="${stop.offset}" stop-color="${escapeXml(stop.color)}"/>`)
+      .map((stop) => {
+        const { color, opacity } = floodFromColor(stop.color);
+        const opacityAttr = opacity < 1 ? attr("stop-opacity", opacity) : "";
+        return `<stop offset="${stop.offset}" stop-color="${escapeXml(color)}"${opacityAttr}/>`;
+      })
       .join("");
     if (paint.type === "linear") {
       const c = linearGradientCoords(paint);
@@ -78,14 +83,13 @@ class SvgRenderContext {
 
   wrapFilters(inner: string, effects: Effect[], width: number, height: number): string {
     if (!effects.length) return inner;
-    const pad = effectPad(effects);
-    let current = inner;
-    for (const effect of effects) {
-      const id = this.uid("fx");
-      this.defs.push(effectFilterXml(id, effect, width, height, pad));
-      current = `<g filter="url(#${id})">${current}</g>`;
-    }
-    return current;
+    const id = this.uid("fx");
+    const w = Math.max(1, width);
+    const h = Math.max(1, height);
+    const xml = effectsFilterXml(id, effects, w, h);
+    if (!xml) return inner;
+    this.defs.push(xml);
+    return `<g filter="url(#${id})">${inner}</g>`;
   }
 
   imageHref(src: string): string {
@@ -136,7 +140,7 @@ function shapeGeometry(node: DesignNode): { tag: string; attrs: string; clip: st
     case "path":
       return {
         tag: "path",
-        attrs: `d="${escapeXml(node.d)}"`,
+        attrs: `d="${escapeXml(node.d)}" fill-rule="evenodd"`,
         clip: clipElementForNode(node),
       };
     case "line":
@@ -176,7 +180,13 @@ function paintShape(
   }
 
   if (align === "outside") {
-    const strokeEl = `<${geom.tag} ${geom.attrs}${attr("fill", "none")}${strokePart}${attr("stroke-width", strokeWidth * 2)}${joinCap}/>`;
+    const pad = Math.max(strokeWidth * 2, 1);
+    const maskId = ctx.uid("out");
+    const hole = geom.clip.replace("/>", ` fill="#000000" fill-rule="evenodd"/>`);
+    ctx.defs.push(
+      `<mask id="${maskId}" maskUnits="userSpaceOnUse" x="${-pad}" y="${-pad}" width="${node.width + pad * 2}" height="${node.height + pad * 2}"><rect x="${-pad}" y="${-pad}" width="${node.width + pad * 2}" height="${node.height + pad * 2}" fill="#ffffff"/>${hole}</mask>`,
+    );
+    const strokeEl = `<g mask="url(#${maskId})"><${geom.tag} ${geom.attrs}${attr("fill", "none")}${strokePart}${attr("stroke-width", strokeWidth * 2)}${joinCap}/></g>`;
     const fillEl = hasPaint(fill) ? `<${geom.tag} ${geom.attrs}${fillPart}${attr("stroke", "none")}/>` : "";
     return `${strokeEl}${fillEl}`;
   }
@@ -186,33 +196,30 @@ function paintShape(
 
 function renderGroupOutline(ctx: SvgRenderContext, node: GroupNode): string {
   if (!node.outline || !hasPaint(node.outline.stroke) || node.outline.strokeWidth <= 0) return "";
-  const silhouette = unionSilhouettePathData(node.children);
-  if (!silhouette) return "";
   const join = node.outline.strokeLineJoin ?? "round";
-  const pathNode: PathNode = {
-    id: `${node.id}-outline`,
-    name: "Outline",
-    type: "path",
-    x: 0,
-    y: 0,
-    width: silhouette.width,
-    height: silhouette.height,
-    rotation: 0,
-    scaleX: 1,
-    scaleY: 1,
-    opacity: 1,
-    visible: true,
-    locked: false,
-    d: silhouette.d,
-    fill: null,
-    stroke: node.outline.stroke,
-    strokeWidth: node.outline.strokeWidth,
-    strokeAlign: "outside",
-    strokeLineJoin: join,
-    strokeLineCap: "round",
-    effects: [],
-  };
-  return `<g transform="translate(${silhouette.x} ${silhouette.y})">${paintShape(ctx, pathNode, null, node.outline.stroke, node.outline.strokeWidth)}</g>`;
+  const ring = exteriorRingPathData(node.children, node.outline.strokeWidth, join, "round", node.clip);
+  if (!ring) return "";
+  const fill = fillAttr(ctx, node.outline.stroke);
+  return `<path transform="translate(${ring.x} ${ring.y})" d="${escapeXml(ring.d)}" fill-rule="evenodd"${fill}${attr("stroke", "none")}/>`;
+}
+
+function renderGroupOutlineDetail(ctx: SvgRenderContext, node: GroupNode): string {
+  if (!node.outline?.detail || !hasPaint(node.outline.stroke) || node.outline.strokeWidth <= 0) return "";
+  const join = node.outline.strokeLineJoin ?? "round";
+  const innerW = Math.max(1.5, node.outline.strokeWidth / 3);
+  const stroke = strokePaintAttr(ctx, node.outline.stroke);
+  const skipMask = Boolean(node.clip);
+  return node.children
+    .filter((child, index) => child.visible && !(skipMask && index === 0))
+    .map((child) => {
+      const geom = shapeGeometry(child);
+      if (!geom) {
+        if (child.type !== "group") return "";
+        return `<g transform="${nodeTransformAttr(child)}">${renderGroupOutlineDetail(ctx, child)}</g>`;
+      }
+      return `<g transform="${nodeTransformAttr(child)}"><${geom.tag} ${geom.attrs}${attr("fill", "none")}${stroke}${attr("stroke-width", innerW)}${attr("stroke-linejoin", join)}${attr("stroke-linecap", "round")}/></g>`;
+    })
+    .join("");
 }
 
 function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolean): string {
@@ -243,18 +250,18 @@ function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolea
       break;
     }
     case "group": {
-      const outline = renderGroupOutline(ctx, node);
+      const ring = renderGroupOutline(ctx, node);
+      const detail = renderGroupOutlineDetail(ctx, node);
       if (node.clip && node.children.length > 0) {
         const maskNode = node.children[0];
         const rest = node.children.slice(1);
         const clipId = ctx.uid("mask");
-        const clipGeom = nodeLocalPathD(maskNode)
-          ? `<g transform="${nodeTransformAttr(maskNode)}">${clipElementForNode(maskNode)}</g>`
-          : `<g transform="${nodeTransformAttr(maskNode)}"><rect x="0" y="0" width="${maskNode.width}" height="${maskNode.height}"/></g>`;
-        ctx.defs.push(`<clipPath id="${clipId}" clipPathUnits="userSpaceOnUse">${clipGeom}</clipPath>`);
-        body = `${outline}<g clip-path="url(#${clipId})">${rest.map((child) => renderNode(ctx, child, interactive)).join("")}</g>`;
+        ctx.defs.push(
+          `<clipPath id="${clipId}" clipPathUnits="userSpaceOnUse">${clipPathShape(maskNode, nodeTransformAttr(maskNode))}</clipPath>`,
+        );
+        body = `${ring}<g clip-path="url(#${clipId})">${rest.map((child) => renderNode(ctx, child, interactive)).join("")}${detail}</g>`;
       } else {
-        body = `${outline}${node.children.map((child) => renderNode(ctx, child, interactive)).join("")}`;
+        body = `${ring}${node.children.map((child) => renderNode(ctx, child, interactive)).join("")}${detail}`;
       }
       break;
     }
@@ -263,8 +270,24 @@ function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolea
       throw new Error(`Unsupported node type: ${String(exhaustive)}`);
     }
   }
-  const filtered = ctx.wrapFilters(body, node.effects ?? [], node.width, node.height);
+  const extent = filterExtent(node);
+  const filtered = ctx.wrapFilters(body, node.effects ?? [], extent.width, extent.height);
   return `${open}${filtered}</g>`;
+}
+
+function filterExtent(node: DesignNode): { width: number; height: number } {
+  let width = Math.max(1, node.width);
+  let height = Math.max(1, node.height);
+  if (node.type === "group") {
+    for (const child of node.children) {
+      width = Math.max(width, child.x + child.width);
+      height = Math.max(height, child.y + child.height);
+    }
+    const extra = node.outline?.strokeWidth ?? 0;
+    width += extra * 2;
+    height += extra * 2;
+  }
+  return { width, height };
 }
 
 function selectedSubtree(
@@ -286,8 +309,9 @@ function selectedSubtree(
 export function frameInnerSvg(frame: Frame, options: SvgRenderOptions = {}): string {
   const ctx = new SvgRenderContext(options);
   const interactive = options.interactive ?? false;
+  const transparent = isExportTransparent(frame, options.transparent);
   const background =
-    !options.transparent && frame.fill
+    !transparent && frame.fill
       ? `<rect data-frame-bg="true" x="0" y="0" width="${frame.width}" height="${frame.height}" fill="${escapeXml(frame.fill)}" shape-rendering="crispEdges"/>`
       : "";
   let body = "";

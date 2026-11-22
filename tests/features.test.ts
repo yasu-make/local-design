@@ -257,7 +257,7 @@ describe("feature: stroke alignment and group outline", () => {
       },
     ]);
     const svg = documentFrameToSvg(doc);
-    expect(svg).toContain("stroke-linejoin");
+    expect(svg).toContain("fill-rule=\"evenodd\"");
     expect(svg).toMatch(/<path /);
     const png = exportDocumentPng(doc);
     expect(png.length).toBeGreaterThan(100);

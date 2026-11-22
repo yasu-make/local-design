@@ -91,6 +91,7 @@ export const outlineSchema = z.object({
   stroke: paintSchema,
   strokeWidth: z.number().finite().nonnegative(),
   strokeLineJoin: z.enum(["miter", "round", "bevel"]).optional(),
+  detail: z.boolean().optional(),
 });
 
 const baseFields = {

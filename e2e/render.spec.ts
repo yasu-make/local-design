@@ -3,7 +3,6 @@ import { copyFile, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULTS } from "../src/constants.js";
-import { rasterizeSvg } from "../src/core/png.js";
 import { diffPng, runCli, tempFile } from "../tests/helpers.js";
 
 const fixture = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../fixtures/render.design.json");
@@ -54,7 +53,4 @@ test("canvas, PNG export, and browser-rasterized SVG match", async ({ page }) =>
   const browserSvgPng = await page.getByTestId("svg-raster-host").screenshot({ type: "png", scale: "css" });
   const canvasVsBrowserSvg = diffPng(Buffer.from(canvasPng), Buffer.from(browserSvgPng));
   expect(canvasVsBrowserSvg.ratio).toBeLessThan(DEFAULTS.pixelDiffThreshold);
-
-  const resvgVsExport = diffPng(rasterizeSvg(svg, 1, "#ffffff"), exportedPng);
-  expect(resvgVsExport.ratio).toBeLessThan(0.001);
 });

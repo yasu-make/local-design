@@ -1,9 +1,12 @@
 import { writeFile } from "node:fs/promises";
 import { Resvg } from "@resvg/resvg-js";
 import { requireFrame } from "./document.js";
+import { isExportTransparent } from "./export-flags.js";
 import { embedFrameImages } from "./images.js";
 import { frameToSvg } from "./svg.js";
 import type { DesignDocument, Frame } from "./types.js";
+
+export { isExportTransparent } from "./export-flags.js";
 
 export interface PngExportOptions {
   frameId?: string;
@@ -27,14 +30,15 @@ export function rasterizeSvg(svg: string, scale = 1, background?: string): Buffe
 
 export function exportFramePng(frame: Frame, options: PngExportOptions = {}): Buffer {
   const scale = options.scale ?? 1;
+  const transparent = isExportTransparent(frame, options.transparent);
   const svg = frameToSvg(frame, {
-    transparent: options.transparent ?? false,
+    transparent,
     selectionOnly: options.nodeIds,
     documentPath: options.documentPath,
     imageHrefMode: "embed",
   });
-  const background = options.transparent ? undefined : (frame.fill ?? "#ffffff");
-  return rasterizeSvg(svg, scale, options.transparent ? undefined : background);
+  const background = transparent ? undefined : (frame.fill ?? undefined);
+  return rasterizeSvg(svg, scale, background);
 }
 
 export async function exportFramePngAsync(frame: Frame, options: PngExportOptions = {}): Promise<Buffer> {

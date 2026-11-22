@@ -18,11 +18,12 @@ import {
   listFramesOp,
   listNodesOp,
   openDocumentFile,
+  reorderNodesOp,
   ungroupNodeOp,
   updateFrameOp,
   updateNodesOp,
 } from "../core/ops.js";
-import type { AddNodeInput, BooleanOp, FrameInput, NodeType, Paint } from "../core/types.js";
+import type { AddNodeInput, BooleanOp, FrameInput, NodeType, Paint, ReorderAction } from "../core/types.js";
 
 function printJson(value: unknown): void {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
@@ -165,6 +166,7 @@ Commands:
   ungroup <file> <id>
   duplicate <file> <id...> [--dx 24] [--dy 24]
   boolean <file> <union|subtract|intersect|exclude> <id...>
+  reorder <file> <id...> --to forward|backward|front|back|index [--index 0]
   add-frame <file> [--name Frame] [--width 512] [--height 512] [--fill none]
   update-frame <file> <id> [--width 512] [--height 512] [--fill none]
   export-png <file> --out <png> [--frame <id>] [--scale 1] [--transparent] [--nodes id,id]
@@ -296,6 +298,18 @@ async function main(): Promise<void> {
         const ids = rest.slice(2).filter((item) => !item.startsWith("--"));
         if (!file || !op || ids.length === 0) fail("boolean requires <file> <union|subtract|intersect|exclude> <id...>");
         printJson(await booleanNodesOp(file, ids, op));
+        break;
+      }
+      case "reorder": {
+        const file = rest[0];
+        const to = argValue(rest, "--to") as ReorderAction["to"] | undefined;
+        const indexRaw = argValue(rest, "--index");
+        const flagValues = new Set([to, indexRaw].filter((item): item is string => Boolean(item)));
+        const ids = rest.slice(1).filter((item) => !item.startsWith("--") && !flagValues.has(item));
+        if (!file || ids.length === 0 || !to) fail("reorder requires <file> <id...> --to forward|backward|front|back|index");
+        const action: ReorderAction =
+          to === "index" ? { to: "index", index: Number(indexRaw ?? 0) } : { to };
+        printJson(await reorderNodesOp(file, ids, action));
         break;
       }
       case "export-png": {

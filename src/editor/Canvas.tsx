@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { ancestorTransformAttr } from "../core/document";
+import { ancestorTransformAttr, nodeTransformAttr } from "../core/document";
 import type { DesignNode, Frame } from "../core/types";
 import { frameInnerSvg } from "../core/svg";
 import { clientToFrame, pathVerticesToD, type PathVertex, type Point } from "./geometry";
@@ -110,23 +110,18 @@ export function Canvas({
           viewBox={`0 0 ${frame.width} ${frame.height}`}
         >
           {selected.map(({ node, ancestors }) => {
-            const wrap = ancestorTransformAttr(ancestors);
+            const wrap = [ancestorTransformAttr(ancestors), nodeTransformAttr(node)].filter(Boolean).join(" ");
             const handleSize = 7 / zoom;
             return (
               <g key={node.id} transform={wrap || undefined}>
                 <rect
-                  x={node.x}
-                  y={node.y}
+                  x={0}
+                  y={0}
                   width={node.width}
                   height={node.height}
                   fill="none"
                   stroke="var(--accent)"
                   strokeWidth={1 / zoom}
-                  transform={
-                    node.rotation
-                      ? `rotate(${node.rotation} ${node.x + node.width / 2} ${node.y + node.height / 2})`
-                      : undefined
-                  }
                 />
                 {handles(node).map((handle) => (
                   <rect
@@ -146,8 +141,8 @@ export function Canvas({
                   className="rotate-handle"
                   data-handle="rotate"
                   data-node-id={node.id}
-                  cx={node.x + node.width / 2}
-                  cy={node.y - 22 / zoom}
+                  cx={node.width / 2}
+                  cy={-22 / zoom}
                   r={4.5 / zoom}
                 />
               </g>
@@ -199,19 +194,17 @@ export function Canvas({
 }
 
 function handles(node: DesignNode) {
-  const x = node.x;
-  const y = node.y;
   const w = node.width;
   const h = node.height;
   return [
-    { id: "nw", x, y, cursor: "nwse-resize" },
-    { id: "n", x: x + w / 2, y, cursor: "ns-resize" },
-    { id: "ne", x: x + w, y, cursor: "nesw-resize" },
-    { id: "e", x: x + w, y: y + h / 2, cursor: "ew-resize" },
-    { id: "se", x: x + w, y: y + h, cursor: "nwse-resize" },
-    { id: "s", x: x + w / 2, y: y + h, cursor: "ns-resize" },
-    { id: "sw", x, y: y + h, cursor: "nesw-resize" },
-    { id: "w", x, y: y + h / 2, cursor: "ew-resize" },
+    { id: "nw", x: 0, y: 0, cursor: "nwse-resize" },
+    { id: "n", x: w / 2, y: 0, cursor: "ns-resize" },
+    { id: "ne", x: w, y: 0, cursor: "nesw-resize" },
+    { id: "e", x: w, y: h / 2, cursor: "ew-resize" },
+    { id: "se", x: w, y: h, cursor: "nwse-resize" },
+    { id: "s", x: w / 2, y: h, cursor: "ns-resize" },
+    { id: "sw", x: 0, y: h, cursor: "nesw-resize" },
+    { id: "w", x: 0, y: h / 2, cursor: "ew-resize" },
   ];
 }
 

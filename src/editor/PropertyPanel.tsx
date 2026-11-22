@@ -188,6 +188,17 @@ export function PropertyPanel({ frame, node, zoom, onChange, onFrameChange }: Pr
                     value={node.outline.strokeWidth}
                     onChange={(strokeWidth) => onChange(node.id, { outline: { ...node.outline, strokeWidth } })}
                   />
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      data-testid="prop-outline-detail"
+                      checked={Boolean(node.outline.detail)}
+                      onChange={(event) =>
+                        onChange(node.id, { outline: { ...node.outline, detail: event.target.checked } })
+                      }
+                    />
+                    {COPY.outlineDetail}
+                  </label>
                 </>
               ) : null}
               <label className="check-row">

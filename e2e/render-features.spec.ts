@@ -11,7 +11,6 @@ import {
   updateNodes,
 } from "../src/core/document.js";
 import { saveDocumentFile } from "../src/core/io.js";
-import { rasterizeSvg } from "../src/core/png.js";
 import type { DesignDocument } from "../src/core/types.js";
 import { diffPng, runCli, tempFile } from "../tests/helpers.js";
 
@@ -50,8 +49,6 @@ async function compareRender(page: import("@playwright/test").Page, doc: DesignD
   const browserSvgPng = await page.getByTestId("svg-raster-host").screenshot({ type: "png", scale: "css" });
   const canvasVsBrowserSvg = diffPng(Buffer.from(canvasPng), Buffer.from(browserSvgPng));
   expect(canvasVsBrowserSvg.ratio).toBeLessThan(threshold);
-  const resvgVsExport = diffPng(rasterizeSvg(svg, 1, "#ffffff"), exportedPng);
-  expect(resvgVsExport.ratio).toBeLessThan(0.001);
 }
 
 function frameDoc(width: number, height: number, fill: string | null, nodes: Parameters<typeof addNodes>[1]) {

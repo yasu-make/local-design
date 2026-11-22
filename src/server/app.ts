@@ -3,7 +3,7 @@ import express from "express";
 import path from "node:path";
 import { DEFAULTS, TOOL_VERSION } from "../constants.js";
 import { createEmptyDocument } from "../core/document.js";
-import { resolveImagePath } from "../core/images.js";
+import { AssetPathError, resolveDocumentAssetPath } from "../core/images.js";
 import { loadDocumentFile, saveDocumentFile, serializeDocument } from "../core/io.js";
 import { exportAllOp, exportPngOp, exportSvgOp } from "../core/ops.js";
 import { parseDocument, formatValidationError } from "../core/schema.js";
@@ -97,14 +97,11 @@ export function createApiRouter(): express.Router {
       return;
     }
     try {
-      const resolved = resolveImagePath(src, filePath);
-      if (resolved.startsWith("data:") || /^(https?:|file:)/i.test(resolved)) {
-        res.status(400).json({ error: "src must be a local path" });
-        return;
-      }
+      const resolved = resolveDocumentAssetPath(src, filePath);
       res.sendFile(resolved);
     } catch (error) {
-      res.status(400).json({ error: formatValidationError(error) });
+      const status = error instanceof AssetPathError ? 403 : 400;
+      res.status(status).json({ error: formatValidationError(error) });
     }
   });
 

@@ -366,5 +366,52 @@ describe("MCP server", () => {
     expect(svg).toMatch(/linearGradient|radialGradient/);
     expect(svg).toContain("<filter");
     expect(svg).toMatch(/clipPath|clip-path|mask/);
+    const clipBlocks = svg.match(/<clipPath\b[\s\S]*?<\/clipPath>/g) ?? [];
+    expect(clipBlocks.length).toBeGreaterThan(0);
+    for (const block of clipBlocks) {
+      expect(block).not.toMatch(/<g[\s>]/);
+    }
+    const gemPixel = pngPixel(png1, 256, 220);
+    expect(gemPixel.a).toBeGreaterThan(20);
+  });
+
+  it("reorders z-index and keeps boolean style from the first operand", async () => {
+    const file = await tempFile("mcp-reorder.design.json");
+    parseTool(
+      await client.callTool({
+        name: "create_document",
+        arguments: { path: file, name: "Z", frame: { width: 80, height: 80, fill: "#ffffff" } },
+      }),
+    );
+    const created = parseTool<Array<{ id: string; name: string }>>(
+      await client.callTool({
+        name: "add_nodes",
+        arguments: {
+          path: file,
+          nodes: [
+            { type: "rect", name: "a", x: 0, y: 0, width: 20, height: 20, fill: "#ff0000" },
+            { type: "rect", name: "b", x: 8, y: 8, width: 20, height: 20, fill: "#00ff00", opacity: 0.4 },
+          ],
+        },
+      }),
+    );
+    parseTool(
+      await client.callTool({
+        name: "reorder_nodes",
+        arguments: { path: file, ids: [created[0].id], to: "front" },
+      }),
+    );
+    const after = parseTool<Array<{ id: string; name: string }>>(
+      await client.callTool({ name: "list_nodes", arguments: { path: file } }),
+    );
+    expect(after.map((node) => node.name)).toEqual(["b", "a"]);
+
+    const unioned = parseTool<{ opacity: number; fill: unknown }>(
+      await client.callTool({
+        name: "boolean_op",
+        arguments: { path: file, ids: [created[1].id, created[0].id], op: "union" },
+      }),
+    );
+    expect(unioned.opacity).toBe(0.4);
   });
 });

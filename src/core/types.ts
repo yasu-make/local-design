@@ -4,6 +4,10 @@ export type StrokeAlign = "inside" | "center" | "outside";
 export type StrokeLineJoin = "miter" | "round" | "bevel";
 export type StrokeLineCap = "butt" | "round" | "square";
 export type BooleanOp = "union" | "subtract" | "intersect" | "exclude";
+export type ReorderTo = "forward" | "backward" | "front" | "back" | "index";
+export type ReorderAction =
+  | { to: Exclude<ReorderTo, "index"> }
+  | { to: "index"; index: number };
 
 export interface ColorStop {
   offset: number;
@@ -88,6 +92,8 @@ export interface Outline {
   stroke: Paint;
   strokeWidth: number;
   strokeLineJoin?: StrokeLineJoin;
+  /** When true, also stroke each child so seams inside the silhouette get a line. */
+  detail?: boolean;
 }
 
 export interface BaseNode {

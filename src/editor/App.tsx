@@ -328,7 +328,7 @@ export function App() {
       if (!id || !handleId || !node || node.locked) return;
       if (handleId === "rotate") {
         const placed = nodeInFrameSpace(node, location?.ancestors ?? []);
-        const center = { x: placed.x + placed.width / 2, y: placed.y + placed.height / 2 };
+        const center = { x: placed.centerX, y: placed.centerY };
         interaction.current = {
           type: "rotate",
           id,
@@ -455,6 +455,7 @@ export function App() {
         point.x - current.start.x,
         point.y - current.start.y,
         location?.ancestors ?? [],
+        location?.node,
       );
       const dx = local.x;
       const dy = local.y;

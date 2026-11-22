@@ -155,5 +155,16 @@ describe("CLI", () => {
     ) as { files: Array<{ outPath: string }> };
     expect(batch.files).toHaveLength(3);
   });
+
+  it("reorders nodes via CLI", async () => {
+    const file = await tempFile("cli-reorder.design.json");
+    await runCli(["create", file, "--name", "Z", "--width", "40", "--height", "40", "--fill", "none"]);
+    await runCli(["add-node", file, "--type", "rect", "--name", "a", "--x", "0", "--y", "0", "--width", "8", "--height", "8", "--fill", "#ff0000"]);
+    await runCli(["add-node", file, "--type", "rect", "--name", "b", "--x", "8", "--y", "0", "--width", "8", "--height", "8", "--fill", "#00ff00"]);
+    const before = JSON.parse((await runCli(["list-nodes", file])).stdout) as Array<{ id: string; name: string }>;
+    await runCli(["reorder", file, before[0].id, "--to", "front"]);
+    const after = JSON.parse((await runCli(["list-nodes", file])).stdout) as Array<{ name: string }>;
+    expect(after.map((node) => node.name)).toEqual(["b", "a"]);
+  });
 });
 

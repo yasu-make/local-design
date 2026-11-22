@@ -66,6 +66,7 @@ npx tsx src/cli/index.ts add-node ./icon.design.json --type rect --x 40 --y 40 -
 npx tsx src/cli/index.ts add-node ./icon.design.json --type path --json '{"type":"path","d":"M 0 0 L 40 40","stroke":"#222222","strokeWidth":8,"strokeAlign":"outside"}'
 npx tsx src/cli/index.ts duplicate ./icon.design.json <id> --dx 24 --dy 24
 npx tsx src/cli/index.ts boolean ./icon.design.json union <id> <id>
+npx tsx src/cli/index.ts reorder ./icon.design.json <id> --to front
 npx tsx src/cli/index.ts export-all ./icon.design.json --out-dir ./out --formats png,svg --scales 1,2 --transparent
 npx tsx src/cli/index.ts open ./icon.design.json
 ```
@@ -105,10 +106,12 @@ npx tsx src/cli/index.ts open ./icon.design.json
   - `{ "type": "layerBlur", "blur": 4 }`
 - グループ:
   - `rotation` / `scaleX` / `scaleY` は子全体の変換
-  - `outline`: `{ "stroke": "#222222", "strokeWidth": 10, "strokeLineJoin": "round" }` で子の和集合シルエットの外側ストローク
-  - `clip: true` で **先頭の子が残りをマスク**（先頭は描画しない）
-- `path.d` はノードローカル座標の SVG パス
-- `image.src` は data URL、または **文書ファイルからの相対パス**（書き出し時に埋め込み、エディタでは `/api/asset` 経由）
+  - `outline`: `{ "stroke": "#222222", "strokeWidth": 10, "strokeLineJoin": "round", "detail": false }` で子の和集合シルエットの **外側リング**（穴は塗りつぶさない）。`detail: true` でパーツの接線にも細い線を入れる
+  - `clip: true` で **先頭の子が残りをクリップ**（先頭は描画しない）。SVG の `clipPath` には図形だけを入れ、`<g>` は使わない
+- `add_nodes` で幅・高さを省略した group / path は **中身からサイズを決める**（既定の 120×80 で切らない）
+- `path.d` はノードローカル座標の SVG パス。パスの描画はノード箱でクリップしない
+- `image.src` は data URL、または **文書ファイルと同じディレクトリ以下の相対パス**（`..` や絶対パスで外へは出られない。書き出し時に埋め込み、エディタでは `/api/asset` 経由）
+- フレームの `fill: null` は PNG/SVG とも **既定で透明**（白で潰さない）。白背景にしたいときは `fill` を色にするか `transparent: false` を明示する
 
 既定値は `src/constants.ts` に集約しています。
 
@@ -145,7 +148,7 @@ MCP の例（要点）:
 }
 ```
 
-`boolean_op` のオペランドは同じ親の兄弟である必要があります。`subtract` は先頭 id から残りを引きます。
+`boolean_op` のオペランドは同じ親の兄弟である必要があります。`subtract` は先頭 id から残りを引きます。先頭 id の塗り・グラデーション・不透明度・重なり順を結果が引き継ぎます。重なり順だけ変えるときは `reorder_nodes`（`forward` / `backward` / `front` / `back` / `index`）を使います。
 
 作例（グラデーション + グループアウトライン + グロー）は `docs/samples/` にあります。
 

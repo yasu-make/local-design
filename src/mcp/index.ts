@@ -18,11 +18,12 @@ import {
   listFramesOp,
   listNodesOp,
   openDocumentFile,
+  reorderNodesOp,
   ungroupNodeOp,
   updateFrameOp,
   updateNodesOp,
 } from "../core/ops.js";
-import type { AddNodeInput, BooleanOp, FrameInput } from "../core/types.js";
+import type { AddNodeInput, BooleanOp, FrameInput, ReorderAction } from "../core/types.js";
 
 function ok(value: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] };
@@ -104,6 +105,7 @@ const outlineShape = z.object({
   stroke: paintShape,
   strokeWidth: z.number(),
   strokeLineJoin: z.enum(["miter", "round", "bevel"]).optional(),
+  detail: z.boolean().optional(),
 });
 
 const addNodeShape: z.ZodType<AddNodeInput> = z.lazy(() =>
@@ -258,7 +260,7 @@ server.registerTool(
   "add_nodes",
   {
     title: "Add nodes",
-    description: `Add one or more nodes to a frame or group. ${COORDINATE_SYSTEM} ${STROKE_DEFAULT_HELP} Fill/stroke: hex string, null, or a gradient object {type:"linear", angle, stops:[{offset,color}]} / {type:"radial", cx, cy, r, stops}. Effects: dropShadow, outerGlow, innerShadow, innerGlow, layerBlur (blur is SVG stdDeviation). Groups: rotation/scaleX/scaleY transform children as a whole; outline is a stroke around the union silhouette; clip=true uses the first child as a clip/mask for the rest. Image src may be a data URL or a path relative to the document file.`,
+    description: `Add one or more nodes to a frame or group. ${COORDINATE_SYSTEM} ${STROKE_DEFAULT_HELP} Fill/stroke: hex string, null, or a gradient object {type:"linear", angle, stops:[{offset,color}]} / {type:"radial", cx, cy, r, stops}. Effects: dropShadow, outerGlow, innerShadow, innerGlow, layerBlur (blur is SVG stdDeviation). Groups: rotation/scaleX/scaleY transform children as a whole; outline is a filled exterior ring around the union silhouette (holes stay holes; set outline.detail for inner seam lines); clip=true uses the first child as a clipPath (shapes with transforms, no <g>). Omit width/height on group/path to size from content. Image src may be a data URL or a path relative to the document file.`,
     inputSchema: {
       path: z.string(),
       parentId: z.string().optional(),
@@ -367,7 +369,7 @@ server.registerTool(
   {
     title: "Boolean operation",
     description:
-      "Combine sibling shapes into one path: union, subtract (first minus the rest), intersect, or exclude. Operands must share a parent. Rect, ellipse, path, line, and groups of those are supported.",
+      "Combine sibling shapes into one path: union, subtract (first minus the rest), intersect, or exclude. Operands must share a parent. The first id keeps its fill/gradient, opacity, and z-index (stack position). Rect, ellipse, path, line, and groups of those are supported.",
     inputSchema: {
       path: z.string(),
       ids: z.array(z.string()).min(1),
@@ -377,6 +379,30 @@ server.registerTool(
   async ({ path: filePath, ids, op }) => {
     try {
       return ok(await booleanNodesOp(filePath, ids, op as BooleanOp));
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+server.registerTool(
+  "reorder_nodes",
+  {
+    title: "Reorder nodes",
+    description:
+      "Change z-order of sibling nodes. forward/backward move one step; front/back send to the top or bottom of the parent; index inserts at a 0-based sibling index.",
+    inputSchema: {
+      path: z.string(),
+      ids: z.array(z.string()).min(1),
+      to: z.enum(["forward", "backward", "front", "back", "index"]),
+      index: z.number().optional(),
+    },
+  },
+  async ({ path: filePath, ids, to, index }) => {
+    try {
+      const action: ReorderAction =
+        to === "index" ? { to: "index", index: index ?? 0 } : { to };
+      return ok(await reorderNodesOp(filePath, ids, action));
     } catch (error) {
       return fail(error);
     }

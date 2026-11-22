@@ -1,7 +1,16 @@
 import { DEFAULTS } from "../constants.js";
-import { pathNodeFromBoolean } from "./boolean.js";
+import { pathDBounds, pathNodeFromBoolean } from "./boolean.js";
 import { createId } from "./ids.js";
 import { parseDocument } from "./schema.js";
+import {
+  ancestorMatrix,
+  apply,
+  applyLinear,
+  bakeGroupIntoChild,
+  invert,
+  multiply,
+  nodeLocalMatrix,
+} from "./transform.js";
 import type {
   AddNodeInput,
   BooleanOp,
@@ -15,6 +24,7 @@ import type {
   Page,
   Paint,
   PathNode,
+  ReorderAction,
 } from "./types.js";
 
 function commitValid(doc: DesignDocument): DesignDocument {
@@ -223,65 +233,112 @@ function strokeFromInput(input: AddNodeInput): { stroke: Paint; strokeWidth: num
   };
 }
 
+function fitBoxFromChildren(children: DesignNode[]): { width: number; height: number } {
+  if (children.length === 0) return { width: DEFAULTS.nodeWidth, height: DEFAULTS.nodeHeight };
+  const maxX = Math.max(...children.map((child) => child.x + child.width), 1);
+  const maxY = Math.max(...children.map((child) => child.y + child.height), 1);
+  return { width: Math.max(1, maxX), height: Math.max(1, maxY) };
+}
+
 export function createNodeFromInput(input: AddNodeInput): DesignNode {
   const id = createId(input.type);
   const name = input.name ?? defaultName(input.type);
-  const box = normalizeBox(
-    input.x ?? DEFAULTS.nodeX,
-    input.y ?? DEFAULTS.nodeY,
-    input.width ?? DEFAULTS.nodeWidth,
-    input.height ?? DEFAULTS.nodeHeight,
-  );
-  const base = {
-    id,
-    name,
-    x: box.x,
-    y: box.y,
-    width: box.width,
-    height: box.height,
-    ...appearanceFromInput(input),
-  };
+  const x = input.x ?? DEFAULTS.nodeX;
+  const y = input.y ?? DEFAULTS.nodeY;
+  const appearance = appearanceFromInput(input);
 
   switch (input.type) {
-    case "rect":
+    case "rect": {
+      const box = normalizeBox(x, y, input.width ?? DEFAULTS.nodeWidth, input.height ?? DEFAULTS.nodeHeight);
       return {
-        ...base,
+        id,
+        name,
+        x: box.x,
+        y: box.y,
+        width: box.width,
+        height: box.height,
+        ...appearance,
         type: "rect",
         fill: input.fill === undefined ? DEFAULTS.fill : input.fill,
         ...strokeFromInput(input),
         cornerRadius: input.cornerRadius ?? DEFAULTS.cornerRadius,
       };
-    case "ellipse":
+    }
+    case "ellipse": {
+      const box = normalizeBox(x, y, input.width ?? DEFAULTS.nodeWidth, input.height ?? DEFAULTS.nodeHeight);
       return {
-        ...base,
+        id,
+        name,
+        x: box.x,
+        y: box.y,
+        width: box.width,
+        height: box.height,
+        ...appearance,
         type: "ellipse",
         fill: input.fill === undefined ? DEFAULTS.fill : input.fill,
         ...strokeFromInput(input),
       };
-    case "line":
+    }
+    case "line": {
+      const box = normalizeBox(
+        x,
+        y,
+        input.width ?? Math.max(1, Math.abs(input.x2 ?? DEFAULTS.nodeWidth), Math.abs(input.x1 ?? 0)),
+        input.height ?? Math.max(1, Math.abs(input.y2 ?? DEFAULTS.nodeHeight), Math.abs(input.y1 ?? 0)),
+      );
       return {
-        ...base,
+        id,
+        name,
+        x: box.x,
+        y: box.y,
+        width: box.width,
+        height: box.height,
+        ...appearance,
         type: "line",
         fill: null,
         ...strokeFromInput(input),
         x1: input.x1 ?? 0,
         y1: input.y1 ?? 0,
-        x2: input.x2 ?? base.width,
-        y2: input.y2 ?? base.height,
+        x2: input.x2 ?? box.width,
+        y2: input.y2 ?? box.height,
       };
-    case "path":
+    }
+    case "path": {
+      const fallbackW = input.width ?? DEFAULTS.nodeWidth;
+      const fallbackH = input.height ?? DEFAULTS.nodeHeight;
+      const d = input.d ?? `M 0 0 L ${fallbackW} ${fallbackH}`;
+      let width = input.width;
+      let height = input.height;
+      if (input.d && (width === undefined || height === undefined)) {
+        const bounds = pathDBounds(d);
+        if (bounds) {
+          width = width ?? Math.max(1, bounds.x + bounds.width);
+          height = height ?? Math.max(1, bounds.y + bounds.height);
+        }
+      }
       return {
-        ...base,
+        id,
+        name,
+        x,
+        y,
+        width: width ?? DEFAULTS.nodeWidth,
+        height: height ?? DEFAULTS.nodeHeight,
+        ...appearance,
         type: "path",
-        d: input.d ?? `M 0 0 L ${base.width} ${base.height}`,
+        d,
         fill: input.fill === undefined ? null : input.fill,
         ...strokeFromInput(input),
       };
+    }
     case "text":
       return {
-        ...base,
+        id,
+        name,
+        x,
+        y,
         width: input.width ?? 160,
         height: input.height ?? 24,
+        ...appearance,
         type: "text",
         content: input.content ?? DEFAULTS.textContent,
         fontFamily: input.fontFamily ?? DEFAULTS.fontFamily,
@@ -295,25 +352,41 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
       if (!src) {
         throw new Error("Image node requires a non-empty src (data URL or relative path)");
       }
+      const box = normalizeBox(x, y, input.width ?? DEFAULTS.nodeWidth, input.height ?? DEFAULTS.nodeHeight);
       return {
-        ...base,
+        id,
+        name,
+        x: box.x,
+        y: box.y,
+        width: box.width,
+        height: box.height,
+        ...appearance,
         type: "image",
         src,
         fill: null,
         ...strokeFromInput(input),
       };
     }
-    case "group":
+    case "group": {
+      const children = (input.children ?? []).map((child) => createNodeFromInput(child));
+      const fitted = fitBoxFromChildren(children);
       return {
-        ...base,
+        id,
+        name,
+        x,
+        y,
+        width: input.width ?? fitted.width,
+        height: input.height ?? fitted.height,
+        ...appearance,
         type: "group",
         fill: null,
         stroke: null,
         strokeWidth: 0,
         outline: input.outline === undefined ? null : structuredClone(input.outline),
         clip: input.clip ?? false,
-        children: (input.children ?? []).map((child) => createNodeFromInput(child)),
+        children,
       };
+    }
     default: {
       const exhaustive: never = input.type;
       throw new Error(`Unsupported node type: ${String(exhaustive)}`);
@@ -395,14 +468,54 @@ export function deleteNodes(doc: DesignDocument, ids: string[]): DesignDocument 
 }
 
 export function reorderNode(doc: DesignDocument, nodeId: string, direction: "up" | "down"): DesignDocument {
+  return reorderNodes(doc, [nodeId], { to: direction === "up" ? "forward" : "backward" });
+}
+
+export function reorderNodes(doc: DesignDocument, ids: string[], action: ReorderAction): DesignDocument {
+  if (ids.length < 1) throw new Error("Select at least one node to reorder");
   const next = cloneDocument(doc);
-  const location = findNodeLocation(next, nodeId);
-  if (!location) throw new Error(`Node not found: ${nodeId}`);
-  const list = childrenOf(location.parent);
-  const target = direction === "up" ? location.index + 1 : location.index - 1;
-  if (target < 0 || target >= list.length) return doc;
-  const [item] = list.splice(location.index, 1);
-  list.splice(target, 0, item);
+  const locations = ids.map((id) => {
+    const location = findNodeLocation(next, id);
+    if (!location) throw new Error(`Node not found: ${id}`);
+    return location;
+  });
+  const parent = locations[0].parent;
+  if (locations.some((location) => location.parent !== parent)) {
+    throw new Error("Reordered nodes must share the same parent");
+  }
+  const list = childrenOf(parent);
+  const idSet = new Set(ids);
+  const moving = locations
+    .slice()
+    .sort((a, b) => a.index - b.index)
+    .map((location) => location.node);
+
+  if (action.to === "forward") {
+    for (let i = moving.length - 1; i >= 0; i -= 1) {
+      const idx = list.findIndex((node) => node.id === moving[i].id);
+      if (idx >= 0 && idx < list.length - 1 && !idSet.has(list[idx + 1].id)) {
+        const [item] = list.splice(idx, 1);
+        list.splice(idx + 1, 0, item);
+      }
+    }
+  } else if (action.to === "backward") {
+    for (let i = 0; i < moving.length; i += 1) {
+      const idx = list.findIndex((node) => node.id === moving[i].id);
+      if (idx > 0 && !idSet.has(list[idx - 1].id)) {
+        const [item] = list.splice(idx, 1);
+        list.splice(idx - 1, 0, item);
+      }
+    }
+  } else {
+    const remaining = list.filter((node) => !idSet.has(node.id));
+    let insertAt = remaining.length;
+    if (action.to === "back") insertAt = 0;
+    else if (action.to === "index") insertAt = action.index;
+    insertAt = Math.max(0, Math.min(insertAt, remaining.length));
+    remaining.splice(insertAt, 0, ...moving);
+    list.splice(0, list.length, ...remaining);
+  }
+
   return commitValid(bumpRevision(next));
 }
 
@@ -471,11 +584,7 @@ export function ungroupNode(doc: DesignDocument, groupId: string): DesignDocumen
   if (!location) throw new Error(`Node not found: ${groupId}`);
   if (location.node.type !== "group") throw new Error(`Node is not a group: ${groupId}`);
   const group = location.node;
-  const restored = group.children.map((child) => ({
-    ...child,
-    x: child.x + group.x,
-    y: child.y + group.y,
-  }));
+  const restored = group.children.map((child) => bakeGroupIntoChild(group, child));
   const list = childrenOf(location.parent);
   list.splice(location.index, 1, ...restored);
   return commitValid(bumpRevision(next));
@@ -571,10 +680,7 @@ export function booleanNodes(
   if (locations.some((location) => location.parent !== parent)) {
     throw new Error("Boolean operands must share the same parent");
   }
-  const selected = locations
-    .slice()
-    .sort((a, b) => a.index - b.index)
-    .map((location) => location.node);
+  const selected = locations.map((location) => location.node);
   const first = selected[0];
   const result = pathNodeFromBoolean(selected, op, {
     fill: fillOf(first),
@@ -584,9 +690,12 @@ export function booleanNodes(
     strokeLineJoin: first.strokeLineJoin,
     strokeLineCap: first.strokeLineCap,
     effects: structuredClone(first.effects),
+    opacity: first.opacity,
   });
   const idSet = new Set(ids);
-  const insertAt = Math.min(...locations.map((location) => location.index));
+  const firstIndex = locations[0].index;
+  const removedBefore = locations.filter((location) => location.index < firstIndex).length;
+  const insertAt = firstIndex - removedBefore;
   const list = childrenOf(parent);
   const remaining = list.filter((node) => !idSet.has(node.id));
   remaining.splice(insertAt, 0, result);
@@ -599,37 +708,27 @@ export function booleanNodes(
 }
 
 export function frameSpaceOrigin(ancestors: DesignNode[]): { x: number; y: number; rotation: number } {
-  let x = 0;
-  let y = 0;
-  let rotation = 0;
-  for (const ancestor of ancestors) {
-    if (ancestor.rotation) {
-      const cx = ancestor.width / 2;
-      const cy = ancestor.height / 2;
-      const rad = (ancestor.rotation * Math.PI) / 180;
-      const dx = x + ancestor.x - (ancestor.x + cx);
-      const dy = y + ancestor.y - (ancestor.y + cy);
-      const rx = dx * Math.cos(rad) - dy * Math.sin(rad);
-      const ry = dx * Math.sin(rad) + dy * Math.cos(rad);
-      x = ancestor.x + cx + rx;
-      y = ancestor.y + cy + ry;
-      rotation += ancestor.rotation;
-    } else {
-      x += ancestor.x;
-      y += ancestor.y;
-    }
-  }
-  return { x, y, rotation };
+  const m = ancestorMatrix(ancestors);
+  const origin = apply(m, 0, 0);
+  return {
+    x: origin.x,
+    y: origin.y,
+    rotation: (Math.atan2(m.b, m.a) * 180) / Math.PI,
+  };
 }
 
 export function nodeInFrameSpace(node: DesignNode, ancestors: DesignNode[]) {
-  const origin = frameSpaceOrigin(ancestors);
+  const m = multiply(ancestorMatrix(ancestors), nodeLocalMatrix(node));
+  const origin = apply(m, 0, 0);
+  const center = apply(m, node.width / 2, node.height / 2);
   return {
-    x: origin.x + node.x,
-    y: origin.y + node.y,
+    x: origin.x,
+    y: origin.y,
     width: node.width,
     height: node.height,
-    rotation: origin.rotation + node.rotation,
+    rotation: (Math.atan2(m.b, m.a) * 180) / Math.PI,
+    centerX: center.x,
+    centerY: center.y,
   };
 }
 
@@ -648,14 +747,16 @@ export function ancestorTransformAttr(ancestors: DesignNode[]): string {
   return ancestors.map((ancestor) => nodeTransformAttr(ancestor)).join(" ");
 }
 
-export function frameDeltaToLocal(dx: number, dy: number, ancestors: DesignNode[]): { x: number; y: number } {
-  const origin = frameSpaceOrigin(ancestors);
-  if (!origin.rotation) return { x: dx, y: dy };
-  const rad = (-origin.rotation * Math.PI) / 180;
-  return {
-    x: dx * Math.cos(rad) - dy * Math.sin(rad),
-    y: dx * Math.sin(rad) + dy * Math.cos(rad),
-  };
+export function frameDeltaToLocal(
+  dx: number,
+  dy: number,
+  ancestors: DesignNode[],
+  node?: DesignNode,
+): { x: number; y: number } {
+  const m = node
+    ? multiply(ancestorMatrix(ancestors), nodeLocalMatrix(node))
+    : ancestorMatrix(ancestors);
+  return applyLinear(invert(m), dx, dy);
 }
 
 export function setNodeHidden(doc: DesignDocument, nodeId: string, hidden: boolean): DesignDocument {

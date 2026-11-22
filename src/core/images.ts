@@ -10,13 +10,50 @@ export function isAbsoluteFilePath(src: string): boolean {
   return path.isAbsolute(src);
 }
 
+export class AssetPathError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AssetPathError";
+  }
+}
+
+export function isInsideDirectory(filePath: string, directory: string): boolean {
+  const base = path.resolve(directory);
+  const target = path.resolve(filePath);
+  const relative = path.relative(base, target);
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+}
+
+/**
+ * Resolve an image src against the document file. Only files inside the document
+ * directory (and its subfolders) are allowed. Absolute paths and `..` that leave
+ * that directory are rejected.
+ */
+export function resolveDocumentAssetPath(src: string, documentPath: string): string {
+  const trimmed = src.trim();
+  if (!trimmed) {
+    throw new AssetPathError("Image src is empty");
+  }
+  if (isDataUrl(trimmed) || isRemoteUrl(trimmed)) {
+    throw new AssetPathError("Image src must be a local path inside the document directory");
+  }
+  const docDir = path.resolve(path.dirname(documentPath));
+  const resolved = path.isAbsolute(trimmed) ? path.resolve(trimmed) : path.resolve(docDir, trimmed);
+  if (!isInsideDirectory(resolved, docDir)) {
+    throw new AssetPathError(
+      `Image path is outside the document directory (document: ${docDir}, src: ${src})`,
+    );
+  }
+  return resolved;
+}
+
 export function resolveImagePath(src: string, documentPath?: string): string {
   const trimmed = src.trim();
   if (!trimmed) return trimmed;
   if (isDataUrl(trimmed) || isRemoteUrl(trimmed)) return trimmed;
+  if (documentPath) return resolveDocumentAssetPath(trimmed, documentPath);
   if (isAbsoluteFilePath(trimmed)) return path.normalize(trimmed);
-  if (!documentPath) return trimmed;
-  return path.resolve(path.dirname(documentPath), trimmed);
+  return trimmed;
 }
 
 function mimeFromPath(filePath: string): string {
@@ -36,7 +73,7 @@ export async function fileToDataUrl(filePath: string): Promise<string> {
 export async function embedImageSrc(src: string, documentPath?: string): Promise<string> {
   const trimmed = src.trim();
   if (!trimmed || isDataUrl(trimmed) || /^https?:/i.test(trimmed)) return trimmed;
-  const resolved = resolveImagePath(trimmed, documentPath);
+  const resolved = documentPath ? resolveDocumentAssetPath(trimmed, documentPath) : resolveImagePath(trimmed);
   if (resolved.startsWith("file:")) return resolved;
   try {
     return await fileToDataUrl(resolved);

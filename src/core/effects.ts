@@ -38,17 +38,25 @@ function filterRegion(width: number, height: number, pad: number): string {
 function dropShadowXml(effect: Extract<Effect, { type: "dropShadow" }>, result: string): string {
   const { color, opacity } = flood(effect.color, effect.opacity);
   const spreadAmount = effect.spread ?? 0;
-  const spread = spreadAmount > 0 ? `<feMorphology in="SourceAlpha" operator="dilate" radius="${spreadAmount}" result="${result}-spread"/>` : "";
+  const spread =
+    spreadAmount > 0
+      ? `<feMorphology in="SourceAlpha" operator="dilate" radius="${spreadAmount}" result="${result}-spread"/>`
+      : "";
   const src = spreadAmount > 0 ? `${result}-spread` : "SourceAlpha";
-  return `${spread}<feOffset in="${src}" dx="${effect.x}" dy="${effect.y}" result="${result}-off"/><feGaussianBlur in="${result}-off" stdDeviation="${effect.blur}" result="${result}-blur"/><feFlood flood-color="${escapeXml(color)}" flood-opacity="${opacity}" result="${result}-color"/><feComposite in="${result}-color" in2="${result}-blur" operator="in" result="${result}"/>`;
+  const blur = Math.max(0, effect.blur);
+  return `${spread}<feOffset in="${src}" dx="${effect.x}" dy="${effect.y}" result="${result}-off"/><feGaussianBlur in="${result}-off" stdDeviation="${blur}" result="${result}-blur"/><feFlood flood-color="${escapeXml(color)}" flood-opacity="${opacity}" result="${result}-color"/><feComposite in="${result}-color" in2="${result}-blur" operator="in" result="${result}"/>`;
 }
 
 function outerGlowXml(effect: Extract<Effect, { type: "outerGlow" }>, result: string): string {
   const { color, opacity } = flood(effect.color, effect.opacity);
   const spreadAmount = effect.spread ?? 0;
-  const spread = spreadAmount > 0 ? `<feMorphology in="SourceAlpha" operator="dilate" radius="${spreadAmount}" result="${result}-spread"/>` : "";
+  const spread =
+    spreadAmount > 0
+      ? `<feMorphology in="SourceAlpha" operator="dilate" radius="${spreadAmount}" result="${result}-spread"/>`
+      : "";
   const src = spreadAmount > 0 ? `${result}-spread` : "SourceAlpha";
-  return `${spread}<feGaussianBlur in="${src}" stdDeviation="${effect.blur}" result="${result}-blur"/><feFlood flood-color="${escapeXml(color)}" flood-opacity="${opacity}" result="${result}-color"/><feComposite in="${result}-color" in2="${result}-blur" operator="in" result="${result}"/>`;
+  const blur = Math.max(0, effect.blur);
+  return `${spread}<feGaussianBlur in="${src}" stdDeviation="${blur}" result="${result}-blur"/><feFlood flood-color="${escapeXml(color)}" flood-opacity="${opacity}" result="${result}-color"/><feComposite in="${result}-color" in2="${result}-blur" operator="in" result="${result}"/>`;
 }
 
 function innerShadowXml(
@@ -59,25 +67,60 @@ function innerShadowXml(
 ): string {
   const { color, opacity } = flood(effect.color, effect.opacity);
   const spreadAmount = effect.spread ?? 0;
-  const spread = spreadAmount > 0 ? `<feMorphology in="SourceAlpha" operator="erode" radius="${spreadAmount}" result="${result}-erode"/>` : "";
+  const spread =
+    spreadAmount > 0
+      ? `<feMorphology in="SourceAlpha" operator="erode" radius="${spreadAmount}" result="${result}-erode"/>`
+      : "";
   const alpha = spreadAmount > 0 ? `${result}-erode` : "SourceAlpha";
-  return `${spread}<feOffset in="${alpha}" dx="${dx}" dy="${dy}" result="${result}-off"/><feGaussianBlur in="${result}-off" stdDeviation="${effect.blur}" result="${result}-blur"/><feComposite in="${result}-blur" in2="SourceAlpha" operator="arithmetic" k2="-1" k3="1" result="${result}-cut"/><feFlood flood-color="${escapeXml(color)}" flood-opacity="${opacity}" result="${result}-color"/><feComposite in="${result}-color" in2="${result}-cut" operator="in" result="${result}"/>`;
+  const blur = Math.max(0, effect.blur);
+  return `${spread}<feOffset in="${alpha}" dx="${dx}" dy="${dy}" result="${result}-off"/><feGaussianBlur in="${result}-off" stdDeviation="${blur}" result="${result}-blur"/><feComposite in="${result}-blur" in2="SourceAlpha" operator="arithmetic" k2="-1" k3="1" result="${result}-cut"/><feFlood flood-color="${escapeXml(color)}" flood-opacity="${opacity}" result="${result}-color"/><feComposite in="${result}-color" in2="${result}-cut" operator="in" result="${result}"/>`;
 }
 
-export function effectFilterXml(id: string, effect: Effect, width: number, height: number, minPad = 0): string {
-  const pad = Math.max(minPad, effectPad([effect]));
+/** One filter: each effect reads SourceAlpha/SourceGraphic, outers behind, inners on top. */
+export function effectsFilterXml(id: string, effects: Effect[], width: number, height: number): string | null {
+  if (!effects.length) return null;
+  const pad = effectPad(effects);
   const region = filterRegion(width, height, pad);
-  if (effect.type === "layerBlur") {
-    return `<filter id="${escapeXml(id)}" ${region}><feGaussianBlur in="SourceGraphic" stdDeviation="${effect.blur}"/></filter>`;
+  const parts: string[] = [];
+  const outer: string[] = [];
+  const inner: string[] = [];
+  let layerBlur = 0;
+  let index = 0;
+  for (const effect of effects) {
+    const result = `e${index}`;
+    index += 1;
+    if (effect.type === "layerBlur") {
+      layerBlur += effect.blur;
+      continue;
+    }
+    if (effect.type === "dropShadow") {
+      parts.push(dropShadowXml(effect, result));
+      outer.push(result);
+    } else if (effect.type === "outerGlow") {
+      parts.push(outerGlowXml(effect, result));
+      outer.push(result);
+    } else if (effect.type === "innerShadow") {
+      parts.push(innerShadowXml(effect, result, effect.x, effect.y));
+      inner.push(result);
+    } else {
+      parts.push(innerShadowXml(effect, result, 0, 0));
+      inner.push(result);
+    }
   }
-  if (effect.type === "dropShadow") {
-    return `<filter id="${escapeXml(id)}" ${region}>${dropShadowXml(effect, "fx")}<feMerge><feMergeNode in="fx"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
+  const merge = [...outer, "SourceGraphic", ...inner]
+    .map((name) => `<feMergeNode in="${name}"/>`)
+    .join("");
+  if (layerBlur > 0) {
+    parts.push(`<feMerge result="merged">${merge}</feMerge>`);
+    parts.push(`<feGaussianBlur in="merged" stdDeviation="${layerBlur}"/>`);
+  } else {
+    parts.push(`<feMerge>${merge}</feMerge>`);
   }
-  if (effect.type === "outerGlow") {
-    return `<filter id="${escapeXml(id)}" ${region}>${outerGlowXml(effect, "fx")}<feMerge><feMergeNode in="fx"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
-  }
-  if (effect.type === "innerShadow") {
-    return `<filter id="${escapeXml(id)}" ${region}>${innerShadowXml(effect, "fx", effect.x, effect.y)}<feComposite in="fx" in2="SourceGraphic" operator="over"/></filter>`;
-  }
-  return `<filter id="${escapeXml(id)}" ${region}>${innerShadowXml(effect, "fx", 0, 0)}<feComposite in="fx" in2="SourceGraphic" operator="over"/></filter>`;
+  return `<filter id="${escapeXml(id)}" ${region}>${parts.join("")}</filter>`;
+}
+
+/** @deprecated kept for single-effect call sites in tests */
+export function effectFilterXml(id: string, effect: Effect, width: number, height: number, minPad = 0): string {
+  const xml = effectsFilterXml(id, [effect], width + minPad, height + minPad);
+  return xml ?? "";
 }

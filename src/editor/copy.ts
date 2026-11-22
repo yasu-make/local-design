@@ -125,6 +125,7 @@ export const COPY = {
   capSquare: "Square",
   outline: "Outline",
   outlineEnable: "Group outline",
+  outlineDetail: "Inner detail",
   clip: "Clip",
   clipHelp: "First child masks the rest",
   scaleX: "SX",

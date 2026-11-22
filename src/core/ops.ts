@@ -14,6 +14,7 @@ import {
   listFrames as listFramesInDoc,
   listNodes as listNodesInDoc,
   requireFrame,
+  reorderNodes as reorderNodesInDoc,
   ungroupNode as ungroupNodeInDoc,
   updateFrame as updateFrameInDoc,
   updateNodes as updateNodesInDoc,
@@ -33,6 +34,7 @@ import type {
   DesignNode,
   Frame,
   FrameInput,
+  ReorderAction,
 } from "./types.js";
 
 export async function createDocumentFile(
@@ -166,6 +168,13 @@ export async function booleanNodesOp(filePath: string, ids: string[], op: Boolea
   return withDocument(filePath, (doc) => {
     const { document, node } = booleanNodesInDoc(doc, ids, op);
     return { document, result: node };
+  });
+}
+
+export async function reorderNodesOp(filePath: string, ids: string[], action: ReorderAction) {
+  return withDocument(filePath, (doc) => {
+    const document = reorderNodesInDoc(doc, ids, action);
+    return { document, result: ids.map((id) => findNode(document, id)) };
   });
 }
 

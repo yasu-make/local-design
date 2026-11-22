@@ -59,7 +59,7 @@ export async function exportAllFrames(
         const outPath = path.join(outDir, fileName);
         await mkdir(path.dirname(outPath), { recursive: true });
         if (format === "svg") {
-          const svg = frameToSvg(prepared, { transparent: options.transparent ?? false });
+          const svg = frameToSvg(prepared, { transparent: options.transparent });
           await writeFile(outPath, svg, "utf8");
         } else {
           const png = exportFramePng(prepared, {
