@@ -164,6 +164,23 @@ export async function exportAllViaApi(payload: {
   return (await parseExportResponse(res)) as { files: Array<{ outPath: string }> };
 }
 
+export async function vectorizeViaApi(payload: {
+  path: string;
+  id: string;
+  colors?: number;
+  detail?: number;
+  removeBackground?: boolean;
+}): Promise<{ ids: Array<{ id: string; parent: string }> }> {
+  const res = await fetch("/api/vectorize", {
+    method: "POST",
+    headers: apiHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify(payload),
+  });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error ?? COPY.vectorizeFailed);
+  return body;
+}
+
 export function watchDocument(file: string, onChange: () => void): () => void {
   const params = new URLSearchParams();
   params.set("file", file);

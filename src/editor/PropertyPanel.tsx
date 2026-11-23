@@ -1,4 +1,6 @@
+import { useState } from "react";
 import type { ReactNode } from "react";
+import { DEFAULTS } from "../constants";
 import type { DesignNode, Frame, Outline, Paint } from "../core/types";
 import { COPY } from "./copy";
 import { ColorRow, PaintField } from "./PaintField";
@@ -11,10 +13,12 @@ interface Props {
   node: DesignNode | null;
   selectedIds: string[];
   zoom: number;
+  vectorizing?: boolean;
   onChange: (id: string, patch: Record<string, unknown>) => void;
   onFrameChange: (patch: Partial<Frame>) => void;
   onExported: (outPath: string) => void;
   onError: (message: string) => void;
+  onVectorize?: (options: { colors: number; detail: number; removeBackground: boolean }) => void;
 }
 
 export function PropertyPanel({
@@ -23,11 +27,16 @@ export function PropertyPanel({
   node,
   selectedIds,
   zoom,
+  vectorizing = false,
   onChange,
   onFrameChange,
   onExported,
   onError,
+  onVectorize,
 }: Props) {
+  const [colors, setColors] = useState<number>(DEFAULTS.vectorizeColors);
+  const [detail, setDetail] = useState<number>(DEFAULTS.vectorizeDetail);
+  const [removeBackground, setRemoveBackground] = useState(false);
   return (
     <aside className="panel right" data-testid="property-panel">
       <h2>{COPY.properties}</h2>
@@ -263,6 +272,65 @@ export function PropertyPanel({
               <p className="hint">{COPY.clipHelp}</p>
             </Section>
           ) : null}
+          {node.type === "image" && onVectorize ? (
+            <Section title={COPY.vectorize}>
+              <p className="hint">{COPY.vectorizeHelp}</p>
+              <div className="prop-grid">
+                <Field label={COPY.vectorizeColors} htmlFor="prop-vectorize-colors">
+                  <Num
+                    id="prop-vectorize-colors"
+                    testId="prop-vectorize-colors"
+                    label={COPY.vectorizeColors}
+                    value={colors}
+                    min={DEFAULTS.vectorizeColorsMin}
+                    max={DEFAULTS.vectorizeColorsMax}
+                    onChange={(value) =>
+                      setColors(
+                        Math.min(
+                          DEFAULTS.vectorizeColorsMax,
+                          Math.max(DEFAULTS.vectorizeColorsMin, Math.round(value)),
+                        ),
+                      )
+                    }
+                  />
+                </Field>
+                <Field label={COPY.vectorizeDetail} htmlFor="prop-vectorize-detail">
+                  <Num
+                    id="prop-vectorize-detail"
+                    testId="prop-vectorize-detail"
+                    label={COPY.vectorizeDetail}
+                    value={detail}
+                    step={0.5}
+                    min={DEFAULTS.vectorizeDetailMin}
+                    max={DEFAULTS.vectorizeDetailMax}
+                    onChange={(value) =>
+                      setDetail(
+                        Math.min(DEFAULTS.vectorizeDetailMax, Math.max(DEFAULTS.vectorizeDetailMin, value)),
+                      )
+                    }
+                  />
+                </Field>
+              </div>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  data-testid="prop-vectorize-remove-bg"
+                  checked={removeBackground}
+                  onChange={(event) => setRemoveBackground(event.target.checked)}
+                />
+                {COPY.vectorizeRemoveBackground}
+              </label>
+              <button
+                type="button"
+                className="primary"
+                data-testid="vectorize-button"
+                disabled={vectorizing}
+                onClick={() => onVectorize({ colors, detail, removeBackground })}
+              >
+                {vectorizing ? COPY.vectorizing : COPY.vectorize}
+              </button>
+            </Section>
+          ) : null}
           {node.type === "rect" ? (
             <Section title={COPY.corners}>
               <div className="prop-grid">
@@ -420,6 +488,8 @@ function Num({
   label,
   value,
   step = 1,
+  min,
+  max,
   onChange,
 }: {
   id: string;
@@ -427,6 +497,8 @@ function Num({
   label: string;
   value: number;
   step?: number;
+  min?: number;
+  max?: number;
   onChange: (value: number) => void;
 }) {
   return (
@@ -435,6 +507,8 @@ function Num({
       data-testid={testId}
       type="number"
       step={step}
+      min={min}
+      max={max}
       aria-label={label}
       value={Number.isFinite(value) ? value : 0}
       onChange={(event) => onChange(Number(event.target.value))}

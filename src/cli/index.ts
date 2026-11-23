@@ -23,6 +23,7 @@ import {
   ungroupNodeOp,
   updateFrameOp,
   updateNodesOp,
+  vectorizeImageOp,
 } from "../core/ops.js";
 import type { AddNodeInput, BooleanOp, FrameInput, NodeType, Paint, ReorderAction } from "../core/types.js";
 
@@ -194,6 +195,7 @@ Commands:
   duplicate <file> <id...> [--dx 24] [--dy 24] [--return full]
   boolean <file> <union|subtract|intersect|exclude> <id...> [--radius 8]
   reorder <file> <id...> --to forward|backward|front|back|index [--index 0]
+  vectorize <file> --node <id> [--colors 8] [--detail 4] [--remove-background]
   add-frame <file> [--name Frame] [--width 512] [--height 512] [--fill none]
   update-frame <file> <id> [--width 512] [--height 512] [--fill none]
   export-png <file> --out <png> [--frame <id>] [--size 1x] [--transparent] [--ids id,id] [--asset-root <dir>]
@@ -338,6 +340,27 @@ async function main(): Promise<void> {
         if (!file || !op || ids.length === 0) fail("boolean requires <file> <union|subtract|intersect|exclude> <id...>");
         printJson(
           await booleanNodesOp(file, ids, op, radiusRaw === undefined ? 0 : Number(radiusRaw), returnMode(rest)),
+        );
+        break;
+      }
+      case "vectorize": {
+        const file = rest[0];
+        const nodeId = argValue(rest, "--node");
+        if (!file || !nodeId) fail("vectorize requires <file> --node <id>");
+        const colorsRaw = argValue(rest, "--colors");
+        const detailRaw = argValue(rest, "--detail");
+        printJson(
+          await vectorizeImageOp(
+            file,
+            nodeId,
+            {
+              colors: colorsRaw === undefined ? undefined : Number(colorsRaw),
+              detail: detailRaw === undefined ? undefined : Number(detailRaw),
+              removeBackground: flag(rest, "--remove-background"),
+              assetRoots: argValues(rest, "--asset-root"),
+            },
+            returnMode(rest),
+          ),
         );
         break;
       }

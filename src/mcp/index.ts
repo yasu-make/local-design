@@ -22,6 +22,7 @@ import {
   ungroupNodeOp,
   updateFrameOp,
   updateNodesOp,
+  vectorizeImageOp,
 } from "../core/ops.js";
 import { toMcpJson } from "../core/serialize.js";
 import { blendModeSchema, effectSchema, outlineSchema, paintSchema } from "../core/schema.js";
@@ -329,6 +330,37 @@ server.registerTool(
           ids,
           op as BooleanOp,
           radius ?? 0,
+          (returnMode as ReturnMode | undefined) ?? "ids",
+        ),
+      );
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+server.registerTool(
+  "vectorize_image",
+  {
+    title: "Vectorize image",
+    description: TOOL_DESCRIPTIONS.vectorize_image,
+    inputSchema: {
+      path: z.string(),
+      id: z.string(),
+      colors: z.number().int().min(2).max(32).optional(),
+      detail: z.number().min(0.2).max(20).optional(),
+      removeBackground: z.boolean().optional(),
+      assetRoots: z.array(z.string()).optional(),
+      return: returnShape,
+    },
+  },
+  async ({ path: filePath, id, colors, detail, removeBackground, assetRoots, return: returnMode }) => {
+    try {
+      return ok(
+        await vectorizeImageOp(
+          filePath,
+          id,
+          { colors, detail, removeBackground, assetRoots },
           (returnMode as ReturnMode | undefined) ?? "ids",
         ),
       );

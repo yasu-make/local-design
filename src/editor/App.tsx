@@ -30,6 +30,7 @@ import {
   isNotFoundError,
   putDocument,
   setFileInLocation,
+  vectorizeViaApi,
   watchDocument,
 } from "./api";
 import { Canvas, type SelectedItem } from "./Canvas";
@@ -91,6 +92,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string>(COPY.ready);
   const [exportOpen, setExportOpen] = useState(false);
+  const [vectorizing, setVectorizing] = useState(false);
   const [spaceDown, setSpaceDown] = useState(false);
   const [pathVertices, setPathVertices] = useState<PathVertex[]>([]);
   const [editingText, setEditingText] = useState<{ id: string; value: string } | null>(null);
@@ -713,12 +715,45 @@ export function App() {
             node={selectedItems[0]?.node ?? null}
             selectedIds={selectedIds}
             zoom={zoom}
+            vectorizing={vectorizing}
             onChange={(id, patch) => commit(updateNodes(doc, [{ id, patch }]))}
             onFrameChange={(patch) => {
               commit(updateFrame(doc, frame.id, patch));
             }}
             onExported={(outPath) => setStatus(COPY.exported(outPath))}
             onError={setError}
+            onVectorize={(options) => {
+              void (async () => {
+                const node = selectedItems[0]?.node;
+                if (!filePath || !doc || node?.type !== "image") return;
+                setVectorizing(true);
+                setError(null);
+                setStatus(COPY.vectorizing);
+                skipWatch.current = true;
+                try {
+                  if (dirty) {
+                    await putDocument(filePath, doc);
+                    lastWritten.current = fingerprint(doc);
+                  }
+                  const result = await vectorizeViaApi({ path: filePath, id: node.id, ...options });
+                  const next = await fetchDocument(filePath);
+                  const currentHistory = historyRef.current;
+                  if (currentHistory) currentHistory.commit(next.document);
+                  setDoc(next.document);
+                  setDirty(true);
+                  lastWritten.current = fingerprint(next.document);
+                  setSelectedIds(result.ids[0] ? [result.ids[0].id] : []);
+                  setStatus(COPY.vectorized);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : COPY.vectorizeFailed);
+                } finally {
+                  setVectorizing(false);
+                  setTimeout(() => {
+                    skipWatch.current = false;
+                  }, DEFAULTS.watchDebounceMs + 50);
+                }
+              })();
+            }}
           />
         )}
       </div>

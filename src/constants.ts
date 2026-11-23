@@ -56,6 +56,17 @@ export const DEFAULTS = {
    * Feature render tests use this looser ratio.
    */
   effectPixelDiffThreshold: 0.08,
+  /** Palette size when tracing a bitmap into paths. */
+  vectorizeColors: 8,
+  vectorizeColorsMin: 2,
+  vectorizeColorsMax: 32,
+  /**
+   * Trace detail. Higher keeps more vertices; lower simplifies more.
+   * Default is enough for flat-color icons.
+   */
+  vectorizeDetail: 4,
+  vectorizeDetailMin: 0.2,
+  vectorizeDetailMax: 20,
 } as const;
 
 export const FILE_EXTENSION = ".design.json";

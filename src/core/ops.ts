@@ -33,6 +33,7 @@ import { exportFramePngResult, writePngFile } from "./png.js";
 import { parseDocument } from "./schema.js";
 import { frameToSvg } from "./svg.js";
 import { collectNodeWarnings, layoutWarnings, seamNoEffectWarning } from "./warnings.js";
+import { vectorizeImageOp as runVectorizeImage, type VectorizeOptions } from "./vectorize.js";
 import type {
   AddNodeInput,
   BatchExportOptions,
@@ -263,6 +264,15 @@ export async function booleanNodesOp(
   });
 }
 
+export async function vectorizeImageOp(
+  filePath: string,
+  nodeId: string,
+  options: VectorizeOptions = {},
+  returnMode: ReturnMode = "ids",
+) {
+  return runVectorizeImage(filePath, nodeId, options, returnMode);
+}
+
 export async function reorderNodesOp(
   filePath: string,
   ids: string[],
@@ -362,6 +372,9 @@ export async function exportAllOp(filePath: string, options: BatchExportOptions)
   const doc = await openDocumentFile(resolved);
   return exportAllFrames(doc, { ...options, documentPath: resolved });
 }
+
+export type { VectorizeOptions } from "./vectorize.js";
+export { VECTORIZE_MAX_PATHS, VECTORIZE_MAX_SUBPATHS, VECTORIZE_MAX_PATH_CHARS, VectorizeSizeError } from "./vectorize.js";
 
 export function getDefaultExportSize(frame: Frame, size = DEFAULT_EXPORT_SIZE, nodeIds?: string[]) {
   const canvas = exportCanvasBox(frame, nodeIds);

@@ -158,6 +158,43 @@ describe("CLI", () => {
     expect(batch.files).toHaveLength(3);
   });
 
+  it("vectorizes an image node via CLI", async () => {
+    const file = await tempFile("cli-vectorize.design.json");
+    await runCli(["create", file, "--name", "V", "--width", "16", "--height", "16", "--fill", "none"]);
+    await runCli([
+      "add-node",
+      file,
+      "--type",
+      "image",
+      "--src",
+      TINY_RED_PNG,
+      "--x",
+      "0",
+      "--y",
+      "0",
+      "--width",
+      "8",
+      "--height",
+      "8",
+    ]);
+    const nodes = JSON.parse((await runCli(["list-nodes", file])).stdout) as Array<{ id: string; type: string }>;
+    const image = nodes.find((node) => node.type === "image");
+    if (!image) throw new Error("image missing");
+    const result = JSON.parse(
+      (await runCli(["vectorize", file, "--node", image.id, "--colors", "2", "--detail", "8"])).stdout,
+    ) as { ids: Array<{ id: string }> };
+    expect(result.ids[0].id).toMatch(/^group_/);
+    const after = JSON.parse((await runCli(["get-node", file, result.ids[0].id])).stdout) as {
+      type: string;
+      name: string;
+      children: Array<{ type: string }>;
+    };
+    expect(after.type).toBe("group");
+    expect(after.name).toMatch(/\(vector\)/);
+    expect(after.children.length).toBeGreaterThanOrEqual(1);
+    expect(after.children.every((child) => child.type === "path")).toBe(true);
+  });
+
   it("reorders nodes via CLI", async () => {
     const file = await tempFile("cli-reorder.design.json");
     await runCli(["create", file, "--name", "Z", "--width", "40", "--height", "40", "--fill", "none"]);

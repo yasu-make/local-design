@@ -51,6 +51,43 @@ export const TINY_RED_PNG =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 export const TINY_RED_PNG_BYTES = Buffer.from(TINY_RED_PNG.split(",")[1], "base64");
 
+export function rgbaPng(
+  width: number,
+  height: number,
+  paint: (x: number, y: number) => [number, number, number, number],
+): Buffer {
+  const png = new PNG({ width, height });
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = (png.width * y + x) << 2;
+      const [r, g, b, a] = paint(x, y);
+      png.data[i] = r;
+      png.data[i + 1] = g;
+      png.data[i + 2] = b;
+      png.data[i + 3] = a;
+    }
+  }
+  return PNG.sync.write(png);
+}
+
+export function pngDataUrl(bytes: Buffer): string {
+  return `data:image/png;base64,${bytes.toString("base64")}`;
+}
+
+/** 48×48 flat-color icon: red and blue squares, yellow bar, transparent background. */
+export function flatIconPng(): Buffer {
+  return rgbaPng(48, 48, (x, y) => {
+    if (x >= 4 && x < 20 && y >= 4 && y < 20) return [224, 49, 49, 255];
+    if (x >= 24 && x < 40 && y >= 4 && y < 20) return [25, 113, 194, 255];
+    if (x >= 8 && x < 36 && y >= 26 && y < 38) return [240, 192, 48, 255];
+    return [0, 0, 0, 0];
+  });
+}
+
+export function checkerboardPng(size: number): Buffer {
+  return rgbaPng(size, size, (x, y) => ((x + y) % 2 === 0 ? [0, 0, 0, 255] : [255, 255, 255, 255]));
+}
+
 export async function listenApi(
   workspaceRoot: string,
   options?: Pick<LocalServerConfig, "dialogRunner" | "dialogSupport">,

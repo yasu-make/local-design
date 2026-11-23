@@ -637,6 +637,10 @@ button.text-btn {
   font-size: var(--font-size-xs);
 }
 
+.props > .prop-section > .primary {
+  width: 100%;
+}
+
 .stop-row {
   display: flex;
   gap: 6px;
