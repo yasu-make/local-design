@@ -219,7 +219,7 @@ describe("6-7: glass silhouette and seam:false", () => {
     const sample = pngPixel(glass, 154, 135);
     expect(sample.r + sample.g + sample.b).toBeGreaterThan(200);
     const decor = exportDocumentPng(potionDoc({ detail: false, liquidRole: "decor" }));
-    expect(diffPng(glass, decor).ratio).toBeLessThan(0.08);
+    expect(diffPng(glass, decor).mismatch).toBe(0);
   });
 
   it("lets seam:false on a clip group and on its path remove that part's seams", () => {
@@ -260,35 +260,31 @@ describe("6-7: glass silhouette and seam:false", () => {
     expect(diffPng(giftSeams, giftPathOff).mismatch).toBeGreaterThan(0);
   });
 
-  it("draws a thick outline ring around a true hole in the union", () => {
-    const holeDoc = (outer: { x: number; y: number; width: number; height: number }, inner: { x: number; y: number; width: number; height: number }) => {
-      const added = addNodes(createEmptyDocument({ frame: { width: 160, height: 180, fill: "#ffffff" } }), [
-        { type: "ellipse", ...outer, fill: "#4A90D9" },
-        { type: "ellipse", ...inner, fill: "#00ff00" },
-      ]);
-      const loop = booleanNodes(added.document, [added.nodes[0].id, added.nodes[1].id], "subtract");
-      const grouped = groupNodes(loop.document, [loop.node.id]);
-      return updateNodes(grouped.document, [
-        {
-          id: grouped.group.id,
-          patch: { outline: { stroke: "#111111", strokeWidth: 12, strokeLineJoin: "round", detail: false } },
+  it("keeps boolean-subtract handle holes on the main 6px seam, not a thick outline ring", () => {
+    const added = addNodes(createEmptyDocument({ frame: { width: 160, height: 180, fill: "#ffffff" } }), [
+      { type: "ellipse", x: 8, y: 20, width: 56, height: 80, fill: "#f0c14b" },
+      { type: "ellipse", x: 22, y: 36, width: 28, height: 48, fill: "#00ff00" },
+      { type: "ellipse", x: 48, y: 24, width: 88, height: 120, fill: "#f0c14b" },
+    ]);
+    const loop = booleanNodes(added.document, [added.nodes[0].id, added.nodes[1].id], "subtract");
+    const grouped = groupNodes(loop.document, [loop.node.id, added.nodes[2].id]);
+    const doc = updateNodes(grouped.document, [
+      {
+        id: grouped.group.id,
+        patch: {
+          outline: { stroke: "#111111", strokeWidth: 14, strokeLineJoin: "round", detail: true, detailWidth: 6 },
         },
-      ]);
-    };
-    const samples = [
-      { name: "lock", outer: { x: 40, y: 12, width: 80, height: 90 }, inner: { x: 55, y: 28, width: 50, height: 58 }, hole: [80, 50] as const, ring: [62, 50] as const },
-      { name: "trophy", outer: { x: 8, y: 20, width: 56, height: 80 }, inner: { x: 22, y: 36, width: 28, height: 48 }, hole: [36, 60] as const, ring: [28, 60] as const },
-      { name: "bag", outer: { x: 40, y: 8, width: 80, height: 56 }, inner: { x: 55, y: 20, width: 50, height: 32 }, hole: [80, 36] as const, ring: [62, 36] as const },
-    ];
-    for (const sample of samples) {
-      const png = exportDocumentPng(holeDoc(sample.outer, sample.inner));
-      const hole = pngPixel(png, sample.hole[0], sample.hole[1]);
-      expect(hole.r + hole.g + hole.b, sample.name).toBeGreaterThan(600);
-      const ring = pngPixel(png, sample.ring[0], sample.ring[1]);
-      expect(ring.r, sample.name).toBeLessThan(50);
-      expect(ring.g, sample.name).toBeLessThan(50);
-      expect(ring.b, sample.name).toBeLessThan(50);
+      },
+    ]);
+    const png = exportDocumentPng(doc);
+    const seam = pngPixel(png, 24, 60);
+    expect(seam.r).toBeLessThan(50);
+    for (const x of [26, 28, 30, 32, 34, 36]) {
+      const hole = pngPixel(png, x, 60);
+      expect(hole.r + hole.g + hole.b, `x=${x}`).toBeGreaterThan(600);
     }
+    const img = PNG.sync.read(png);
+    expect(countDark(img, 26, 50, 36, 70, 60)).toBeLessThan(80);
   });
 
   it("rotates a clip group around the unclipped content center", () => {
