@@ -27,6 +27,7 @@ interface Props {
   frame: Frame;
   frames: Frame[];
   selectedIds: string[];
+  initialTarget?: "frame" | "selection";
   onClose: () => void;
   onExported: (outPath: string) => void;
   onError: (message: string) => void;
@@ -34,8 +35,10 @@ interface Props {
 
 type Target = "frame" | "selection" | "all";
 
-export function ExportDialog({ filePath, frame, frames, selectedIds, onClose, onExported, onError }: Props) {
-  const [target, setTarget] = useState<Target>("frame");
+export function ExportDialog({ filePath, frame, frames, selectedIds, initialTarget, onClose, onExported, onError }: Props) {
+  const [target, setTarget] = useState<Target>(
+    initialTarget === "selection" && selectedIds.length > 0 ? "selection" : "frame",
+  );
   const [kind, setKind] = useState<"png" | "svg">("png");
   const [size, setSize] = useState(DEFAULT_EXPORT_SIZE);
   const [sizesText, setSizesText] = useState(DEFAULT_EXPORT_SIZES_TEXT);

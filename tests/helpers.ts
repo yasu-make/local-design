@@ -51,6 +51,86 @@ export const TINY_RED_PNG =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 export const TINY_RED_PNG_BYTES = Buffer.from(TINY_RED_PNG.split(",")[1], "base64");
 
+export function rgbaPng(
+  width: number,
+  height: number,
+  paint: (x: number, y: number) => [number, number, number, number],
+): Buffer {
+  const png = new PNG({ width, height });
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = (png.width * y + x) << 2;
+      const [r, g, b, a] = paint(x, y);
+      png.data[i] = r;
+      png.data[i + 1] = g;
+      png.data[i + 2] = b;
+      png.data[i + 3] = a;
+    }
+  }
+  return PNG.sync.write(png);
+}
+
+export function pngDataUrl(bytes: Buffer): string {
+  return `data:image/png;base64,${bytes.toString("base64")}`;
+}
+
+/** 48×48 flat-color icon: red and blue squares, yellow bar, transparent background. */
+export function flatIconPng(): Buffer {
+  return rgbaPng(48, 48, (x, y) => {
+    if (x >= 4 && x < 20 && y >= 4 && y < 20) return [224, 49, 49, 255];
+    if (x >= 24 && x < 40 && y >= 4 && y < 20) return [25, 113, 194, 255];
+    if (x >= 8 && x < 36 && y >= 26 && y < 38) return [240, 192, 48, 255];
+    return [0, 0, 0, 0];
+  });
+}
+
+export function checkerboardPng(size: number): Buffer {
+  return rgbaPng(size, size, (x, y) => ((x + y) % 2 === 0 ? [0, 0, 0, 255] : [255, 255, 255, 255]));
+}
+
+/** Isolated squares that stay separate after 1px underlap, used to trip the size guard. */
+export function isolatedSquaresPng(grid = 28, cell = 5, dot = 1): Buffer {
+  const size = grid * cell;
+  return rgbaPng(size, size, (x, y) => {
+    const lx = x % cell;
+    const ly = y % cell;
+    const inset = Math.floor((cell - dot) / 2);
+    if (lx >= inset && lx < inset + dot && ly >= inset && ly < inset + dot) return [16, 16, 16, 255];
+    return [0, 0, 0, 0];
+  });
+}
+
+/** Grid of solid black/white squares. Each tile is large enough to survive speckle cleanup. */
+export function tiledCheckerPng(tiles: number, tileSize: number): Buffer {
+  const size = tiles * tileSize;
+  return rgbaPng(size, size, (x, y) => {
+    const tx = Math.floor(x / tileSize);
+    const ty = Math.floor(y / tileSize);
+    return (tx + ty) % 2 === 0 ? [0, 0, 0, 255] : [255, 255, 255, 255];
+  });
+}
+
+const STRIPE_COLORS: Array<[number, number, number]> = [
+  [224, 49, 49],
+  [47, 158, 68],
+  [25, 113, 194],
+  [245, 159, 0],
+  [174, 62, 201],
+  [12, 133, 153],
+  [73, 80, 87],
+  [253, 126, 20],
+];
+
+/** Distinct vertical color stripes for palette-size tests. */
+export function stripePng(stripes: number, width = 64, height = 16): Buffer {
+  const count = Math.max(1, Math.min(stripes, STRIPE_COLORS.length));
+  return rgbaPng(width, height, (x) => {
+    const index = Math.min(count - 1, Math.floor((x * count) / width));
+    const [r, g, b] = STRIPE_COLORS[index];
+    return [r, g, b, 255];
+  });
+}
+
 export async function listenApi(
   workspaceRoot: string,
   options?: Pick<LocalServerConfig, "dialogRunner" | "dialogSupport" | "recentPath">,

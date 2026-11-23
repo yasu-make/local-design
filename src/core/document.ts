@@ -849,6 +849,18 @@ export function booleanNodes(
   return { document: commitValid(bumpRevision(next)), node: result };
 }
 
+export function replaceNode(
+  doc: DesignDocument,
+  nodeId: string,
+  replacement: DesignNode,
+): { document: DesignDocument; node: DesignNode } {
+  const next = cloneDocument(doc);
+  const location = findNodeLocation(next, nodeId);
+  if (!location) throw new Error(`Node not found: ${nodeId}`);
+  childrenOf(location.parent)[location.index] = replacement;
+  return { document: commitValid(bumpRevision(next)), node: replacement };
+}
+
 export function frameSpaceOrigin(ancestors: DesignNode[]): { x: number; y: number; rotation: number } {
   const m = ancestorMatrix(ancestors);
   const origin = apply(m, 0, 0);

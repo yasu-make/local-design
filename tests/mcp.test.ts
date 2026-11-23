@@ -420,6 +420,41 @@ describe("MCP server", () => {
     expect(textOf(bad)).toMatch(/Invalid export size/);
   });
 
+  it("vectorizes an image node into a group of paths", async () => {
+    const file = await tempFile("mcp-vectorize.design.json");
+    parseTool(
+      await client.callTool({
+        name: "create_document",
+        arguments: { path: file, name: "V", frame: { width: 16, height: 16, fill: null } },
+      }),
+    );
+    const created = parseTool<{ ids: Array<{ id: string }> }>(
+      await client.callTool({
+        name: "add_nodes",
+        arguments: {
+          path: file,
+          nodes: [{ type: "image", src: TINY_RED_PNG, x: 0, y: 0, width: 8, height: 8 }],
+        },
+      }),
+    );
+    const tools = await client.listTools();
+    const vectorize = tools.tools.find((tool) => tool.name === "vectorize_image");
+    expect(vectorize?.description).toMatch(/path layers/i);
+    const result = parseTool<{ ids: Array<{ id: string }> }>(
+      await client.callTool({
+        name: "vectorize_image",
+        arguments: { path: file, id: created.ids[0].id, colors: 2, detail: 8 },
+      }),
+    );
+    expect(result.ids[0].id).toMatch(/^group_/);
+    const group = parseTool<{ type: string; children: Array<{ type: string }> }>(
+      await client.callTool({ name: "get_node", arguments: { path: file, id: result.ids[0].id } }),
+    );
+    expect(group.type).toBe("group");
+    expect(group.children.length).toBeGreaterThanOrEqual(1);
+    expect(group.children.every((child) => child.type === "path")).toBe(true);
+  });
+
   it("reorders z-index and keeps boolean style from the first operand", async () => {
     const file = await tempFile("mcp-reorder.design.json");
     parseTool(

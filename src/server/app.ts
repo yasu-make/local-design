@@ -9,7 +9,7 @@ import { ExportCollisionError, ExportExistsError, ExportTargetError } from "../c
 import { AssetPathError, readLocalImage, resolveDocumentAssetPath } from "../core/images.js";
 import { loadDocumentFile, saveDocumentFile, serializeDocument } from "../core/io.js";
 import { resolveRealPath } from "../core/paths.js";
-import { exportAllOp, exportPngOp, exportSvgOp, previewPngOp } from "../core/ops.js";
+import { exportAllOp, exportPngOp, exportSvgOp, previewPngOp, previewVectorizeOp, vectorizeImageOp } from "../core/ops.js";
 import { formatValidationError, parseDocument } from "../core/schema.js";
 import { DocumentSessionStore } from "./document-session.js";
 import {
@@ -267,6 +267,46 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
     }
   });
 
+  router.post("/vectorize", async (req, res) => {
+    try {
+      const filePath = requireDocumentPath(req.body.path, config);
+      const nodeId = typeof req.body.id === "string" ? req.body.id : "";
+      if (!nodeId) {
+        res.status(400).json({ error: "id is required" });
+        return;
+      }
+      const result = await vectorizeImageOp(filePath, nodeId, {
+        colors: optionalFiniteNumber(req.body.colors),
+        detail: optionalFiniteNumber(req.body.detail),
+        smooth: optionalFiniteNumber(req.body.smooth),
+        removeBackground: Boolean(req.body.removeBackground),
+      });
+      res.json(result);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.post("/vectorize/preview", async (req, res) => {
+    try {
+      const filePath = requireDocumentPath(req.body.path, config);
+      const nodeId = typeof req.body.id === "string" ? req.body.id : "";
+      if (!nodeId) {
+        res.status(400).json({ error: "id is required" });
+        return;
+      }
+      const result = await previewVectorizeOp(filePath, nodeId, {
+        colors: optionalFiniteNumber(req.body.colors),
+        detail: optionalFiniteNumber(req.body.detail),
+        smooth: optionalFiniteNumber(req.body.smooth),
+        removeBackground: Boolean(req.body.removeBackground),
+      });
+      res.json(result);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
   router.get("/asset", async (req, res) => {
     try {
       const filePath = requireDocumentPath(req.query.file ?? req.query.path, config);
@@ -333,6 +373,15 @@ function dialogDirectory(currentPath: unknown, config: LocalServerConfig): strin
     }
   }
   return config.workspaceRoot;
+}
+
+function optionalFiniteNumber(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return undefined;
 }
 
 function sendError(res: express.Response, error: unknown): void {
