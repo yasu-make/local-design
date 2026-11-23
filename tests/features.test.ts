@@ -8,9 +8,12 @@ import {
   booleanNodes,
   createEmptyDocument,
   createNodeFromInput,
+  deleteFrame,
   duplicateNodes,
   firstFrame,
+  framePlacementToRight,
   groupNodes,
+  uniqueFrameName,
   updateFrame,
   updateNodes,
 } from "../src/core/document.js";
@@ -20,6 +23,7 @@ import { exportDocumentPng, exportFramePng } from "../src/core/png.js";
 import { parseDocument } from "../src/core/schema.js";
 import { documentFrameToSvg, frameToSvg } from "../src/core/svg.js";
 import { PNG } from "pngjs";
+import { DEFAULTS } from "../src/constants.js";
 import { pngPixel, ROOT, TINY_RED_PNG } from "./helpers.js";
 
 function opaqueRedPng(size = 16): Buffer {
@@ -86,6 +90,21 @@ describe("bug B: frame size, background, no extra default frame", () => {
     expect(frame.width).toBe(100);
     expect(frame.height).toBe(120);
     expect(frame.fill).toBeNull();
+  });
+
+  it("adds a uniquely named frame to the right and refuses to delete the last one", () => {
+    const doc = createEmptyDocument();
+    const first = firstFrame(doc);
+    expect(uniqueFrameName(doc)).toBe("Frame 2");
+    expect(framePlacementToRight(doc)).toEqual({ x: first.x + first.width + DEFAULTS.frameGap, y: first.y });
+    const added = addFrame(doc, { name: uniqueFrameName(doc), ...framePlacementToRight(doc) });
+    expect(added.frame.name).toBe("Frame 2");
+    expect(added.frame.x).toBe(first.x + first.width + DEFAULTS.frameGap);
+    const renamed = updateFrame(added.document, added.frame.id, { name: "Banner" });
+    expect(renamed.pages[0].frames[1].name).toBe("Banner");
+    const remaining = deleteFrame(renamed, added.frame.id);
+    expect(remaining.pages[0].frames).toHaveLength(1);
+    expect(() => deleteFrame(remaining, first.id)).toThrow(/last frame/);
   });
 });
 

@@ -53,7 +53,7 @@ export const TINY_RED_PNG_BYTES = Buffer.from(TINY_RED_PNG.split(",")[1], "base6
 
 export async function listenApi(
   workspaceRoot: string,
-  options?: Pick<LocalServerConfig, "dialogRunner" | "dialogSupport">,
+  options?: Pick<LocalServerConfig, "dialogRunner" | "dialogSupport" | "recentPath">,
 ): Promise<{
   url: string;
   token: string;
@@ -66,6 +66,7 @@ export async function listenApi(
     workspaceRoot,
     host: "127.0.0.1",
     port: 0,
+    recentPath: path.join(workspaceRoot, ".test-recent.json"),
     ...options,
   };
   const app = createLocalApp(config);

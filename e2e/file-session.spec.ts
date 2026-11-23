@@ -1,0 +1,133 @@
+import { expect, test, type Page } from "@playwright/test";
+import { mkdir, readFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { addNodes, createEmptyDocument } from "../src/core/document.js";
+import { saveDocumentFile } from "../src/core/io.js";
+import type { DesignDocument } from "../src/core/types.js";
+import { runCli } from "../tests/helpers.js";
+
+async function tempDoc(name: string, doc: DesignDocument): Promise<string> {
+  const dir = path.join(os.tmpdir(), `ld-e2e-session-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+  await mkdir(dir, { recursive: true });
+  const file = path.join(dir, name);
+  await saveDocumentFile(file, doc);
+  return file;
+}
+
+function recentOf(...files: string[]) {
+  return files.map((file) => ({ path: file, name: path.basename(file) }));
+}
+
+async function stubDocumentDialogs(
+  page: Page,
+  options: { newFile?: string; openFile?: string; recent: string[] },
+): Promise<void> {
+  const fulfill = async (file: string) => {
+    const document = JSON.parse(await readFile(file, "utf8")) as DesignDocument;
+    return {
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "ok",
+        handle: `e2e-${path.basename(file)}`,
+        path: file,
+        displayPath: file,
+        document,
+        recent: recentOf(...options.recent),
+      }),
+    };
+  };
+
+  if (options.newFile) {
+    await page.route("**/api/document/new", async (route) => {
+      await route.fulfill(await fulfill(options.newFile!));
+    });
+  }
+  if (options.openFile) {
+    await page.route("**/api/document/open", async (route) => {
+      await route.fulfill(await fulfill(options.openFile!));
+    });
+  }
+  await page.route("**/api/document/open-recent", async (route) => {
+    const body = route.request().postDataJSON() as { path?: string };
+    const file = typeof body.path === "string" ? body.path : "";
+    await route.fulfill(await fulfill(file));
+  });
+}
+
+async function drawRect(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Rectangle" }).click();
+  const frame = page.getByTestId("frame-surface");
+  const box = await frame.boundingBox();
+  if (!box) throw new Error("frame bounding box missing");
+  await page.mouse.move(box.x + 40, box.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 140, box.y + 110);
+  await page.mouse.up();
+}
+
+test("new, open, recent, SSE after switch, and add frame", async ({ page }) => {
+  const blank = createEmptyDocument("Blank");
+  const fileA = await tempDoc("blank.design.json", blank);
+  const marked = addNodes(createEmptyDocument("Other"), [
+    { type: "rect", name: "Marker", x: 20, y: 20, width: 40, height: 30, fill: "#1971C2" },
+  ]);
+  const fileB = await tempDoc("other.design.json", marked.document);
+
+  await stubDocumentDialogs(page, {
+    newFile: fileA,
+    openFile: fileB,
+    recent: [fileA, fileB],
+  });
+
+  await page.goto("/");
+  await page.getByTestId("new-button").click();
+  await expect(page.getByTestId("frame-surface")).toBeVisible();
+  await expect(page.getByTestId("file-name")).toHaveText("blank.design.json");
+  await expect(page.getByTestId("file-name")).toHaveAttribute("title", fileA);
+  await expect(page.locator('[data-testid="layer-panel"] .layer')).toHaveCount(0);
+
+  await drawRect(page);
+  await expect(page.locator("[data-testid^='layer-rect_']")).toHaveCount(1);
+  await expect(page.getByTestId("status-text")).toHaveText(/Saved/, { timeout: 10_000 });
+  const savedA = JSON.parse(await readFile(fileA, "utf8")) as DesignDocument;
+  expect(savedA.pages[0].frames[0].children[0]?.type).toBe("rect");
+
+  await page.getByTestId("open-button").click();
+  await expect(page.getByTestId("file-name")).toHaveText("other.design.json");
+  await expect.poll(() => new URL(page.url()).searchParams.get("file")).toBe(fileB);
+  await expect(page.locator('[data-testid="layer-panel"] input[value="Marker"]')).toBeVisible();
+
+  await runCli([
+    "add-node",
+    fileB,
+    "--type",
+    "ellipse",
+    "--name",
+    "External ellipse",
+    "--x",
+    "80",
+    "--y",
+    "20",
+    "--width",
+    "36",
+    "--height",
+    "36",
+    "--fill",
+    "#E03131",
+  ]);
+  await expect(page.locator('[data-testid="layer-panel"] input[value="External ellipse"]')).toBeVisible({
+    timeout: 10_000,
+  });
+
+  await page.getByTestId("file-name").click();
+  await page.locator('[data-testid="recent-item"][data-recent-path]').filter({ hasText: "blank.design.json" }).click();
+  await expect(page.getByTestId("file-name")).toHaveText("blank.design.json");
+  await expect.poll(() => new URL(page.url()).searchParams.get("file")).toBe(fileA);
+  await expect(page.locator("[data-testid^='layer-rect_']")).toHaveCount(1);
+
+  await page.getByTestId("add-frame").click();
+  await expect(page.getByTestId("frame-list")).toContainText("Frame 2");
+  await expect(page.locator(".frame-tab")).toHaveCount(2);
+});

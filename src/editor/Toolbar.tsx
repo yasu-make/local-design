@@ -2,6 +2,8 @@ import {
   Circle,
   Copy,
   Download,
+  FilePlus,
+  FolderOpen,
   Group,
   Image as ImageIcon,
   Minus,
@@ -15,7 +17,9 @@ import {
   Ungroup,
   type LucideIcon,
 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { Tool } from "./App";
+import type { RecentFile } from "./api";
 import { COPY } from "./copy";
 import { IconButton } from "./IconButton";
 
@@ -32,6 +36,7 @@ const tools: Array<{ id: Tool; label: string; shortcut?: string; icon: LucideIco
 interface Props {
   tool: Tool;
   filePath: string;
+  recent: RecentFile[];
   canUndo: boolean;
   canRedo: boolean;
   onTool: (tool: Tool) => void;
@@ -42,11 +47,20 @@ interface Props {
   onUngroup: () => void;
   onDuplicate: () => void;
   onExport: () => void;
+  onNew: () => void;
+  onOpen: () => void;
+  onOpenRecent: (path: string) => void;
+}
+
+export function fileNameOf(filePath: string): string {
+  const parts = filePath.split(/[/\\]/);
+  return parts[parts.length - 1] || filePath;
 }
 
 export function Toolbar({
   tool,
   filePath,
+  recent,
   canUndo,
   canRedo,
   onTool,
@@ -57,10 +71,21 @@ export function Toolbar({
   onUngroup,
   onDuplicate,
   onExport,
+  onNew,
+  onOpen,
+  onOpenRecent,
 }: Props) {
   return (
     <header className="toolbar">
       <span className="brand">{COPY.brand}</span>
+      <div className="group">
+        <IconButton label={COPY.new} data-testid="new-button" onClick={onNew}>
+          <FilePlus size={16} strokeWidth={1.75} aria-hidden />
+        </IconButton>
+        <IconButton label={COPY.open} data-testid="open-button" onClick={onOpen}>
+          <FolderOpen size={16} strokeWidth={1.75} aria-hidden />
+        </IconButton>
+      </div>
       <div className="group">
         {tools.map((item) => {
           const Icon = item.icon;
@@ -103,9 +128,80 @@ export function Toolbar({
           <Download size={16} strokeWidth={1.75} aria-hidden />
         </IconButton>
       </div>
-      <span className="file" title={filePath} data-testid="file-path" data-doc-content>
-        {filePath}
-      </span>
+      <RecentMenu filePath={filePath} recent={recent} onOpenRecent={onOpenRecent} />
     </header>
+  );
+}
+
+function RecentMenu({
+  filePath,
+  recent,
+  onOpenRecent,
+}: {
+  filePath: string;
+  recent: RecentFile[];
+  onOpenRecent: (path: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: PointerEvent) => {
+      if (root.current && !root.current.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointer);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onPointer);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className="file-menu" ref={root}>
+      <button
+        type="button"
+        className="file"
+        title={filePath}
+        data-testid="file-name"
+        data-doc-content
+        aria-label={COPY.currentFile}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {fileNameOf(filePath)}
+      </button>
+      {open ? (
+        <ul className="recent-menu" data-testid="recent-list" role="listbox">
+          {recent.length === 0 ? (
+            <li className="recent-empty">{COPY.noRecent}</li>
+          ) : (
+            recent.map((item) => (
+              <li key={item.path}>
+                <button
+                  type="button"
+                  className={item.path === filePath ? "active" : ""}
+                  title={item.path}
+                  data-testid="recent-item"
+                  data-recent-path={item.path}
+                  data-doc-content
+                  onClick={() => {
+                    setOpen(false);
+                    if (item.path !== filePath) onOpenRecent(item.path);
+                  }}
+                >
+                  {item.name}
+                </button>
+              </li>
+            ))
+          )}
+        </ul>
+      ) : null}
+    </div>
   );
 }
