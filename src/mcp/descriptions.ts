@@ -19,10 +19,10 @@ export const TOOL_DESCRIPTIONS = {
   add_frame: "Add a frame. Defaults 800x600 and #ffffff.",
   update_frame: "Patch a frame by id: name, x, y, width, height, fill.",
   export_png:
-    "Export PNG. warnings are near_edge/off_center objects. unchangedSincePrevious is true when the file hash matches.",
+    "Export PNG. size is Figma-style 2x / 0.5x / 64w / 128h (default 1x), uniform scale, returns width/height/scale. ids crops to the selection visual bounds (stroke/effects/group transforms), not the frame. warnings are near_edge/off_center. unchangedSincePrevious is true when the file hash matches.",
   export_svg:
-    "Export SVG. warnings are near_edge/off_center objects. unchangedSincePrevious is true when the file hash matches.",
+    "Export SVG. Size does not affect SVG. ids crops to the selection visual bounds, not the frame. warnings are near_edge/off_center objects. unchangedSincePrevious is true when the file hash matches.",
   export_all:
-    "Batch-export frames. formats default png; scales default [1]. Pattern {name}@{scale}x.{ext}. Each file has unchangedSincePrevious.",
+    "Batch-export frames. formats default png; sizes default [1x, 2x] (2x / 0.5x / 64w / 128h). SVG is one file per frame, size ignored. Pattern {name}@{size}.{ext}. Duplicate filenames error. Each file has unchangedSincePrevious.",
   help: "Recipes for coordinates, gradients, effects, shine, clip, outline, responses, export. Omit topic for the list.",
 } as const;

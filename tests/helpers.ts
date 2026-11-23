@@ -51,7 +51,10 @@ export const TINY_RED_PNG =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 export const TINY_RED_PNG_BYTES = Buffer.from(TINY_RED_PNG.split(",")[1], "base64");
 
-export async function listenApi(workspaceRoot: string): Promise<{
+export async function listenApi(
+  workspaceRoot: string,
+  options?: Pick<LocalServerConfig, "dialogRunner" | "dialogSupport">,
+): Promise<{
   url: string;
   token: string;
   port: number;
@@ -63,6 +66,7 @@ export async function listenApi(workspaceRoot: string): Promise<{
     workspaceRoot,
     host: "127.0.0.1",
     port: 0,
+    ...options,
   };
   const app = createLocalApp(config);
   const server = http.createServer(app);

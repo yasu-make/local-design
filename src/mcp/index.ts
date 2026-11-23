@@ -428,14 +428,14 @@ server.registerTool(
       outPath: z.string(),
       frameId: z.string().optional(),
       ids: z.array(z.string()).optional(),
-      scale: z.number().optional(),
+      size: z.string().optional(),
       transparent: z.boolean().optional(),
       assetRoots: z.array(z.string()).optional(),
     },
   },
-  async ({ path: filePath, outPath, frameId, ids, scale, transparent, assetRoots }) => {
+  async ({ path: filePath, outPath, frameId, ids, size, transparent, assetRoots }) => {
     try {
-      return ok(await exportPngOp(filePath, outPath, { frameId, ids, scale, transparent, assetRoots }));
+      return ok(await exportPngOp(filePath, outPath, { frameId, ids, size, transparent, assetRoots }));
     } catch (error) {
       return fail(error);
     }
@@ -474,17 +474,17 @@ server.registerTool(
       path: z.string(),
       outDir: z.string(),
       formats: z.array(z.enum(["png", "svg"])).optional(),
-      scales: z.array(z.number()).optional(),
+      sizes: z.array(z.string()).optional(),
       frameIds: z.array(z.string()).optional(),
       pattern: z.string().optional(),
       transparent: z.boolean().optional(),
       assetRoots: z.array(z.string()).optional(),
     },
   },
-  async ({ path: filePath, outDir, formats, scales, frameIds, pattern, transparent, assetRoots }) => {
+  async ({ path: filePath, outDir, formats, sizes, frameIds, pattern, transparent, assetRoots }) => {
     try {
       return ok(
-        await exportAllOp(filePath, { outDir, formats, scales, frameIds, pattern, transparent, assetRoots }),
+        await exportAllOp(filePath, { outDir, formats, sizes, frameIds, pattern, transparent, assetRoots }),
       );
     } catch (error) {
       return fail(error);

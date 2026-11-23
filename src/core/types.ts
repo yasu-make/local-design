@@ -269,7 +269,8 @@ export interface NodePatch {
 export interface ExportOptions {
   frameId?: string;
   nodeIds?: string[];
-  scale?: number;
+  /** Figma-style size: `2x`, `0.5x`, `64w`, `128h`. */
+  size?: string;
   transparent?: boolean;
   outPath: string;
 }
@@ -277,13 +278,16 @@ export interface ExportOptions {
 export interface BatchExportOptions {
   outDir: string;
   formats?: Array<"png" | "svg">;
-  scales?: number[];
+  /** Figma-style sizes: `2x`, `0.5x`, `64w`, `128h`. */
+  sizes?: string[];
   frameIds?: string[];
-  /** Tokens: {name} {id} {scale} {ext} {index} */
+  /** Tokens: {name} {id} {size} {scale} {ext} {index} */
   pattern?: string;
   transparent?: boolean;
   /** Extra directories CLI/MCP export may read images from. The HTTP asset route ignores this. */
   assetRoots?: string[];
+  /** CLI/MCP overwrite existing files. HTTP export uses confirmation instead. */
+  overwrite?: boolean;
 }
 
 export interface FrameInput {

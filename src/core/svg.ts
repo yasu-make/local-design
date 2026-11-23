@@ -1,5 +1,6 @@
 import { DEFAULTS } from "../constants.js";
 import { ancestorTransformAttr, nodeTransformAttr, requireFrame } from "./document.js";
+import { exportCanvasBox, selectedSubtree } from "./export-bounds.js";
 import { effectsFilterXml } from "./effects.js";
 import { browserImageHref, isDataUrl, isFileUrl, isRemoteUrl } from "./image-href.js";
 import { clipElementForNode, clipPathShape, pathDBounds } from "./path-shape.js";
@@ -431,28 +432,13 @@ function filterExtent(node: DesignNode): { width: number; height: number } {
   return { width, height };
 }
 
-function selectedSubtree(
-  frame: Frame,
-  nodeIds: string[],
-): Array<{ node: DesignNode; ancestors: DesignNode[] }> {
-  const idSet = new Set(nodeIds);
-  const out: Array<{ node: DesignNode; ancestors: DesignNode[] }> = [];
-  const walk = (nodes: DesignNode[], ancestors: DesignNode[]) => {
-    for (const node of nodes) {
-      if (idSet.has(node.id)) out.push({ node, ancestors });
-      else if (node.type === "group") walk(node.children, [...ancestors, node]);
-    }
-  };
-  walk(frame.children, []);
-  return out;
-}
-
 export function frameInnerSvg(frame: Frame, options: SvgRenderOptions = {}): string {
   const ctx = new SvgRenderContext(options);
   const interactive = options.interactive ?? false;
-  const transparent = isExportTransparent(frame, options.transparent);
+  const selection = Boolean(options.selectionOnly?.length);
+  const transparent = selection || isExportTransparent(frame, options.transparent);
   const background =
-    !transparent && frame.fill
+    !selection && !transparent && frame.fill
       ? `<rect data-frame-bg="true" x="0" y="0" width="${frame.width}" height="${frame.height}" fill="${escapeXml(frame.fill)}" shape-rendering="crispEdges"/>`
       : "";
   let body = "";
@@ -474,7 +460,9 @@ export function frameInnerSvg(frame: Frame, options: SvgRenderOptions = {}): str
 
 export function frameToSvg(frame: Frame, options: SvgRenderOptions = {}): string {
   const inner = frameInnerSvg(frame, options);
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" overflow="visible" width="${frame.width}" height="${frame.height}" viewBox="0 0 ${frame.width} ${frame.height}">${inner}</svg>\n`;
+  const box = exportCanvasBox(frame, options.selectionOnly);
+  const overflow = options.selectionOnly?.length ? "hidden" : "visible";
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" overflow="${overflow}" width="${box.width}" height="${box.height}" viewBox="${box.minX} ${box.minY} ${box.width} ${box.height}">${inner}</svg>\n`;
 }
 
 export function documentFrameToSvg(
@@ -485,10 +473,14 @@ export function documentFrameToSvg(
   return frameToSvg(frame, options);
 }
 
-export function svgRootAttributes(frame: Frame): { width: number; height: number; viewBox: string } {
+export function svgRootAttributes(
+  frame: Frame,
+  nodeIds?: string[],
+): { width: number; height: number; viewBox: string } {
+  const box = exportCanvasBox(frame, nodeIds);
   return {
-    width: frame.width,
-    height: frame.height,
-    viewBox: `0 0 ${frame.width} ${frame.height}`,
+    width: box.width,
+    height: box.height,
+    viewBox: `${box.minX} ${box.minY} ${box.width} ${box.height}`,
   };
 }

@@ -69,7 +69,7 @@ test("editor chrome has no Japanese, including with Japanese document content", 
   await expect(page.getByTestId(`layer-name-${seeded.nodes[0].id}`)).toHaveValue("矩形");
   expect(await japaneseInChrome(page)).toEqual([]);
 
-  await page.getByRole("button", { name: "Export" }).click();
-  await expect(page.getByRole("heading", { name: "Export" })).toBeVisible();
+  await page.getByTestId("export-button").click();
+  await expect(page.getByTestId("export-dialog").getByRole("heading", { name: "Export" })).toBeVisible();
   expect(await japaneseInChrome(page)).toEqual([]);
 });

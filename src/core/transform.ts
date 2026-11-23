@@ -124,9 +124,9 @@ export function nodePivot(node: DesignNode): { x: number; y: number } {
   return { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
 }
 
-type Box = { minX: number; minY: number; maxX: number; maxY: number };
+export type Box = { minX: number; minY: number; maxX: number; maxY: number };
 
-function transformBox(box: Box, matrix: Affine): Box {
+export function transformBox(box: Box, matrix: Affine): Box {
   const corners = [
     apply(matrix, box.minX, box.minY),
     apply(matrix, box.maxX, box.minY),

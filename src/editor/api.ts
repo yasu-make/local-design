@@ -25,6 +25,16 @@ async function readError(res: Response, fallback: string): Promise<string> {
   return body.error ?? fallback;
 }
 
+export class ExportExistsHttpError extends Error {
+  readonly files: string[];
+
+  constructor(message: string, files: string[]) {
+    super(message);
+    this.name = "ExportExistsHttpError";
+    this.files = files;
+  }
+}
+
 export async function fetchDocument(file: string): Promise<{ path: string; document: DesignDocument }> {
   const res = await fetch(`/api/document?file=${encodeURIComponent(file)}`, { headers: apiHeaders() });
   if (res.status === 404) {
@@ -47,15 +57,85 @@ export async function putDocument(file: string, document: DesignDocument): Promi
   if (!res.ok) throw new Error(body.error ?? COPY.saveFailedShort);
 }
 
+export async function fetchExportDialogSupport(): Promise<{ saveFile: boolean; folder: boolean }> {
+  const res = await fetch("/api/export/dialog", { headers: apiHeaders() });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error ?? COPY.exportFailed);
+  return body as { saveFile: boolean; folder: boolean };
+}
+
+export type ChooseDestinationResult =
+  | { status: "ok"; handle: string; displayPath: string }
+  | { status: "cancel" }
+  | { status: "unsupported" };
+
+export async function chooseExportFile(payload: {
+  path: string;
+  defaultName: string;
+}): Promise<ChooseDestinationResult> {
+  const res = await fetch("/api/export/choose-file", {
+    method: "POST",
+    headers: apiHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify(payload),
+  });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error ?? COPY.exportFailed);
+  return body as ChooseDestinationResult;
+}
+
+export async function chooseExportFolder(payload: { path: string }): Promise<ChooseDestinationResult> {
+  const res = await fetch("/api/export/choose-folder", {
+    method: "POST",
+    headers: apiHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify(payload),
+  });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error ?? COPY.exportFailed);
+  return body as ChooseDestinationResult;
+}
+
+export async function previewExport(payload: {
+  path: string;
+  frameId?: string;
+  nodeIds?: string[];
+  size?: string;
+  transparent?: boolean;
+}): Promise<{ blob: Blob; width: number; height: number; scale: number; size: string }> {
+  const res = await fetch("/api/export/preview", {
+    method: "POST",
+    headers: apiHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ ...payload, ids: payload.nodeIds }),
+  });
+  if (!res.ok) throw new Error(await readError(res, COPY.exportFailed));
+  const blob = await res.blob();
+  return {
+    blob,
+    width: Number(res.headers.get("X-Export-Width") ?? 0),
+    height: Number(res.headers.get("X-Export-Height") ?? 0),
+    scale: Number(res.headers.get("X-Export-Scale") ?? 1),
+    size: res.headers.get("X-Export-Size") ?? "",
+  };
+}
+
+async function parseExportResponse(res: Response): Promise<unknown> {
+  const body = await res.json().catch(() => ({}));
+  if (res.status === 409 && body && typeof body === "object" && body.code === "exists") {
+    throw new ExportExistsHttpError(body.error ?? COPY.exportFailed, Array.isArray(body.files) ? body.files : []);
+  }
+  if (!res.ok) throw new Error(body.error ?? COPY.exportFailed);
+  return body;
+}
+
 export async function exportViaApi(
   kind: "png" | "svg",
   payload: {
     path: string;
-    outPath: string;
+    handle: string;
     frameId?: string;
     nodeIds?: string[];
-    scale?: number;
+    size?: string;
     transparent?: boolean;
+    overwrite?: boolean;
   },
 ): Promise<{ outPath: string }> {
   const res = await fetch(`/api/export/${kind}`, {
@@ -63,28 +143,25 @@ export async function exportViaApi(
     headers: apiHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ ...payload, ids: payload.nodeIds }),
   });
-  const body = await res.json();
-  if (!res.ok) throw new Error(body.error ?? COPY.exportFailed);
-  return body;
+  return (await parseExportResponse(res)) as { outPath: string };
 }
 
 export async function exportAllViaApi(payload: {
   path: string;
-  outDir: string;
+  handle: string;
   formats?: Array<"png" | "svg">;
-  scales?: number[];
+  sizes?: string[];
   frameIds?: string[];
   pattern?: string;
   transparent?: boolean;
+  overwrite?: boolean;
 }): Promise<{ files: Array<{ outPath: string }> }> {
   const res = await fetch("/api/export/all", {
     method: "POST",
     headers: apiHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
   });
-  const body = await res.json();
-  if (!res.ok) throw new Error(body.error ?? COPY.exportFailed);
-  return body;
+  return (await parseExportResponse(res)) as { files: Array<{ outPath: string }> };
 }
 
 export function watchDocument(file: string, onChange: () => void): () => void {

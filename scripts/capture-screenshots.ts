@@ -50,7 +50,7 @@ const added = addNodes(doc, [
   },
 ]);
 await saveDocumentFile(file, added.document);
-await exportPngOp(file, path.join(outDir, "exported-demo.png"), { scale: 1 });
+await exportPngOp(file, path.join(outDir, "exported-demo.png"), { size: "1x" });
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });

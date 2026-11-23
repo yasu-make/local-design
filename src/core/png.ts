@@ -1,7 +1,9 @@
 import { writeFile } from "node:fs/promises";
 import { Resvg } from "@resvg/resvg-js";
 import { requireFrame } from "./document.js";
+import { exportCanvasBox } from "./export-bounds.js";
 import { isExportTransparent } from "./export-flags.js";
+import { DEFAULT_EXPORT_SIZE, resolveExportSize, type ResolvedExportSize } from "./export-size.js";
 import { embedFrameImages } from "./images.js";
 import { frameToSvg } from "./svg.js";
 import type { DesignDocument, Frame } from "./types.js";
@@ -11,15 +13,20 @@ export { isExportTransparent } from "./export-flags.js";
 export interface PngExportOptions {
   frameId?: string;
   nodeIds?: string[];
-  scale?: number;
+  size?: string;
   transparent?: boolean;
   documentPath?: string;
   assetRoots?: string[];
 }
 
+export interface PngExportResult {
+  png: Buffer;
+  size: ResolvedExportSize;
+}
+
 export function rasterizeSvg(svg: string, scale = 1, background?: string): Buffer {
   const resvg = new Resvg(svg, {
-    fitTo: scale === 1 ? { mode: "original" } : { mode: "zoom", value: scale },
+    fitTo: { mode: "zoom", value: scale },
     background,
     font: {
       loadSystemFonts: true,
@@ -29,9 +36,11 @@ export function rasterizeSvg(svg: string, scale = 1, background?: string): Buffe
   return Buffer.from(resvg.render().asPng());
 }
 
-export function exportFramePng(frame: Frame, options: PngExportOptions = {}): Buffer {
-  const scale = options.scale ?? 1;
-  const transparent = isExportTransparent(frame, options.transparent);
+export function exportFramePngResult(frame: Frame, options: PngExportOptions = {}): PngExportResult {
+  const selection = Boolean(options.nodeIds?.length);
+  const canvas = exportCanvasBox(frame, options.nodeIds);
+  const resolved = resolveExportSize(options.size ?? DEFAULT_EXPORT_SIZE, canvas.width, canvas.height);
+  const transparent = selection || isExportTransparent(frame, options.transparent);
   const svg = frameToSvg(frame, {
     transparent,
     selectionOnly: options.nodeIds,
@@ -39,7 +48,12 @@ export function exportFramePng(frame: Frame, options: PngExportOptions = {}): Bu
     imageHrefMode: "embed",
   });
   const background = transparent ? undefined : (frame.fill ?? undefined);
-  return rasterizeSvg(svg, scale, background);
+  const png = rasterizeSvg(svg, resolved.scale, background);
+  return { png, size: resolved };
+}
+
+export function exportFramePng(frame: Frame, options: PngExportOptions = {}): Buffer {
+  return exportFramePngResult(frame, options).png;
 }
 
 export async function exportFramePngAsync(frame: Frame, options: PngExportOptions = {}): Promise<Buffer> {

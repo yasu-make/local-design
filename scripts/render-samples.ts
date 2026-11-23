@@ -269,31 +269,31 @@ function effectsDoc(): DesignDocument {
   ]).document;
 }
 
-async function writeSample(name: string, doc: DesignDocument, scales: number[] = [1]): Promise<void> {
+async function writeSample(name: string, doc: DesignDocument, sizes: string[] = ["1x"]): Promise<void> {
   const frame = firstFrame(doc);
   const svg = frameToSvg(frame, { transparent: frame.fill === null });
   await writeFile(path.join(OUT, `${name}.svg`), svg);
-  for (const scale of scales) {
-    const png = exportFramePng(frame, { scale, transparent: frame.fill === null });
-    const suffix = scale === 1 ? "" : `@${scale}x`;
+  for (const size of sizes) {
+    const png = exportFramePng(frame, { size, transparent: frame.fill === null });
+    const suffix = size === "1x" ? "" : `@${size}`;
     await writeFile(path.join(OUT, `${name}${suffix}.png`), png);
   }
 }
 
-const docs: Array<[string, DesignDocument, number[]]> = [
-  ["gem", gemDoc(), [1, 2]],
-  ["coin", coinDoc(), [1, 2]],
-  ["heart", heartDoc(), [1, 2]],
-  ["star", starDoc(), [1, 2]],
-  ["energy", boltDoc(), [1, 2]],
-  ["gradients", gradientsDoc(), [1, 2]],
-  ["effects", effectsDoc(), [1, 2]],
-  ["shine", shineDoc(), [1, 2]],
+const docs: Array<[string, DesignDocument, string[]]> = [
+  ["gem", gemDoc(), ["1x", "2x"]],
+  ["coin", coinDoc(), ["1x", "2x"]],
+  ["heart", heartDoc(), ["1x", "2x"]],
+  ["star", starDoc(), ["1x", "2x"]],
+  ["energy", boltDoc(), ["1x", "2x"]],
+  ["gradients", gradientsDoc(), ["1x", "2x"]],
+  ["effects", effectsDoc(), ["1x", "2x"]],
+  ["shine", shineDoc(), ["1x", "2x"]],
 ];
 
 await mkdir(OUT, { recursive: true });
-for (const [name, doc, scales] of docs) {
-  await writeSample(name, doc, scales);
+for (const [name, doc, sizes] of docs) {
+  await writeSample(name, doc, sizes);
 }
 
 const v01 = await loadDocumentFile(path.join(ROOT, "fixtures/render.design.json"));

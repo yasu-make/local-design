@@ -25,7 +25,7 @@ async function compareRender(page: import("@playwright/test").Page, doc: DesignD
   const canvasPng = await surface.screenshot({ type: "png", scale: "css" });
   const outPng = path.join(path.dirname(file), "export.png");
   const outSvg = path.join(path.dirname(file), "export.svg");
-  await runCli(["export-png", file, "--out", outPng, "--scale", "1"]);
+  await runCli(["export-png", file, "--out", outPng, "--size", "1x"]);
   await runCli(["export-svg", file, "--out", outSvg]);
   const exportedPng = await readFile(outPng);
   const svg = await readFile(outSvg, "utf8");
