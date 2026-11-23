@@ -2,15 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ContextMenuActionId, ContextMenuEntry } from "./contextMenuItems";
 
-export {
-  contextMenuItems,
-  platformModKey,
-  type ContextMenuActionId,
-  type ContextMenuEntry,
-  type ContextMenuState,
-} from "./contextMenuItems";
-
-export type ContextMenuResolution = { kind: "native" } | { kind: "open"; nodeId: string | null };
+type ContextMenuResolution = { kind: "native" } | { kind: "open"; nodeId: string | null };
 
 export function resolveContextMenuEvent(target: EventTarget | null): ContextMenuResolution {
   if (!(target instanceof Element)) return { kind: "native" };
@@ -21,7 +13,7 @@ export function resolveContextMenuEvent(target: EventTarget | null): ContextMenu
   return { kind: "open", nodeId: nodeIdFromContextMenuTarget(target) };
 }
 
-export function isNativeContextMenuField(target: EventTarget | null): boolean {
+function isNativeContextMenuField(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   return Boolean(target.closest("input, textarea, select, [contenteditable='true'], [contenteditable='']"));
 }
@@ -69,10 +61,6 @@ export function ContextMenu({ x, y, items, onClose, onAction }: Props) {
     nextY = Math.min(Math.max(pad, nextY), Math.max(pad, window.innerHeight - rect.height - pad));
     setPos({ x: nextX, y: nextY });
   }, [x, y, items]);
-
-  useEffect(() => {
-    setActiveIndex(enabledIndexes[0] ?? 0);
-  }, [enabledIndexes]);
 
   useEffect(() => {
     menuRef.current?.focus();

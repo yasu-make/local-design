@@ -37,13 +37,13 @@ import {
   watchDocument,
 } from "./api";
 import { Canvas, type SelectedItem } from "./Canvas";
+import { ContextMenu, resolveContextMenuEvent } from "./ContextMenu";
 import {
-  ContextMenu,
   contextMenuItems,
   platformModKey,
-  resolveContextMenuEvent,
   type ContextMenuActionId,
-} from "./ContextMenu";
+  type ContextMenuEntry,
+} from "./contextMenuItems";
 import {
   canvasHitFromElement,
   editorCursor,
@@ -67,6 +67,13 @@ import { COPY } from "./copy";
 import { LayerPanel } from "./LayerPanel";
 import { PropertyPanel, type VectorizePanelOptions } from "./PropertyPanel";
 import { Toolbar } from "./Toolbar";
+
+const BOOLEAN_ACTIONS: Partial<Record<ContextMenuActionId, BooleanOp>> = {
+  booleanUnion: "union",
+  booleanSubtract: "subtract",
+  booleanIntersect: "intersect",
+  booleanExclude: "exclude",
+};
 
 export type Tool = "select" | "rect" | "ellipse" | "line" | "path" | "text" | "image";
 
@@ -128,7 +135,12 @@ export function App() {
   const [pathVertices, setPathVertices] = useState<PathVertex[]>([]);
   const [editingText, setEditingText] = useState<{ id: string; value: string } | null>(null);
   const [conflict, setConflict] = useState(false);
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; selectedIds: string[] } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    selectedIds: string[];
+    items: ContextMenuEntry[];
+  } | null>(null);
   const [hover, setHover] = useState<HoverTarget>({ type: "empty" });
   const [activeInteraction, setActiveInteraction] = useState<ActiveInteraction | null>(null);
   const interaction = useRef<Interaction | null>(null);
@@ -306,36 +318,41 @@ export function App() {
   const runContextMenuAction = (id: ContextMenuActionId, ids: string[]) => {
     const current = docRef.current;
     const currentHistory = historyRef.current;
-    if (!current) return;
-    const applyBoolean = (op: BooleanOp) => {
+    if (!current || !currentHistory) return;
+    const patchEach = (patch: (node: DesignNode) => Partial<DesignNode>) =>
+      commit(
+        updateNodes(
+          current,
+          ids.flatMap((nodeId) => {
+            const node = findNode(current, nodeId);
+            return node ? [{ id: nodeId, patch: patch(node) }] : [];
+          }),
+        ),
+      );
+    const booleanOp = BOOLEAN_ACTIONS[id];
+    if (booleanOp) {
       try {
-        const { document, node } = booleanNodes(current, ids, op);
+        const { document, node } = booleanNodes(current, ids, booleanOp);
         commit(document);
         setSelectedIds([node.id]);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       }
-    };
+      return;
+    }
     switch (id) {
       case "undo":
-        if (!currentHistory) return;
-        setDoc(cloneDocument(currentHistory.undo()));
-        setDirty(true);
-        return;
       case "redo":
-        if (!currentHistory) return;
-        setDoc(cloneDocument(currentHistory.redo()));
+        setDoc(cloneDocument(id === "undo" ? currentHistory.undo() : currentHistory.redo()));
         setDirty(true);
         return;
       case "duplicate": {
-        if (ids.length === 0) return;
         const { document, nodes } = duplicateNodes(current, ids);
         commit(document);
         setSelectedIds(nodes.map((node) => node.id));
         return;
       }
       case "group": {
-        if (ids.length === 0) return;
         const { document, group } = groupNodes(current, ids);
         commit(document);
         setSelectedIds([group.id]);
@@ -344,74 +361,34 @@ export function App() {
       case "ungroup": {
         let next = current;
         for (const nodeId of ids) {
-          const node = findNode(next, nodeId);
-          if (node?.type === "group") next = ungroupNode(next, nodeId);
+          if (findNode(next, nodeId)?.type === "group") next = ungroupNode(next, nodeId);
         }
         if (next !== current) commit(next);
         return;
       }
       case "bringForward":
-        if (ids.length === 0) return;
-        commit(reorderNodes(current, ids, { to: "forward" }));
-        return;
       case "sendBackward":
-        if (ids.length === 0) return;
-        commit(reorderNodes(current, ids, { to: "backward" }));
+        commit(reorderNodes(current, ids, { to: id === "bringForward" ? "forward" : "backward" }));
         return;
       case "flipHorizontal":
-        commit(
-          updateNodes(
-            current,
-            ids.flatMap((nodeId) => {
-              const node = findNode(current, nodeId);
-              if (!node) return [];
-              return [{ id: nodeId, patch: { scaleX: -(node.scaleX ?? 1) } }];
-            }),
-          ),
-        );
+        patchEach((node) => ({ scaleX: -(node.scaleX ?? 1) }));
         return;
       case "flipVertical":
-        commit(
-          updateNodes(
-            current,
-            ids.flatMap((nodeId) => {
-              const node = findNode(current, nodeId);
-              if (!node) return [];
-              return [{ id: nodeId, patch: { scaleY: -(node.scaleY ?? 1) } }];
-            }),
-          ),
-        );
+        patchEach((node) => ({ scaleY: -(node.scaleY ?? 1) }));
         return;
       case "vectorize":
         setVectorizePreviewing(true);
         requestAnimationFrame(() => document.getElementById("prop-vectorize-colors")?.focus());
         return;
-      case "booleanUnion":
-        applyBoolean("union");
-        return;
-      case "booleanSubtract":
-        applyBoolean("subtract");
-        return;
-      case "booleanIntersect":
-        applyBoolean("intersect");
-        return;
-      case "booleanExclude":
-        applyBoolean("exclude");
-        return;
       case "hide":
-        commit(updateNodes(current, ids.map((nodeId) => ({ id: nodeId, patch: { visible: false } }))));
-        return;
       case "show":
-        commit(updateNodes(current, ids.map((nodeId) => ({ id: nodeId, patch: { visible: true } }))));
+        patchEach(() => ({ visible: id === "show" }));
         return;
       case "lock":
-        commit(updateNodes(current, ids.map((nodeId) => ({ id: nodeId, patch: { locked: true } }))));
-        return;
       case "unlock":
-        commit(updateNodes(current, ids.map((nodeId) => ({ id: nodeId, patch: { locked: false } }))));
+        patchEach(() => ({ locked: id === "lock" }));
         return;
       case "delete":
-        if (ids.length === 0) return;
         commit(deleteNodes(current, ids));
         setSelectedIds([]);
         return;
@@ -434,7 +411,19 @@ export function App() {
       nextSelected = [];
     }
     setSelectedIds(nextSelected);
-    setContextMenu({ x: event.clientX, y: event.clientY, selectedIds: nextSelected });
+    if (!doc || !history) return;
+    setContextMenu({
+      x: event.clientX,
+      y: event.clientY,
+      selectedIds: nextSelected,
+      items: contextMenuItems({
+        document: doc,
+        selectedIds: nextSelected,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        modKey: platformModKey(),
+      }),
+    });
   };
 
   const finishDrag = (next: DesignDocument) => {
@@ -1079,13 +1068,7 @@ export function App() {
         <ContextMenu
           x={contextMenu.x}
           y={contextMenu.y}
-          items={contextMenuItems({
-            document: doc,
-            selectedIds: contextMenu.selectedIds,
-            canUndo: history.canUndo,
-            canRedo: history.canRedo,
-            modKey: platformModKey(),
-          })}
+          items={contextMenu.items}
           onClose={() => setContextMenu(null)}
           onAction={(id) => {
             const ids = contextMenu.selectedIds;

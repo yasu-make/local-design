@@ -50,8 +50,6 @@ export interface ContextMenuState {
 type SectionId = "history" | "edit" | "boolean" | "arrange" | "transform" | "visibility" | "delete" | "export";
 
 interface MenuContext {
-  document: DesignDocument;
-  selectedIds: string[];
   nodes: DesignNode[];
   selection: boolean;
   canUndo: boolean;
@@ -70,7 +68,8 @@ type MenuItemDef = {
   section: SectionId;
   label: (ctx: MenuContext) => string;
   shortcut?: (ctx: MenuContext) => string | undefined;
-  visible: (ctx: MenuContext) => boolean;
+  /** Defaults to always visible. */
+  visible?: (ctx: MenuContext) => boolean;
   disabled?: (ctx: MenuContext) => boolean;
 };
 
@@ -95,7 +94,6 @@ const MENU_ITEMS: MenuItemDef[] = [
     section: "history",
     label: () => COPY.undo,
     shortcut: (ctx) => modShortcut(ctx.modKey, "Z"),
-    visible: () => true,
     disabled: (ctx) => !ctx.canUndo,
   },
   {
@@ -103,7 +101,6 @@ const MENU_ITEMS: MenuItemDef[] = [
     section: "history",
     label: () => COPY.redo,
     shortcut: (ctx) => modShortcut(ctx.modKey, "Z", true),
-    visible: () => true,
     disabled: (ctx) => !ctx.canRedo,
   },
   {
@@ -218,7 +215,6 @@ const MENU_ITEMS: MenuItemDef[] = [
     id: "export",
     section: "export",
     label: (ctx) => (ctx.selection ? COPY.exportSelection : COPY.exportFrame),
-    visible: () => true,
   },
 ];
 
@@ -236,7 +232,7 @@ export function contextMenuItems(state: ContextMenuState): ContextMenuEntry[] {
   const ctx = resolveMenuContext(state);
   const grouped = new Map<SectionId, ContextMenuEntry[]>();
   for (const def of MENU_ITEMS) {
-    if (!def.visible(ctx)) continue;
+    if (def.visible && !def.visible(ctx)) continue;
     const list = grouped.get(def.section) ?? [];
     list.push({
       type: "item",
@@ -279,8 +275,6 @@ function resolveMenuContext(state: ContextMenuState): MenuContext {
     locations.length >= 2 && locations.every((location) => location.parent === locations[0].parent);
   const canBoolean = sameParent && nodes.every((node) => node.type !== "image" && node.type !== "text");
   return {
-    document: state.document,
-    selectedIds: state.selectedIds,
     nodes,
     selection: nodes.length > 0,
     canUndo: state.canUndo,
