@@ -294,11 +294,11 @@ describe("export destination dialog", () => {
 
     const unsupportedApi = await listenApi(dir, {
       dialogRunner: stubDialog({ status: "unsupported" }),
-      dialogSupport: { saveFile: false, openFile: false, folder: false },
+      dialogSupport: { saveFile: false, folder: false },
     });
     try {
       const info = await apiFetch(`${unsupportedApi.url}/api/export/dialog`, unsupportedApi.token);
-      expect(await info.json()).toEqual({ saveFile: false, openFile: false, folder: false });
+      expect(await info.json()).toEqual({ saveFile: false, folder: false });
       const res = await apiFetch(`${unsupportedApi.url}/api/export/choose-folder`, unsupportedApi.token, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

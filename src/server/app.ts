@@ -23,7 +23,6 @@ import {
   apiCredentialGuard,
   hostOriginGuard,
   jsonWriteGuard,
-  requireDocumentHandleOrPath,
   requireDocumentPath,
   RequestPathError,
   type LocalServerConfig,
@@ -103,11 +102,7 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
 
   router.post("/document/new", async (req, res) => {
     try {
-      await flushPendingSave(req.body?.save, config);
-      const result = await documents.chooseNew({
-        defaultDirectory: dialogDirectory(req.body?.path, config),
-      });
-      res.json(result);
+      res.json(await documents.chooseNew({ defaultDirectory: dialogDirectory(req.body?.path, config) }));
     } catch (error) {
       sendError(res, error);
     }
@@ -115,11 +110,7 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
 
   router.post("/document/open", async (req, res) => {
     try {
-      await flushPendingSave(req.body?.save, config);
-      const result = await documents.chooseOpen({
-        defaultDirectory: dialogDirectory(req.body?.path, config),
-      });
-      res.json(result);
+      res.json(await documents.chooseOpen({ defaultDirectory: dialogDirectory(req.body?.path, config) }));
     } catch (error) {
       sendError(res, error);
     }
@@ -127,12 +118,10 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
 
   router.post("/document/open-recent", async (req, res) => {
     try {
-      await flushPendingSave(req.body?.save, config);
       if (typeof req.body?.path !== "string" || !req.body.path.trim()) {
         throw new RequestPathError(400, "file path is required");
       }
-      const result = await documents.openRecent(req.body.path);
-      res.json(result);
+      res.json(await documents.openRecent(req.body.path));
     } catch (error) {
       sendError(res, error);
     }
@@ -140,7 +129,7 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
 
   router.get("/document", async (req, res) => {
     try {
-      const filePath = requireDocumentHandleOrPath(undefined, req.query, config);
+      const filePath = requireDocumentPath(req.query.file ?? req.query.path, config);
       const doc = await loadDocumentFile(filePath);
       const listed = await recent.record(filePath);
       res.json({ path: filePath, document: doc, recent: listed });
@@ -151,7 +140,7 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
 
   router.put("/document", async (req, res) => {
     try {
-      const filePath = requireDocumentHandleOrPath(req.body, req.query, config);
+      const filePath = requireDocumentPath(req.body?.path ?? req.query.file, config);
       const document = parseDocument(req.body.document);
       await saveDocumentFile(filePath, document);
       res.json({ path: filePath, revision: document.revision });
@@ -354,14 +343,6 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
   });
 
   return router;
-}
-
-async function flushPendingSave(save: unknown, config: LocalServerConfig): Promise<void> {
-  if (!save || typeof save !== "object") return;
-  const payload = save as { path?: unknown; document?: unknown };
-  const filePath = requireDocumentPath(payload.path, config);
-  const document = parseDocument(payload.document);
-  await saveDocumentFile(filePath, document);
 }
 
 function dialogDirectory(currentPath: unknown, config: LocalServerConfig): string {

@@ -52,7 +52,7 @@ interface Props {
   onOpenRecent: (path: string) => void;
 }
 
-export function fileNameOf(filePath: string): string {
+function fileNameOf(filePath: string): string {
   const parts = filePath.split(/[/\\]/);
   return parts[parts.length - 1] || filePath;
 }

@@ -165,7 +165,7 @@ The editor HTTP API is loopback-only. It is not safe to expose on a LAN or the p
 - A cross-origin `Origin` is 403.
 - A per-process random token is injected into the page and required on every `/api` call (401 without it).
 - Writes need `Content-Type: application/json`.
-- `GET /api/document` never creates files (404 if missing). New files are created only after the system Save dialog (opaque handle).
+- `GET /api/document` never creates files (404 if missing). New files are created only after the system Save dialog.
 - Only `*.design.json` document paths. Allowed locations: the `--file` directory or `--workspace`, this process's dialog allowlist, or an existing recent file.
 - Image and export paths cannot follow symlinks out of the jail. See [SECURITY.md](SECURITY.md).
 

@@ -19,7 +19,6 @@ export interface NativeDialogRequest {
 
 export interface NativeDialogSupport {
   saveFile: boolean;
-  openFile: boolean;
   folder: boolean;
 }
 
@@ -137,10 +136,10 @@ export async function zenityAvailable(): Promise<boolean> {
 
 export async function nativeDialogSupport(): Promise<NativeDialogSupport> {
   if (process.platform === "darwin" || process.platform === "win32") {
-    return { saveFile: true, openFile: true, folder: true };
+    return { saveFile: true, folder: true };
   }
   const zenity = await zenityAvailable();
-  return { saveFile: zenity, openFile: zenity, folder: zenity };
+  return { saveFile: zenity, folder: zenity };
 }
 
 function dialogPrompt(request: NativeDialogRequest): string {

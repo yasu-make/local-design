@@ -696,21 +696,18 @@ export function ungroupNode(doc: DesignDocument, groupId: string): DesignDocumen
   return commitValid(bumpRevision(next));
 }
 
-export function uniqueFrameName(doc: DesignDocument, pageId?: string): string {
-  const page = pageId ? doc.pages.find((item) => item.id === pageId) : doc.pages[0];
-  const used = new Set((page?.frames ?? []).map((frame) => frame.name));
+export function uniqueFrameName(doc: DesignDocument): string {
+  const used = new Set((doc.pages[0]?.frames ?? []).map((frame) => frame.name));
   let index = 1;
   while (used.has(`Frame ${index}`)) index += 1;
   return `Frame ${index}`;
 }
 
-export function framePlacementToRight(doc: DesignDocument, pageId?: string): { x: number; y: number } {
-  const page = pageId ? doc.pages.find((item) => item.id === pageId) : doc.pages[0];
-  const frames = page?.frames ?? [];
+export function framePlacementToRight(doc: DesignDocument): { x: number; y: number } {
+  const frames = doc.pages[0]?.frames ?? [];
   if (frames.length === 0) return { x: 0, y: 0 };
   const right = Math.max(...frames.map((frame) => frame.x + frame.width));
-  const y = frames[frames.length - 1]?.y ?? 0;
-  return { x: right + DEFAULTS.frameGap, y };
+  return { x: right + DEFAULTS.frameGap, y: frames[frames.length - 1].y };
 }
 
 export function addFrame(

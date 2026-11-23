@@ -30,9 +30,7 @@ async function stubDocumentDialogs(
       contentType: "application/json",
       body: JSON.stringify({
         status: "ok",
-        handle: `e2e-${path.basename(file)}`,
         path: file,
-        displayPath: file,
         document,
         recent: recentOf(...options.recent),
       }),

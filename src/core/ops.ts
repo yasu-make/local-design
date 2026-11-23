@@ -6,7 +6,6 @@ import {
   addNodes as addNodesToDoc,
   booleanNodes as booleanNodesInDoc,
   createEmptyDocument,
-  deleteFrame as deleteFrameFromDoc,
   deleteNodes as deleteNodesFromDoc,
   duplicateNodes as duplicateNodesInDoc,
   findNode,
@@ -237,13 +236,6 @@ export async function updateFrameOp(
   return withDocument(filePath, (doc) => {
     const document = updateFrameInDoc(doc, id, patch);
     return { document, result: requireFrame(document, id) };
-  });
-}
-
-export async function deleteFrameOp(filePath: string, id: string) {
-  return withDocument(filePath, (doc) => {
-    const document = deleteFrameFromDoc(doc, id);
-    return { document, result: { id } };
   });
 }
 

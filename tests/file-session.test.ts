@@ -31,7 +31,7 @@ describe("ensureDesignJsonPath", () => {
 });
 
 describe("document new/open dialogs", () => {
-  it("new via stubbed dialog returns a handle and rejects raw outside paths", async () => {
+  it("new via stubbed dialog allows the chosen path and rejects raw outside paths", async () => {
     const workspace = await tempDir("ld-session-ws-");
     const outside = await tempDir("ld-session-out-");
     const created = path.join(outside, "picked.design.json");
@@ -56,26 +56,22 @@ describe("document new/open dialogs", () => {
       expect(createdRes.status).toBe(200);
       const body = (await createdRes.json()) as {
         status: string;
-        handle: string;
         path: string;
         document: { pages: unknown[] };
       };
       expect(body.status).toBe("ok");
-      expect(body.handle).toBeTruthy();
       expect(body.path).toBe(expectedPath(created));
       expect(body.document.pages).toHaveLength(1);
       expect(existsSync(created)).toBe(true);
 
       const loaded = await apiFetch(`${api.url}/api/document?file=${encodeURIComponent(created)}`, api.token);
       expect(loaded.status).toBe(200);
-      const viaHandle = await apiFetch(`${api.url}/api/document?handle=${encodeURIComponent(body.handle)}`, api.token);
-      expect(viaHandle.status).toBe(200);
     } finally {
       await api.close();
     }
   });
 
-  it("open via stubbed dialog returns a handle", async () => {
+  it("open via stubbed dialog returns the document", async () => {
     const workspace = await tempDir("ld-session-open-ws-");
     const outside = await tempDir("ld-session-open-out-");
     const file = path.join(outside, "existing.design.json");
@@ -93,8 +89,7 @@ describe("document new/open dialogs", () => {
         body: JSON.stringify({}),
       });
       expect(opened.status).toBe(200);
-      const body = (await opened.json()) as { handle: string; path: string; document: typeof seeded.document };
-      expect(body.handle).toBeTruthy();
+      const body = (await opened.json()) as { path: string; document: typeof seeded.document };
       expect(body.path).toBe(expectedPath(file));
       expect(firstFrame(body.document).children[0]?.name).toBe("Box");
     } finally {
@@ -136,62 +131,6 @@ describe("document new/open dialogs", () => {
       expect(opened.status).toBe(400);
     } finally {
       await openApi.close();
-    }
-  });
-});
-
-describe("switching flushes a pending save", () => {
-  it("writes the previous document before opening a new file", async () => {
-    const workspace = await tempDir("ld-session-flush-");
-    const current = path.join(workspace, "current.design.json");
-    await saveDocumentFile(current, emptyDoc("Current"));
-    const next = path.join(workspace, "next.design.json");
-    const dirty = addNodes(emptyDoc("Current"), [
-      { type: "rect", name: "Pending", x: 4, y: 4, width: 10, height: 10, fill: "#00ff00" },
-    ]).document;
-    const api = await listenApi(workspace, {
-      dialogRunner: stubDialog({ status: "ok", path: next, existed: false }),
-    });
-    try {
-      const created = await apiFetch(`${api.url}/api/document/new`, api.token, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ save: { path: current, document: dirty } }),
-      });
-      expect(created.status).toBe(200);
-      const saved = JSON.parse(await readFile(current, "utf8")) as typeof dirty;
-      expect(firstFrame(saved).children[0]?.name).toBe("Pending");
-      expect(existsSync(next)).toBe(true);
-    } finally {
-      await api.close();
-    }
-  });
-
-  it("does not switch when the pending save is invalid", async () => {
-    const workspace = await tempDir("ld-session-flush-fail-");
-    const current = path.join(workspace, "current.design.json");
-    await saveDocumentFile(current, emptyDoc("Current"));
-    const next = path.join(workspace, "next.design.json");
-    let dialogs = 0;
-    const api = await listenApi(workspace, {
-      dialogRunner: async () => {
-        dialogs += 1;
-        return { status: "ok", path: next, existed: false };
-      },
-    });
-    try {
-      const failed = await apiFetch(`${api.url}/api/document/new`, api.token, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ save: { path: current, document: { name: "nope" } } }),
-      });
-      expect(failed.status).toBe(400);
-      expect(dialogs).toBe(0);
-      expect(existsSync(next)).toBe(false);
-      const saved = JSON.parse(await readFile(current, "utf8")) as ReturnType<typeof emptyDoc>;
-      expect(firstFrame(saved).children).toHaveLength(0);
-    } finally {
-      await api.close();
     }
   });
 });

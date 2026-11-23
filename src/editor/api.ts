@@ -43,18 +43,12 @@ export interface RecentFile {
 export interface OpenedDocument {
   path: string;
   document: DesignDocument;
-  handle?: string;
   recent?: RecentFile[];
 }
 
 export async function fetchDocument(file: string): Promise<OpenedDocument> {
   const res = await fetch(`/api/document?file=${encodeURIComponent(file)}`, { headers: apiHeaders() });
-  if (res.status === 404) {
-    const error = new Error(await readError(res, COPY.loadFailed));
-    (error as Error & { status: number }).status = 404;
-    throw error;
-  }
-  const body = await res.json();
+  const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error ?? COPY.loadFailed);
   return body;
 }
@@ -67,43 +61,23 @@ export async function fetchRecentFiles(): Promise<RecentFile[]> {
 }
 
 export type DocumentDialogResult =
-  | ({ status: "ok" } & OpenedDocument & { handle: string; displayPath: string; recent: RecentFile[] })
+  | ({ status: "ok" } & OpenedDocument)
   | { status: "cancel" }
   | { status: "unsupported" };
 
-async function postDocumentDialog(
-  url: string,
-  payload: { path?: string; save?: { path: string; document: DesignDocument } },
+/** new/open show a native dialog starting near `path`; open-recent opens `path` itself. */
+export async function documentDialog(
+  action: "new" | "open" | "open-recent",
+  path?: string,
 ): Promise<DocumentDialogResult> {
-  const res = await fetch(url, {
+  const res = await fetch(`/api/document/${action}`, {
     method: "POST",
     headers: apiHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ path }),
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error ?? COPY.loadFailed);
   return body as DocumentDialogResult;
-}
-
-export async function createDocumentViaDialog(payload: {
-  path?: string;
-  save?: { path: string; document: DesignDocument };
-}): Promise<DocumentDialogResult> {
-  return postDocumentDialog("/api/document/new", payload);
-}
-
-export async function openDocumentViaDialog(payload: {
-  path?: string;
-  save?: { path: string; document: DesignDocument };
-}): Promise<DocumentDialogResult> {
-  return postDocumentDialog("/api/document/open", payload);
-}
-
-export async function openRecentDocument(payload: {
-  path: string;
-  save?: { path: string; document: DesignDocument };
-}): Promise<DocumentDialogResult> {
-  return postDocumentDialog("/api/document/open-recent", payload);
 }
 
 export async function putDocument(file: string, document: DesignDocument): Promise<void> {
@@ -116,15 +90,11 @@ export async function putDocument(file: string, document: DesignDocument): Promi
   if (!res.ok) throw new Error(body.error ?? COPY.saveFailedShort);
 }
 
-export async function fetchExportDialogSupport(): Promise<{
-  saveFile: boolean;
-  openFile: boolean;
-  folder: boolean;
-}> {
+export async function fetchExportDialogSupport(): Promise<{ saveFile: boolean; folder: boolean }> {
   const res = await fetch("/api/export/dialog", { headers: apiHeaders() });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error ?? COPY.exportFailed);
-  return body as { saveFile: boolean; openFile: boolean; folder: boolean };
+  return body as { saveFile: boolean; folder: boolean };
 }
 
 export type ChooseDestinationResult =
@@ -293,8 +263,4 @@ export function setFileInLocation(file: string): void {
   const url = new URL(window.location.href);
   url.searchParams.set("file", file);
   window.history.replaceState({}, "", url);
-}
-
-export function isNotFoundError(error: unknown): boolean {
-  return Boolean(error && typeof error === "object" && "status" in error && error.status === 404);
 }

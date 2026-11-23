@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { firstFrame } from "../src/core/document.js";
 import {
-  addFrameOp,
   addNodesOp,
   createDocumentFile,
-  deleteFrameOp,
   openDocumentFile,
-  updateFrameOp,
   updateNodesOp,
 } from "../src/core/ops.js";
 import { tempFile, TINY_RED_PNG } from "./helpers.js";
@@ -46,21 +43,5 @@ describe("ops validation", () => {
       "full",
     );
     expect(created.nodes?.[0]?.type).toBe("image");
-  });
-});
-
-describe("frame ops", () => {
-  it("adds, renames, and refuses to delete the last frame", async () => {
-    const file = await tempFile("frames.design.json");
-    await createDocumentFile(file, "Frames");
-    const first = firstFrame(await openDocumentFile(file));
-    const added = await addFrameOp(file, { name: "Frame 2", x: 840, y: 0 });
-    expect(added.name).toBe("Frame 2");
-    const renamed = await updateFrameOp(file, added.id, { name: "Banner" });
-    expect(renamed.name).toBe("Banner");
-    await deleteFrameOp(file, added.id);
-    const leftover = await openDocumentFile(file);
-    expect(leftover.pages[0].frames).toHaveLength(1);
-    await expect(deleteFrameOp(file, first.id)).rejects.toThrow(/last frame/);
   });
 });

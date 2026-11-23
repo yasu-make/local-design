@@ -1,5 +1,4 @@
-import { randomBytes } from "node:crypto";
-import { existsSync, lstatSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import path from "node:path";
 import { DEFAULTS, FILE_EXTENSION } from "../constants.js";
 import { createEmptyDocument } from "../core/document.js";
@@ -12,17 +11,12 @@ import { isDesignDocumentPath, RequestPathError } from "./security.js";
 
 export interface DocumentSessionOpen {
   status: "ok";
-  handle: string;
   path: string;
-  displayPath: string;
   document: DesignDocument;
   recent: RecentFile[];
 }
 
-export type DocumentDialogResult =
-  | ({ status: "ok" } & DocumentSessionOpen)
-  | { status: "cancel" }
-  | { status: "unsupported" };
+export type DocumentDialogResult = DocumentSessionOpen | { status: "cancel" } | { status: "unsupported" };
 
 export function ensureDesignJsonPath(filePath: string): string {
   const resolved = resolveRealPath(filePath);
@@ -33,8 +27,8 @@ export function ensureDesignJsonPath(filePath: string): string {
   return `${resolved}${FILE_EXTENSION}`;
 }
 
+/** Paths the user picked in a native dialog during this server session. */
 export class DocumentSessionStore {
-  private readonly handles = new Map<string, string>();
   private readonly allowed = new Set<string>();
 
   constructor(
@@ -42,25 +36,8 @@ export class DocumentSessionStore {
     private readonly recent: RecentFilesStore,
   ) {}
 
-  allow(filePath: string): { handle: string; path: string } {
-    const resolved = resolveRealPath(filePath);
-    const handle = randomBytes(18).toString("base64url");
-    this.handles.set(handle, resolved);
-    this.allowed.add(resolved);
-    return { handle, path: resolved };
-  }
-
   isAllowed(filePath: string): boolean {
-    try {
-      return this.allowed.has(resolveRealPath(filePath));
-    } catch {
-      return false;
-    }
-  }
-
-  resolveHandle(handle: unknown): string | undefined {
-    if (typeof handle !== "string" || !handle.trim()) return undefined;
-    return this.handles.get(handle);
+    return this.allowed.has(resolveRealPath(filePath));
   }
 
   async chooseNew(options: { defaultDirectory?: string }): Promise<DocumentDialogResult> {
@@ -73,7 +50,9 @@ export class DocumentSessionStore {
     });
     if (result.status !== "ok") return result;
     const filePath = ensureDesignJsonPath(result.path);
-    assertFileLocation(filePath);
+    if (fileKind(filePath) === "directory") {
+      throw new RequestPathError(400, "Save location must be a file, not a folder");
+    }
     const name = path.basename(filePath, FILE_EXTENSION) || DEFAULTS.untitled;
     const document = createEmptyDocument(name);
     await saveDocumentFile(filePath, document);
@@ -92,9 +71,10 @@ export class DocumentSessionStore {
     if (!isDesignDocumentPath(filePath)) {
       throw new RequestPathError(400, `Document path must end with ${FILE_EXTENSION}`);
     }
-    assertExistingFile(filePath);
-    const document = await loadDocumentFile(filePath);
-    return this.admit(filePath, document);
+    if (fileKind(filePath) !== "file") {
+      throw new RequestPathError(404, `File not found: ${filePath}`);
+    }
+    return this.admit(filePath, await loadDocumentFile(filePath));
   }
 
   async openRecent(filePath: string): Promise<DocumentSessionOpen> {
@@ -102,50 +82,20 @@ export class DocumentSessionStore {
     if (!this.recent.includes(resolved)) {
       throw new RequestPathError(403, "Path is not in the recent file list");
     }
-    if (!isDesignDocumentPath(resolved)) {
-      throw new RequestPathError(400, `Document path must end with ${FILE_EXTENSION}`);
-    }
-    assertExistingFile(resolved);
-    const document = await loadDocumentFile(resolved);
-    return this.admit(resolved, document);
+    return this.admit(resolved, await loadDocumentFile(resolved));
   }
 
   private async admit(filePath: string, document: DesignDocument): Promise<DocumentSessionOpen> {
-    const allowed = this.allow(filePath);
-    const recent = await this.recent.record(allowed.path);
-    return {
-      status: "ok",
-      handle: allowed.handle,
-      path: allowed.path,
-      displayPath: allowed.path,
-      document,
-      recent,
-    };
+    this.allowed.add(filePath);
+    return { status: "ok", path: filePath, document, recent: await this.recent.record(filePath) };
   }
 }
 
-function assertFileLocation(filePath: string): void {
+function fileKind(filePath: string): "file" | "directory" | "other" | "missing" {
   try {
-    if (lstatSync(filePath).isDirectory()) {
-      throw new RequestPathError(400, "Save location must be a file, not a folder");
-    }
-  } catch (error) {
-    if (error instanceof RequestPathError) throw error;
-    const err = error as NodeJS.ErrnoException;
-    if (err.code !== "ENOENT") throw error;
-  }
-}
-
-function assertExistingFile(filePath: string): void {
-  if (!existsSync(filePath)) {
-    throw new RequestPathError(404, `File not found: ${filePath}`);
-  }
-  try {
-    if (!lstatSync(filePath).isFile()) {
-      throw new RequestPathError(400, "Open location must be a file");
-    }
-  } catch (error) {
-    if (error instanceof RequestPathError) throw error;
-    throw new RequestPathError(404, `File not found: ${filePath}`);
+    const stat = lstatSync(filePath);
+    return stat.isFile() ? "file" : stat.isDirectory() ? "directory" : "other";
+  } catch {
+    return "missing";
   }
 }

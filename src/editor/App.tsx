@@ -30,12 +30,10 @@ import { DocumentHistory } from "../core/history";
 import { frameInnerSvg } from "../core/svg";
 import type { AddNodeInput, BooleanOp, DesignDocument, DesignNode, Frame } from "../core/types";
 import {
-  createDocumentViaDialog,
+  documentDialog,
   fetchDocument,
   fetchRecentFiles,
   fileFromLocation,
-  openDocumentViaDialog,
-  openRecentDocument,
   previewVectorizeViaApi,
   putDocument,
   setFileInLocation,
@@ -324,13 +322,10 @@ export function App() {
     async (action: "new" | "open" | { recent: string }) => {
       if (!(await flushPending())) return;
       try {
-        const payload = { path: filePath ?? undefined };
         const result =
-          action === "new"
-            ? await createDocumentViaDialog(payload)
-            : action === "open"
-              ? await openDocumentViaDialog(payload)
-              : await openRecentDocument({ path: action.recent });
+          typeof action === "string"
+            ? await documentDialog(action, filePath ?? undefined)
+            : await documentDialog("open-recent", action.recent);
         if (result.status === "cancel") return;
         if (result.status === "unsupported") {
           setError(COPY.needFileDialog);

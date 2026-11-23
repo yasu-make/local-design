@@ -127,28 +127,10 @@ export function requireDocumentPath(value: unknown, config: LocalServerConfig): 
   } catch (error) {
     if (!(error instanceof PathJailError)) throw error;
   }
-  const resolved = resolveRealPath(filePath);
-  if (config.documents?.isAllowed(resolved)) {
-    return resolved;
-  }
-  if (config.recent?.includes(resolved)) {
-    return resolved;
+  if (config.documents?.isAllowed(filePath) || config.recent?.includes(filePath)) {
+    return filePath;
   }
   throw new RequestPathError(403, "Path is outside the server workspace");
-}
-
-export function requireDocumentHandleOrPath(
-  body: { handle?: unknown; path?: unknown; file?: unknown } | undefined,
-  query: { handle?: unknown; file?: unknown; path?: unknown } | undefined,
-  config: LocalServerConfig,
-): string {
-  const handle = body?.handle ?? query?.handle;
-  const fromHandle = config.documents?.resolveHandle(handle);
-  if (fromHandle) return fromHandle;
-  if (typeof handle === "string" && handle.trim()) {
-    throw new RequestPathError(400, "Unknown or expired document");
-  }
-  return requireDocumentPath(body?.path ?? body?.file ?? query?.file ?? query?.path, config);
 }
 
 export function requireWorkspaceOutputPath(value: unknown, config: LocalServerConfig): string {
