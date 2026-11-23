@@ -256,7 +256,7 @@ describe("trial 5: HTTP asset jail vs CLI/MCP export roots", () => {
     const out = path.join(docDir, "ok.png");
     await expect(exportPngOp(file, out)).rejects.toThrow(/--asset-root|assetRoots|LOCAL_DESIGN_ASSET_ROOTS/);
     const result = await exportPngOp(file, out, { assetRoots: [assetDir] });
-    expect(result.outPath).toBe(path.resolve(out));
+    expect(result.outPath).toBe(realpathSync(out));
     expect(pngPixel(await readFile(out), 2, 2).r).toBeGreaterThan(200);
   });
 });
