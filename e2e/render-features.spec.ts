@@ -193,3 +193,24 @@ test("outside stroke, group outline, boolean, mask, rotated group match", async 
   ]).document;
   await compareRender(page, doc, DEFAULTS.effectPixelDiffThreshold);
 });
+
+test("dropShadow inside an outlined group matches across renderers", async ({ page }) => {
+  const doc = frameDoc(160, 120, "#ffffff", [
+    {
+      type: "group",
+      outline: { stroke: "#c8c8c8", strokeWidth: 10, strokeLineJoin: "round" },
+      children: [
+        {
+          type: "ellipse",
+          x: 40,
+          y: 24,
+          width: 48,
+          height: 48,
+          fill: "#4aa3ff",
+          effects: [{ type: "dropShadow", x: 8, y: 12, blur: 2, color: "#000000", opacity: 1 }],
+        },
+      ],
+    },
+  ]);
+  await compareRender(page, doc, DEFAULTS.effectPixelDiffThreshold);
+});

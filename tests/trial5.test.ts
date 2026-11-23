@@ -8,11 +8,11 @@ import {
   groupNodes,
   updateNodes,
 } from "../src/core/document.js";
-import { exportDocumentPng } from "../src/core/png.js";
+import { exportDocumentPng, rasterizeSvg } from "../src/core/png.js";
 import { documentFrameToSvg } from "../src/core/svg.js";
 import { drawnBoxInParent, nodePivot } from "../src/core/transform.js";
-import { diffPng, pngPixel } from "./helpers.js";
-import type { DesignDocument } from "../src/core/types.js";
+import { pngPixel } from "./helpers.js";
+import type { AddNodeInput, DesignDocument, DropShadowEffect } from "../src/core/types.js";
 
 function starPath(cx: number, cy: number, outer: number, inner: number, tips: number): string {
   const points: string[] = [];
@@ -48,6 +48,26 @@ function countDark(
     }
   }
   return n;
+}
+
+function darkCentroid(
+  png: PNG,
+  max = 80,
+): { x: number; y: number; n: number } {
+  let n = 0;
+  let sx = 0;
+  let sy = 0;
+  for (let y = 0; y < png.height; y += 1) {
+    for (let x = 0; x < png.width; x += 1) {
+      const idx = (png.width * y + x) * 4;
+      if (png.data[idx] < max && png.data[idx + 1] < max && png.data[idx + 2] < max && png.data[idx + 3] > 40) {
+        n += 1;
+        sx += x;
+        sy += y;
+      }
+    }
+  }
+  return { x: n ? sx / n : 0, y: n ? sy / n : 0, n };
 }
 
 function countDarkerThan(
@@ -230,16 +250,20 @@ describe("trial5 B: dropShadow on clip group inside outlined group", () => {
   it("keeps a clip-group dropShadow visible under an outlined parent", () => {
     const withFx = coinDoc({ clipShadow: true, starShadow: false });
     const without = coinDoc({ clipShadow: false, starShadow: false });
-    const fxPng = readPng(exportDocumentPng(withFx));
-    const basePng = readPng(exportDocumentPng(without));
+    const fxBuf = exportDocumentPng(withFx);
+    const baseBuf = exportDocumentPng(without);
+    const fxPng = readPng(fxBuf);
+    const basePng = readPng(baseBuf);
     const svg = documentFrameToSvg(withFx);
     expect(svg).toContain("feOffset");
-    const shadow = countDarkerThan(fxPng, basePng, 18, 148, 150, 158);
-    expect(shadow).toBeGreaterThan(80);
-    const sample = pngPixel(exportDocumentPng(withFx), 83, 152);
-    expect(sample.r).toBeLessThan(230);
-    expect(diffPng(exportDocumentPng(withFx), exportDocumentPng(without)).mismatch).toBeGreaterThan(800);
-    const ring = pngPixel(exportDocumentPng(withFx), 80, 10);
+    expect(svg).toContain('dx="3"');
+    expect(svg).toContain('dy="7"');
+    const below = countDarkerThan(fxPng, basePng, 60, 118, 130, 148, 4);
+    const above = countDarkerThan(fxPng, basePng, 50, 4, 110, 22, 4);
+    expect(below).toBeGreaterThan(80);
+    expect(above).toBeLessThan(20);
+    expect(below).toBeGreaterThan(above * 4);
+    const ring = pngPixel(fxBuf, 80, 10);
     expect(ring.r).toBeLessThan(40);
     expect(ring.g).toBeLessThan(40);
   });
@@ -257,6 +281,100 @@ describe("trial5 B: dropShadow on clip group inside outlined group", () => {
     expect(gold.b).toBeLessThan(140);
     const aboveStar = pngPixel(exportDocumentPng(withFx), 80, 24);
     expect(aboveStar.r).toBeGreaterThan(180);
+  });
+});
+
+const OFFSET_SHADOW: DropShadowEffect = {
+  type: "dropShadow",
+  x: 8,
+  y: 12,
+  blur: 2,
+  color: "#000000",
+  opacity: 1,
+};
+
+function offsetShadowNestings(): Record<string, DesignDocument> {
+  const ellipse: AddNodeInput = {
+    type: "ellipse",
+    x: 48,
+    y: 40,
+    width: 48,
+    height: 48,
+    fill: null,
+    effects: [OFFSET_SHADOW],
+  };
+  const clipMask: AddNodeInput = { type: "rect", x: 8, y: 8, width: 144, height: 144, fill: "#ffffff" };
+  const lightOutline = { stroke: "#c8c8c8", strokeWidth: 12, strokeLineJoin: "round" as const };
+  return {
+    alone: addNodes(createEmptyDocument({ frame: { width: 160, height: 160, fill: "#ffffff" } }), [ellipse])
+      .document,
+    insideClip: addNodes(createEmptyDocument({ frame: { width: 160, height: 160, fill: "#ffffff" } }), [
+      { type: "group", clip: true, children: [clipMask, ellipse] },
+    ]).document,
+    insideOutlined: addNodes(createEmptyDocument({ frame: { width: 160, height: 160, fill: "#ffffff" } }), [
+      { type: "group", outline: lightOutline, children: [ellipse] },
+    ]).document,
+    clipInsideOutlined: addNodes(createEmptyDocument({ frame: { width: 160, height: 160, fill: "#ffffff" } }), [
+      {
+        type: "group",
+        outline: lightOutline,
+        children: [
+          {
+            type: "group",
+            clip: true,
+            effects: [OFFSET_SHADOW],
+            children: [clipMask, { type: "ellipse", x: 48, y: 40, width: 48, height: 48, fill: null }],
+          },
+        ],
+      },
+    ]).document,
+  };
+}
+
+describe("trial5 B: dropShadow offset is preserved in every nesting", () => {
+  const nestings = offsetShadowNestings();
+  const shapeCx = 48 + 24;
+  const shapeCy = 40 + 24;
+
+  for (const name of Object.keys(nestings)) {
+    it(`${name}: centroid shifts by about (x,y) with no opposite-side halo`, () => {
+      const doc = nestings[name];
+      const svg = documentFrameToSvg(doc);
+      expect(svg).toContain('dx="8"');
+      expect(svg).toContain('dy="12"');
+      const png = readPng(exportDocumentPng(doc));
+      const fromSvg = readPng(rasterizeSvg(svg));
+      for (const image of [png, fromSvg]) {
+        const shadow = darkCentroid(image);
+        expect(shadow.n, name).toBeGreaterThan(400);
+        expect(Math.abs(shadow.x - (shapeCx + OFFSET_SHADOW.x)), `${name} x`).toBeLessThan(2);
+        expect(Math.abs(shadow.y - (shapeCy + OFFSET_SHADOW.y)), `${name} y`).toBeLessThan(2);
+        expect(countDark(image, 0, 0, 47, 39), `${name} opposite`).toBe(0);
+        expect(countDark(image, 96, 88, 120, 120), `${name} along`).toBeGreaterThan(0);
+      }
+    });
+  }
+
+  it("still paints outerGlow around an outlined group's own ring", () => {
+    const added = addNodes(createEmptyDocument({ frame: { width: 80, height: 80, fill: "#ffffff" } }), [
+      { type: "ellipse", x: 24, y: 24, width: 32, height: 32, fill: "#3366ff" },
+    ]);
+    const grouped = groupNodes(added.document, [added.nodes[0].id]);
+    const doc = updateNodes(grouped.document, [
+      {
+        id: grouped.group.id,
+        patch: {
+          outline: { stroke: "#111111", strokeWidth: 8, strokeLineJoin: "round" },
+          effects: [{ type: "outerGlow", blur: 6, color: "#00ffff", opacity: 1 }],
+        },
+      },
+    ]);
+    const png = exportDocumentPng(doc);
+    const glow = pngPixel(png, 12, 40);
+    expect(glow.b).toBeGreaterThan(80);
+    expect(glow.g).toBeGreaterThan(80);
+    const ring = pngPixel(png, 20, 40);
+    expect(ring.r).toBeLessThan(40);
   });
 });
 
