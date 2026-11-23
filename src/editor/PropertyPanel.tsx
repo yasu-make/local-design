@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { DEFAULTS } from "../constants";
 import type { DesignNode, Frame, Outline, Paint } from "../core/types";
@@ -7,6 +7,13 @@ import { ColorRow, PaintField } from "./PaintField";
 import { EffectsField } from "./EffectsField";
 import { ExportSection } from "./ExportSection";
 
+export type VectorizePanelOptions = {
+  colors: number;
+  detail: number;
+  smooth: number;
+  removeBackground: boolean;
+};
+
 interface Props {
   filePath: string;
   frame: Frame;
@@ -14,11 +21,14 @@ interface Props {
   selectedIds: string[];
   zoom: number;
   vectorizing?: boolean;
+  vectorizeStats?: { paths: number; subpaths: number; chars: number } | null;
   onChange: (id: string, patch: Record<string, unknown>) => void;
   onFrameChange: (patch: Partial<Frame>) => void;
   onExported: (outPath: string) => void;
   onError: (message: string) => void;
-  onVectorize?: (options: { colors: number; detail: number; removeBackground: boolean }) => void;
+  onVectorize?: (options: VectorizePanelOptions) => void;
+  onVectorizeOptions?: (options: VectorizePanelOptions) => void;
+  onVectorizeCancel?: () => void;
 }
 
 export function PropertyPanel({
@@ -28,15 +38,24 @@ export function PropertyPanel({
   selectedIds,
   zoom,
   vectorizing = false,
+  vectorizeStats = null,
   onChange,
   onFrameChange,
   onExported,
   onError,
   onVectorize,
+  onVectorizeOptions,
+  onVectorizeCancel,
 }: Props) {
   const [colors, setColors] = useState<number>(DEFAULTS.vectorizeColors);
   const [detail, setDetail] = useState<number>(DEFAULTS.vectorizeDetail);
+  const [smooth, setSmooth] = useState<number>(DEFAULTS.vectorizeSmooth);
   const [removeBackground, setRemoveBackground] = useState(false);
+  useEffect(() => {
+    if (node?.type === "image") {
+      onVectorizeOptions?.({ colors, detail, smooth, removeBackground });
+    }
+  }, [node?.id, node?.type, colors, detail, smooth, removeBackground, onVectorizeOptions]);
   return (
     <aside className="panel right" data-testid="property-panel">
       <h2>{COPY.properties}</h2>
@@ -275,42 +294,36 @@ export function PropertyPanel({
           {node.type === "image" && onVectorize ? (
             <Section title={COPY.vectorize}>
               <p className="hint">{COPY.vectorizeHelp}</p>
-              <div className="prop-grid">
-                <Field label={COPY.vectorizeColors} htmlFor="prop-vectorize-colors">
-                  <Num
-                    id="prop-vectorize-colors"
-                    testId="prop-vectorize-colors"
-                    label={COPY.vectorizeColors}
-                    value={colors}
-                    min={DEFAULTS.vectorizeColorsMin}
-                    max={DEFAULTS.vectorizeColorsMax}
-                    onChange={(value) =>
-                      setColors(
-                        Math.min(
-                          DEFAULTS.vectorizeColorsMax,
-                          Math.max(DEFAULTS.vectorizeColorsMin, Math.round(value)),
-                        ),
-                      )
-                    }
-                  />
-                </Field>
-                <Field label={COPY.vectorizeDetail} htmlFor="prop-vectorize-detail">
-                  <Num
-                    id="prop-vectorize-detail"
-                    testId="prop-vectorize-detail"
-                    label={COPY.vectorizeDetail}
-                    value={detail}
-                    step={0.5}
-                    min={DEFAULTS.vectorizeDetailMin}
-                    max={DEFAULTS.vectorizeDetailMax}
-                    onChange={(value) =>
-                      setDetail(
-                        Math.min(DEFAULTS.vectorizeDetailMax, Math.max(DEFAULTS.vectorizeDetailMin, value)),
-                      )
-                    }
-                  />
-                </Field>
-              </div>
+              <Slider
+                id="prop-vectorize-colors"
+                testId="prop-vectorize-colors"
+                label={COPY.vectorizeColors}
+                value={colors}
+                min={DEFAULTS.vectorizeColorsMin}
+                max={DEFAULTS.vectorizeColorsMax}
+                step={1}
+                onChange={(value) => setColors(Math.round(value))}
+              />
+              <Slider
+                id="prop-vectorize-detail"
+                testId="prop-vectorize-detail"
+                label={COPY.vectorizeDetail}
+                value={detail}
+                min={DEFAULTS.vectorizeDetailMin}
+                max={DEFAULTS.vectorizeDetailMax}
+                step={0.5}
+                onChange={setDetail}
+              />
+              <Slider
+                id="prop-vectorize-smooth"
+                testId="prop-vectorize-smooth"
+                label={COPY.vectorizeSmooth}
+                value={smooth}
+                min={DEFAULTS.vectorizeSmoothMin}
+                max={DEFAULTS.vectorizeSmoothMax}
+                step={0.5}
+                onChange={setSmooth}
+              />
               <label className="check-row">
                 <input
                   type="checkbox"
@@ -320,15 +333,39 @@ export function PropertyPanel({
                 />
                 {COPY.vectorizeRemoveBackground}
               </label>
-              <button
-                type="button"
-                className="primary"
-                data-testid="vectorize-button"
-                disabled={vectorizing}
-                onClick={() => onVectorize({ colors, detail, removeBackground })}
-              >
-                {vectorizing ? COPY.vectorizing : COPY.vectorize}
-              </button>
+              {vectorizeStats ? (
+                <p
+                  className="hint"
+                  data-testid="vectorize-preview-stats"
+                  data-paths={vectorizeStats.paths}
+                  data-chars={vectorizeStats.chars}
+                >
+                  {vectorizeStats.paths} paths · {vectorizeStats.chars} chars
+                </p>
+              ) : (
+                <p className="hint" data-testid="vectorize-preview-stats">
+                  {COPY.vectorizing}
+                </p>
+              )}
+              <div className="vectorize-actions">
+                <button
+                  type="button"
+                  className="primary"
+                  data-testid="vectorize-button"
+                  disabled={vectorizing}
+                  onClick={() => onVectorize({ colors, detail, smooth, removeBackground })}
+                >
+                  {vectorizing ? COPY.vectorizing : COPY.vectorizeApply}
+                </button>
+                <button
+                  type="button"
+                  data-testid="vectorize-cancel"
+                  disabled={vectorizing}
+                  onClick={() => onVectorizeCancel?.()}
+                >
+                  {COPY.vectorizeCancel}
+                </button>
+              </div>
             </Section>
           ) : null}
           {node.type === "rect" ? (
@@ -478,6 +515,49 @@ function Field({
     <div className={`field ${wide ? "wide" : ""} ${compact ? "compact" : "labeled"}`}>
       <label htmlFor={htmlFor}>{label}</label>
       {children}
+    </div>
+  );
+}
+
+function Slider({
+  id,
+  testId,
+  label,
+  value,
+  min,
+  max,
+  step,
+  onChange,
+}: {
+  id: string;
+  testId: string;
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onChange: (value: number) => void;
+}) {
+  const shown = Number.isInteger(step) ? String(Math.round(value)) : String(Math.round(value * 10) / 10);
+  return (
+    <div className="field labeled wide slider-field">
+      <label htmlFor={id}>{label}</label>
+      <div className="slider-row">
+        <input
+          id={id}
+          data-testid={testId}
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          aria-label={label}
+          value={value}
+          onChange={(event) => onChange(Number(event.target.value))}
+        />
+        <span className="slider-value" data-testid={`${testId}-value`}>
+          {shown}
+        </span>
+      </div>
     </div>
   );
 }

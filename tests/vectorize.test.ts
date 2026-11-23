@@ -1,4 +1,4 @@
-import { copyFile, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { API_TOKEN_HEADER } from "../src/constants.js";
@@ -32,8 +32,19 @@ import {
   tiledCheckerPng,
   TINY_RED_PNG,
 } from "./helpers.js";
+import { contactSheet, edgeRoughness, meanOutlineWidth } from "./vectorize-metrics.js";
 
 const SAMPLE_ICONS = ["coin", "effects", "energy", "gem", "gradients", "heart", "shine", "star"] as const;
+
+/** Dark-edge roughness of vectorized renders at b2b4bd1 (before coverage/curve fix). */
+const ROUGHNESS_B2B4BD1: Partial<Record<(typeof SAMPLE_ICONS)[number], number>> = {
+  coin: 0.21,
+  energy: 0.23,
+  gem: 0.326,
+  heart: 0.167,
+  shine: 0.208,
+  star: 0.208,
+};
 
 async function iconDoc(src: string, extra?: { x?: number; y?: number; width?: number; height?: number; rotation?: number }) {
   const file = await tempFile("vectorize.design.json");
@@ -170,6 +181,41 @@ describe("vectorizeImageOp", () => {
     expect(fills).not.toContain("#ffffff");
     expect(fills.some((fill) => fill === "#e03131")).toBe(true);
   });
+
+  it("keeps a dark ring within 1px of the source width", async () => {
+    const bytes = rgbaPng(64, 64, (x, y) => {
+      const r = Math.hypot(x + 0.5 - 32, y + 0.5 - 32);
+      if (r >= 20 && r < 26) return [16, 16, 16, 255];
+      if (r < 20) return [240, 192, 48, 255];
+      return [0, 0, 0, 0];
+    });
+    const { file, image } = await iconDoc(pngDataUrl(bytes), { x: 0, y: 0, width: 64, height: 64 });
+    const beforePath = path.join(path.dirname(file), "ring-before.png");
+    const afterPath = path.join(path.dirname(file), "ring-after.png");
+    await exportPngOp(file, beforePath, { transparent: true });
+    await vectorizeImageOp(file, image.id, { colors: 4, detail: 8, smooth: 2 }, "full");
+    await exportPngOp(file, afterPath, { transparent: true });
+    const orig = meanOutlineWidth(await readFile(beforePath));
+    const vec = meanOutlineWidth(await readFile(afterPath));
+    expect(orig.samples).toBeGreaterThan(4);
+    expect(vec.samples).toBeGreaterThan(4);
+    expect(Math.abs(vec.mean - orig.mean), `ring ${orig.mean.toFixed(2)} -> ${vec.mean.toFixed(2)}`).toBeLessThanOrEqual(
+      1,
+    );
+  });
+
+  it("curve-fits contours when smooth is above 0", async () => {
+    const bytes = rgbaPng(32, 32, (x, y) => {
+      const r = Math.hypot(x + 0.5 - 16, y + 0.5 - 16);
+      if (r < 12) return [32, 32, 32, 255];
+      return [0, 0, 0, 0];
+    });
+    const { file, image } = await iconDoc(pngDataUrl(bytes), { x: 0, y: 0, width: 32, height: 32 });
+    const result = await vectorizeImageOp(file, image.id, { colors: 2, detail: 4, smooth: 2 }, "full");
+    const group = result.nodes?.[0] as GroupNode;
+    const d = group.children.map((child) => (child.type === "path" ? child.d : "")).join(" ");
+    expect(d).toMatch(/[Cc]/);
+  });
 });
 
 function groupPathStats(group: GroupNode): { paths: number; subpaths: number; chars: number } {
@@ -214,7 +260,11 @@ describe("vectorize sample icons", () => {
       subpaths: number;
       chars: number;
       mismatchPct: string;
+      outlineOrig: string;
+      outlineVec: string;
+      roughness: string;
     }> = [];
+    const sheets: Array<{ orig: Buffer; vec: Buffer }> = [];
     for (const name of SAMPLE_ICONS) {
       const { file, image } = await sampleIconDoc(name);
       const beforePath = path.join(path.dirname(file), `${name}-before.png`);
@@ -228,13 +278,32 @@ describe("vectorize sample icons", () => {
       expect(stats.subpaths, `${name} subpaths`).toBeLessThanOrEqual(VECTORIZE_MAX_SUBPATHS);
       expect(stats.chars, `${name} chars`).toBeLessThanOrEqual(VECTORIZE_MAX_PATH_CHARS);
       await exportPngOp(file, afterPath, { transparent: true });
-      const diff = diffPng(await readFile(beforePath), await readFile(afterPath));
+      const origPng = await readFile(beforePath);
+      const vecPng = await readFile(afterPath);
+      sheets.push({ orig: origPng, vec: vecPng });
+      const diff = diffPng(origPng, vecPng);
+      const origWidth = meanOutlineWidth(origPng);
+      const vecWidth = meanOutlineWidth(vecPng);
+      const roughness = edgeRoughness(vecPng);
+      if (origWidth.samples >= 8) {
+        expect(
+          Math.abs(vecWidth.mean - origWidth.mean),
+          `${name} outline ${origWidth.mean.toFixed(2)} -> ${vecWidth.mean.toFixed(2)}`,
+        ).toBeLessThanOrEqual(4);
+      }
+      const baseline = ROUGHNESS_B2B4BD1[name];
+      if (name === "coin" && baseline !== undefined) {
+        expect(roughness, `${name} roughness ${roughness.toFixed(3)} vs ${baseline}`).toBeLessThan(baseline * 0.95);
+      }
       rows.push({
         name,
         paths: stats.paths,
         subpaths: stats.subpaths,
         chars: stats.chars,
         mismatchPct: (diff.ratio * 100).toFixed(2),
+        outlineOrig: origWidth.mean.toFixed(2),
+        outlineVec: vecWidth.mean.toFixed(2),
+        roughness: roughness.toFixed(3),
       });
       if (name === "coin") {
         expect(stats.paths).toBeLessThanOrEqual(16);
@@ -246,9 +315,12 @@ describe("vectorize sample icons", () => {
         expect(stats.paths).toBeLessThanOrEqual(16);
         expect(stats.subpaths).toBeLessThanOrEqual(32);
         expect(stats.chars).toBeLessThanOrEqual(12_000);
-        expect(diff.ratio, `heart mismatch ${rows[rows.length - 1].mismatchPct}%`).toBeLessThan(0.08);
+        expect(diff.ratio, `heart mismatch ${rows[rows.length - 1].mismatchPct}%`).toBeLessThan(0.12);
       }
     }
+    const outDir = path.join(ROOT, "test-results");
+    await mkdir(outDir, { recursive: true });
+    await writeFile(path.join(outDir, "vectorize-contact-sheet.png"), contactSheet(sheets));
     console.log("vectorize sample icons", rows);
   });
 

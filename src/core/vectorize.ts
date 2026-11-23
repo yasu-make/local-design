@@ -32,8 +32,8 @@ function scalePathData(d: string, scaleX: number, scaleY: number): string {
   if (scaleX === 1 && scaleY === 1) return d;
   let cmd = "M";
   let axis = 0;
-  return d.replace(/[MLHVZmlhvz]|-?\d*\.?\d+/g, (token) => {
-    if (/^[MLHVZmlhvz]$/.test(token)) {
+  return d.replace(/,/g, " ").replace(/[MLHVCSQTAmlhvcsqta]|-?\d*\.?\d+(?:e[+-]?\d+)?/g, (token) => {
+    if (/^[MLHVCSQTAmlhvcsqta]$/.test(token)) {
       cmd = token.toUpperCase();
       axis = 0;
       return token;
@@ -133,12 +133,7 @@ export function vectorizeImageInDocument(
   return { document, group };
 }
 
-export async function vectorizeImageOp(
-  filePath: string,
-  nodeId: string,
-  options: VectorizeOptions = {},
-  returnMode: ReturnMode = "ids",
-): Promise<EditResult> {
+async function traceImageNode(filePath: string, nodeId: string, options: VectorizeOptions) {
   const resolved = resolveDocumentPath(filePath);
   const doc = await loadDocumentFile(resolved);
   const location = findNodeLocation(doc, nodeId);
@@ -147,6 +142,49 @@ export async function vectorizeImageOp(
   normalizeTraceOptions(options);
   const raster = await loadImageRaster(location.node.src, resolved, options.assetRoots ?? []);
   const layers = traceRgbaImage(raster, options);
+  return { resolved, doc, location, raster, layers, image: location.node };
+}
+
+export type VectorizePreview = {
+  layers: Array<{ fill: string; d: string }>;
+  stats: { paths: number; subpaths: number; chars: number };
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+};
+
+export async function previewVectorizeOp(
+  filePath: string,
+  nodeId: string,
+  options: VectorizeOptions = {},
+): Promise<VectorizePreview> {
+  const { layers, raster, image } = await traceImageNode(filePath, nodeId, options);
+  const scaleX = raster.width === 0 ? 1 : image.width / raster.width;
+  const scaleY = raster.height === 0 ? 1 : image.height / raster.height;
+  const scaled = layers.map((layer) => ({
+    fill: layer.fill,
+    d: scalePathData(layer.d, scaleX, scaleY),
+  }));
+  return {
+    layers: scaled,
+    stats: vectorizeLayerStats(scaled),
+    x: image.x,
+    y: image.y,
+    width: image.width,
+    height: image.height,
+    rotation: image.rotation,
+  };
+}
+
+export async function vectorizeImageOp(
+  filePath: string,
+  nodeId: string,
+  options: VectorizeOptions = {},
+  returnMode: ReturnMode = "ids",
+): Promise<EditResult> {
+  const { resolved, doc, location, raster, layers } = await traceImageNode(filePath, nodeId, options);
   const { document, group } = vectorizeImageInDocument(doc, nodeId, layers, raster);
   parseDocument(document);
   await saveDocumentFile(resolved, document);

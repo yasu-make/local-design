@@ -33,7 +33,11 @@ import { exportFramePngResult, writePngFile } from "./png.js";
 import { parseDocument } from "./schema.js";
 import { frameToSvg } from "./svg.js";
 import { collectNodeWarnings, layoutWarnings, seamNoEffectWarning } from "./warnings.js";
-import { vectorizeImageOp as runVectorizeImage, type VectorizeOptions } from "./vectorize.js";
+import {
+  previewVectorizeOp as runPreviewVectorize,
+  vectorizeImageOp as runVectorizeImage,
+  type VectorizeOptions,
+} from "./vectorize.js";
 import type {
   AddNodeInput,
   BatchExportOptions,
@@ -273,6 +277,14 @@ export async function vectorizeImageOp(
   return runVectorizeImage(filePath, nodeId, options, returnMode);
 }
 
+export async function previewVectorizeOp(
+  filePath: string,
+  nodeId: string,
+  options: VectorizeOptions = {},
+) {
+  return runPreviewVectorize(filePath, nodeId, options);
+}
+
 export async function reorderNodesOp(
   filePath: string,
   ids: string[],
@@ -373,7 +385,7 @@ export async function exportAllOp(filePath: string, options: BatchExportOptions)
   return exportAllFrames(doc, { ...options, documentPath: resolved });
 }
 
-export type { VectorizeOptions } from "./vectorize.js";
+export type { VectorizeOptions, VectorizePreview } from "./vectorize.js";
 export {
   VECTORIZE_MAX_PATHS,
   VECTORIZE_MAX_SUBPATHS,

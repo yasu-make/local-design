@@ -164,14 +164,38 @@ export async function exportAllViaApi(payload: {
   return (await parseExportResponse(res)) as { files: Array<{ outPath: string }> };
 }
 
-export async function vectorizeViaApi(payload: {
+export type VectorizeApiOptions = {
   path: string;
   id: string;
   colors?: number;
   detail?: number;
+  smooth?: number;
   removeBackground?: boolean;
-}): Promise<{ ids: Array<{ id: string; parent: string }> }> {
+};
+
+export async function vectorizeViaApi(
+  payload: VectorizeApiOptions,
+): Promise<{ ids: Array<{ id: string; parent: string }> }> {
   const res = await fetch("/api/vectorize", {
+    method: "POST",
+    headers: apiHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify(payload),
+  });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error ?? COPY.vectorizeFailed);
+  return body;
+}
+
+export async function previewVectorizeViaApi(payload: VectorizeApiOptions): Promise<{
+  layers: Array<{ fill: string; d: string }>;
+  stats: { paths: number; subpaths: number; chars: number };
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+}> {
+  const res = await fetch("/api/vectorize/preview", {
     method: "POST",
     headers: apiHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),

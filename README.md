@@ -147,9 +147,9 @@ Game-style icons (thick outline, radial fill, glow) work well at 512×512 with `
 
 ## Vectorize images
 
-Trace a bitmap `image` node into a group of filled `path` layers (same position, size, and rotation). Options: `--colors` / `--colors=N` (2–32, default 8) and `--detail` / `--detail=N` (0.2–20, default 4). Lower values measurably reduce path count and path-data size.
+Trace a bitmap `image` node into a group of filled `path` layers (same position, size, and rotation). Options: `--colors` / `--colors=N` (2–32, default 8), `--detail` / `--detail=N` (0.2–20, default 4), and `--smooth` / `--smooth=N` (0–8, default 2). Lower values measurably reduce path count and path-data size.
 
-Anti-aliased game icons (soft edges, a few flat fills) are supported: similar colors are merged in Lab, fringe pixels are assigned to a neighboring region, tiny speckles are dropped, and contours are simplified. Photographs and smooth gradients still quantize into bands and will not match the source closely.
+Anti-aliased game icons (soft edges, a few flat fills) are supported: similar colors are merged in Lab, region boundaries sit on the 50% coverage transition so outlines do not pick up glow, speckles are dropped, and contours are curve-fitted. Photographs and smooth gradients still quantize into bands and will not match the source closely. In the editor, sliders live-preview the trace; Apply writes the paths.
 
 ```bash
 npx tsx src/cli/index.ts vectorize ./icon.design.json --node <image-id> --colors 8 --detail 4

@@ -227,7 +227,7 @@ Commands:
   duplicate <file> <id...> [--dx 24] [--dy 24] [--return full]
   boolean <file> <union|subtract|intersect|exclude> <id...> [--radius 8]
   reorder <file> <id...> --to forward|backward|front|back|index [--index 0]
-  vectorize <file> --node <id> [--colors 8] [--detail 4] [--remove-background]
+  vectorize <file> --node <id> [--colors 8] [--detail 4] [--smooth 2] [--remove-background]
   add-frame <file> [--name Frame] [--width 512] [--height 512] [--fill none]
   update-frame <file> <id> [--width 512] [--height 512] [--fill none]
   export-png <file> --out <png> [--frame <id>] [--size 1x] [--transparent] [--ids id,id] [--asset-root <dir>]
@@ -384,8 +384,9 @@ async function main(): Promise<void> {
             file,
             nodeId,
             {
-              colors: optionalNumberFlag(rest, "--colors") ?? optionalNumberFlag(rest, "--color"),
+              colors: optionalNumberFlag(rest, "--colors"),
               detail: optionalNumberFlag(rest, "--detail"),
+              smooth: optionalNumberFlag(rest, "--smooth"),
               removeBackground: flag(rest, "--remove-background"),
               assetRoots: argValues(rest, "--asset-root"),
             },

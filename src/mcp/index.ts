@@ -349,18 +349,19 @@ server.registerTool(
       id: z.string(),
       colors: z.number().int().min(2).max(32).optional(),
       detail: z.number().min(0.2).max(20).optional(),
+      smooth: z.number().min(0).max(8).optional(),
       removeBackground: z.boolean().optional(),
       assetRoots: z.array(z.string()).optional(),
       return: returnShape,
     },
   },
-  async ({ path: filePath, id, colors, detail, removeBackground, assetRoots, return: returnMode }) => {
+  async ({ path: filePath, id, colors, detail, smooth, removeBackground, assetRoots, return: returnMode }) => {
     try {
       return ok(
         await vectorizeImageOp(
           filePath,
           id,
-          { colors, detail, removeBackground, assetRoots },
+          { colors, detail, smooth, removeBackground, assetRoots },
           (returnMode as ReturnMode | undefined) ?? "ids",
         ),
       );

@@ -8,7 +8,7 @@ import { ExportSizeError } from "../core/export-size.js";
 import { ExportCollisionError, ExportExistsError, ExportTargetError } from "../core/export-write.js";
 import { AssetPathError, readLocalImage, resolveDocumentAssetPath } from "../core/images.js";
 import { loadDocumentFile, saveDocumentFile, serializeDocument } from "../core/io.js";
-import { exportAllOp, exportPngOp, exportSvgOp, previewPngOp, vectorizeImageOp } from "../core/ops.js";
+import { exportAllOp, exportPngOp, exportSvgOp, previewPngOp, previewVectorizeOp, vectorizeImageOp } from "../core/ops.js";
 import { formatValidationError, parseDocument } from "../core/schema.js";
 import {
   ExportDestinationStore,
@@ -207,6 +207,27 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
       const result = await vectorizeImageOp(filePath, nodeId, {
         colors: optionalFiniteNumber(req.body.colors),
         detail: optionalFiniteNumber(req.body.detail),
+        smooth: optionalFiniteNumber(req.body.smooth),
+        removeBackground: Boolean(req.body.removeBackground),
+      });
+      res.json(result);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.post("/vectorize/preview", async (req, res) => {
+    try {
+      const filePath = requireDocumentPath(req.body.path, config);
+      const nodeId = typeof req.body.id === "string" ? req.body.id : "";
+      if (!nodeId) {
+        res.status(400).json({ error: "id is required" });
+        return;
+      }
+      const result = await previewVectorizeOp(filePath, nodeId, {
+        colors: optionalFiniteNumber(req.body.colors),
+        detail: optionalFiniteNumber(req.body.detail),
+        smooth: optionalFiniteNumber(req.body.smooth),
         removeBackground: Boolean(req.body.removeBackground),
       });
       res.json(result);

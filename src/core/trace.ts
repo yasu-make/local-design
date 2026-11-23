@@ -10,6 +10,7 @@ export interface TraceLayer {
 export interface TraceOptions {
   colors?: number;
   detail?: number;
+  smooth?: number;
   removeBackground?: boolean;
 }
 
@@ -48,11 +49,12 @@ interface BinBox {
   max: Lab;
 }
 
-/** Below this alpha the pixel is treated as empty. */
+/** Below this alpha the pixel is treated as empty (fallback only). */
 const ALPHA_CLEAR = 28;
-/** At/above this alpha the pixel votes for the palette. */
-const ALPHA_SOLID = 176;
-const EDGE_LABEL = -2;
+/** 50% coverage vs empty: region boundaries sit on the AA transition. */
+const ALPHA_COVER = 128;
+/** At/above this alpha the pixel votes for the palette (ignores glow). */
+const ALPHA_SOLID = 208;
 const EMPTY_LABEL = -1;
 const MAX_TRACE_SIDE = 640;
 const NEIGHBOR4: Array<[number, number]> = [
@@ -60,16 +62,6 @@ const NEIGHBOR4: Array<[number, number]> = [
   [-1, 0],
   [0, 1],
   [0, -1],
-];
-const NEIGHBOR8: Array<[number, number]> = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-  [1, 1],
-  [1, -1],
-  [-1, 1],
-  [-1, -1],
 ];
 
 function clamp(value: number, min: number, max: number): number {
@@ -417,19 +409,15 @@ function downsample(image: RgbaImage, maxSide: number): RgbaImage {
   return { width, height, data };
 }
 
-function classifyPixels(image: RgbaImage, palette: Rgba[], skip: number | null): Int16Array {
+function classifyPixels(image: RgbaImage, palette: Rgba[], skip: number | null, minAlpha: number): Int16Array {
   const labs = paletteLabs(palette);
   const labels = new Int16Array(image.width * image.height);
   for (let y = 0; y < image.height; y += 1) {
     for (let x = 0; x < image.width; x += 1) {
       const i = y * image.width + x;
       const color = pixelAt(image, x, y);
-      if (color.a < ALPHA_CLEAR) {
+      if (color.a < minAlpha) {
         labels[i] = EMPTY_LABEL;
-        continue;
-      }
-      if (color.a < ALPHA_SOLID) {
-        labels[i] = EDGE_LABEL;
         continue;
       }
       const index = nearestPaletteIndex(labs, rgbToLab(color.r, color.g, color.b));
@@ -439,51 +427,12 @@ function classifyPixels(image: RgbaImage, palette: Rgba[], skip: number | null):
   return labels;
 }
 
-function assignEdgePixels(image: RgbaImage, labels: Int16Array, palette: Rgba[], skip: number | null): void {
-  const labs = paletteLabs(palette);
-  const { width, height } = image;
-  for (let pass = 0; pass < 10; pass += 1) {
-    const next = labels.slice();
-    let changed = 0;
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        const i = y * width + x;
-        if (labels[i] !== EDGE_LABEL) continue;
-        const color = pixelAt(image, x, y);
-        const lab = rgbToLab(color.r, color.g, color.b);
-        let best = EDGE_LABEL;
-        let bestDist = Number.POSITIVE_INFINITY;
-        for (const [dx, dy] of NEIGHBOR8) {
-          const nx = x + dx;
-          const ny = y + dy;
-          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-          const neighbor = labels[ny * width + nx];
-          if (neighbor < 0) continue;
-          const dist = labDistance(lab, labs[neighbor]);
-          if (dist < bestDist) {
-            bestDist = dist;
-            best = neighbor;
-          }
-        }
-        if (best >= 0) {
-          next[i] = best;
-          changed += 1;
-        }
-      }
-    }
-    labels.set(next);
-    if (changed === 0) break;
+function classifyCovered(image: RgbaImage, palette: Rgba[], skip: number | null): Int16Array {
+  const covered = classifyPixels(image, palette, skip, ALPHA_COVER);
+  for (let i = 0; i < covered.length; i += 1) {
+    if (covered[i] >= 0) return covered;
   }
-  for (let i = 0; i < labels.length; i += 1) {
-    if (labels[i] !== EDGE_LABEL) continue;
-    const color = pixelAt(image, i % width, (i / width) | 0);
-    if (color.a < 96) {
-      labels[i] = EMPTY_LABEL;
-      continue;
-    }
-    const index = nearestPaletteIndex(labs, rgbToLab(color.r, color.g, color.b));
-    labels[i] = skip !== null && index === skip ? EMPTY_LABEL : index;
-  }
+  return classifyPixels(image, palette, skip, ALPHA_CLEAR);
 }
 
 function majorityNeighbor(
@@ -717,11 +666,71 @@ function loopToPath(loop: Point[], scaleX: number, scaleY: number): string {
   return `${d} Z`;
 }
 
+function laplacianStep(loop: Point[], factor: number): Point[] {
+  const n = loop.length;
+  if (n < 3) return loop;
+  const next: Point[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const prev = loop[(i - 1 + n) % n];
+    const curr = loop[i];
+    const following = loop[(i + 1) % n];
+    const lx = (prev.x + following.x) * 0.5 - curr.x;
+    const ly = (prev.y + following.y) * 0.5 - curr.y;
+    next.push({ x: curr.x + factor * lx, y: curr.y + factor * ly });
+  }
+  return next;
+}
+
+/** Smooth pixel stairs without shrinking the region (Taubin). */
+function taubinClosed(loop: Point[], iterations: number): Point[] {
+  let pts = loop.map((point) => ({ x: point.x, y: point.y }));
+  for (let pass = 0; pass < iterations; pass += 1) {
+    pts = laplacianStep(pts, 0.5);
+    pts = laplacianStep(pts, -0.53);
+  }
+  return pts;
+}
+
+function catmullRomToBezier(loop: Point[]): string {
+  const n = loop.length;
+  if (n < 3) return loopToPath(loop, 1, 1);
+  let d = `M ${formatCoord(loop[0].x)} ${formatCoord(loop[0].y)}`;
+  for (let i = 0; i < n; i += 1) {
+    const p0 = loop[(i - 1 + n) % n];
+    const p1 = loop[i];
+    const p2 = loop[(i + 1) % n];
+    const p3 = loop[(i + 2) % n];
+    const c1x = p1.x + (p2.x - p0.x) / 6;
+    const c1y = p1.y + (p2.y - p0.y) / 6;
+    const c2x = p2.x - (p3.x - p1.x) / 6;
+    const c2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C ${formatCoord(c1x)} ${formatCoord(c1y)} ${formatCoord(c2x)} ${formatCoord(c2y)} ${formatCoord(p2.x)} ${formatCoord(p2.y)}`;
+  }
+  return `${d} Z`;
+}
+
+function loopToFittedPath(
+  loop: Point[],
+  scaleX: number,
+  scaleY: number,
+  smoothPasses: number,
+  epsilon: number,
+): string {
+  const scaled = loop.map((point) => ({ x: point.x * scaleX, y: point.y * scaleY }));
+  if (smoothPasses <= 0 || scaled.length <= 4) return loopToPath(loop, scaleX, scaleY);
+  const rounded = taubinClosed(scaled, smoothPasses);
+  const fitted = simplifyLoop(rounded, Math.max(0.4, epsilon * 0.65));
+  if (fitted.length < 3) return loopToPath(loop, scaleX, scaleY);
+  return catmullRomToBezier(fitted);
+}
+
 export function normalizeTraceOptions(options: TraceOptions = {}): {
   colors: number;
   detail: number;
+  smooth: number;
   removeBackground: boolean;
   epsilon: number;
+  smoothPasses: number;
 } {
   const colors = clamp(
     Math.round(options.colors ?? DEFAULTS.vectorizeColors),
@@ -729,14 +738,17 @@ export function normalizeTraceOptions(options: TraceOptions = {}): {
     DEFAULTS.vectorizeColorsMax,
   );
   const detail = clamp(options.detail ?? DEFAULTS.vectorizeDetail, DEFAULTS.vectorizeDetailMin, DEFAULTS.vectorizeDetailMax);
-  if (!Number.isFinite(colors) || !Number.isFinite(detail)) {
-    throw new Error("colors and detail must be finite numbers");
+  const smooth = clamp(options.smooth ?? DEFAULTS.vectorizeSmooth, DEFAULTS.vectorizeSmoothMin, DEFAULTS.vectorizeSmoothMax);
+  if (!Number.isFinite(colors) || !Number.isFinite(detail) || !Number.isFinite(smooth)) {
+    throw new Error("colors, detail, and smooth must be finite numbers");
   }
   return {
     colors,
     detail,
+    smooth,
     removeBackground: Boolean(options.removeBackground),
-    epsilon: Math.max(0.45, 5 / detail),
+    epsilon: Math.max(0.35, 1.15 / Math.sqrt(detail)),
+    smoothPasses: smooth <= 0 ? 0 : Math.min(8, Math.max(3, Math.round(smooth) + 1)),
   };
 }
 
@@ -747,13 +759,12 @@ function minSpeckleArea(width: number, height: number, detail: number, opaqueCou
 }
 
 export function traceRgbaImage(image: RgbaImage, options: TraceOptions = {}): TraceLayer[] {
-  const { colors, detail, removeBackground, epsilon } = normalizeTraceOptions(options);
+  const { colors, detail, removeBackground, epsilon, smoothPasses } = normalizeTraceOptions(options);
   const source = downsample(image, MAX_TRACE_SIDE);
   const palette = buildPalette(source, colors);
   if (palette.length === 0) return [];
   const skip = removeBackground ? cornerBackground(source, palette) : null;
-  const labels = classifyPixels(source, palette, skip);
-  assignEdgePixels(source, labels, palette, skip);
+  const labels = classifyCovered(source, palette, skip);
   let opaqueCount = 0;
   for (let i = 0; i < labels.length; i += 1) {
     if (labels[i] >= 0) opaqueCount += 1;
@@ -784,7 +795,7 @@ export function traceRgbaImage(image: RgbaImage, options: TraceOptions = {}): Tr
       .map((loop) => simplifyLoop(loop, epsilon))
       .filter((loop) => loop.length >= 3 && loopArea(loop) >= 0.5);
     if (loops.length === 0) continue;
-    const d = loops.map((loop) => loopToPath(loop, scaleX, scaleY)).join(" ");
+    const d = loops.map((loop) => loopToFittedPath(loop, scaleX, scaleY, smoothPasses, epsilon)).join(" ");
     layers.push({ fill: rgbaToHex(palette[index]), d, pixels: counts[index] });
   }
   return layers;
