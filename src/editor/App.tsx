@@ -4,6 +4,7 @@ import {
   addNodes,
   cloneDocument,
   deleteNodes,
+  duplicateNodes,
   findFrame,
   findNode,
   findNodeLocation,
@@ -16,12 +17,13 @@ import {
   renameNode,
   reorderNode,
   ungroupNode,
+  updateFrame,
   updateNodes,
 } from "../core/document";
 import { DocumentHistory } from "../core/history";
 import { frameInnerSvg } from "../core/svg";
 import type { AddNodeInput, DesignDocument, DesignNode, Frame } from "../core/types";
-import { exportViaApi, fetchDocument, fileFromLocation, putDocument, setFileInLocation, watchDocument } from "./api";
+import { exportAllViaApi, exportViaApi, fetchDocument, fileFromLocation, putDocument, setFileInLocation, watchDocument } from "./api";
 import { Canvas, type SelectedItem } from "./Canvas";
 import { ExportDialog } from "./ExportDialog";
 import {
@@ -124,9 +126,10 @@ export function App() {
     setDoc(result.document);
     setFilePath(result.path);
     setFileInLocation(result.path);
-    setSelectedFrameId((current) =>
-      current && findFrame(result.document, current) ? current : firstFrame(result.document).id,
-    );
+    setSelectedFrameId((current) => {
+      if (current && findFrame(result.document, current)) return current;
+      return listFrames(result.document)[0]?.frame.id ?? null;
+    });
     if (resetHistory) setHistory(new DocumentHistory(result.document));
     setDirty(false);
     setConflict(false);
@@ -153,9 +156,10 @@ export function App() {
           }
           lastWritten.current = fingerprint(result.document);
           setDoc(result.document);
-          setSelectedFrameId((currentId) =>
-            currentId && findFrame(result.document, currentId) ? currentId : firstFrame(result.document).id,
-          );
+          setSelectedFrameId((currentId) => {
+            if (currentId && findFrame(result.document, currentId)) return currentId;
+            return listFrames(result.document)[0]?.frame.id ?? null;
+          });
           setHistory(new DocumentHistory(result.document));
           setStatus(COPY.reloadedExternal);
         } catch (err) {
@@ -238,6 +242,14 @@ export function App() {
       setDirty(true);
       return;
     }
+    if (meta && event.key.toLowerCase() === "d") {
+      event.preventDefault();
+      if (!current || selected.length === 0) return;
+      const { document, nodes } = duplicateNodes(current, selected);
+      commit(document);
+      setSelectedIds(nodes.map((node) => node.id));
+      return;
+    }
     if (meta && event.key.toLowerCase() === "g") {
       event.preventDefault();
       if (!current) return;
@@ -316,7 +328,7 @@ export function App() {
       if (!id || !handleId || !node || node.locked) return;
       if (handleId === "rotate") {
         const placed = nodeInFrameSpace(node, location?.ancestors ?? []);
-        const center = { x: placed.x + placed.width / 2, y: placed.y + placed.height / 2 };
+        const center = { x: placed.centerX, y: placed.centerY };
         interaction.current = {
           type: "rotate",
           id,
@@ -443,6 +455,7 @@ export function App() {
         point.x - current.start.x,
         point.y - current.start.y,
         location?.ancestors ?? [],
+        location?.node,
       );
       const dx = local.x;
       const dy = local.y;
@@ -483,7 +496,12 @@ export function App() {
       const box = boxFromPoints(current.start, current.current);
       const input: AddNodeInput =
         current.tool === "line"
-          ? { type: "line", ...lineFromPoints(current.start, current.current) }
+          ? {
+              type: "line",
+              ...lineFromPoints(current.start, current.current),
+              stroke: DEFAULTS.stroke,
+              strokeWidth: 2,
+            }
           : { type: current.tool, ...box };
       const { document, nodes } = addNodes(doc, [input], frame?.id);
       commit(document);
@@ -558,8 +576,12 @@ export function App() {
     );
   }
 
-  if (!doc || !frame || !history) {
+  if (!doc || !history) {
     return <div className="start">{COPY.loading}</div>;
+  }
+
+  if (!frame) {
+    return <div className="start">{COPY.noFrames}</div>;
   }
 
   return (
@@ -590,6 +612,12 @@ export function App() {
             if (!selectedIds[0]) return;
             commit(ungroupNode(doc, selectedIds[0]));
           }}
+          onDuplicate={() => {
+            if (!selectedIds.length) return;
+            const { document, nodes } = duplicateNodes(doc, selectedIds);
+            commit(document);
+            setSelectedIds(nodes.map((node) => node.id));
+          }}
           onExport={() => setExportOpen(true)}
         />
       )}
@@ -618,6 +646,7 @@ export function App() {
         )}
         <Canvas
           frame={frame}
+          documentPath={filePath}
           selected={preview ? [] : selectedItems}
           tool={tool}
           zoom={preview ? 1 : zoom}
@@ -647,10 +676,7 @@ export function App() {
             zoom={zoom}
             onChange={(id, patch) => commit(updateNodes(doc, [{ id, patch }]))}
             onFrameChange={(patch) => {
-              const next = cloneDocument(doc);
-              const target = findFrame(next, frame.id) ?? firstFrame(next);
-              Object.assign(target, patch);
-              commit(next);
+              commit(updateFrame(doc, frame.id, patch));
             }}
           />
         )}
@@ -683,10 +709,24 @@ export function App() {
       {exportOpen ? (
         <ExportDialog
           defaultOut={filePath.replace(/\.design\.json$/i, ".png")}
+          defaultOutDir={filePath.replace(/[/\\][^/\\]+$/, "") || "."}
           hasSelection={selectedIds.length > 0}
           onClose={() => setExportOpen(false)}
           onExport={async (opts) => {
             try {
+              if (opts.target === "all") {
+                const result = await exportAllViaApi({
+                  path: filePath,
+                  outDir: opts.outDir,
+                  formats: opts.formats,
+                  scales: opts.scales,
+                  pattern: opts.pattern,
+                  transparent: opts.transparent,
+                });
+                setExportOpen(false);
+                setStatus(COPY.exported(result.files[0]?.outPath ?? opts.outDir));
+                return;
+              }
               const outPath = opts.outPath;
               await exportViaApi(opts.kind, {
                 path: filePath,
@@ -705,7 +745,9 @@ export function App() {
         />
       ) : null}
       <input ref={imageInput} type="file" accept="image/*" hidden onChange={(event) => void onImageChosen(event)} />
-      {preview ? <PreviewMarker svg={frameInnerSvg(frame)} /> : null}
+      {preview ? (
+        <PreviewMarker svg={frameInnerSvg(frame, { documentPath: filePath, imageHrefMode: "browser" })} />
+      ) : null}
     </div>
   );
 }
@@ -738,6 +780,8 @@ function buildPath(current: DesignDocument, vertices: PathVertex[], parentId?: s
         width: Math.max(1, Math.max(...xs) - x),
         height: Math.max(1, Math.max(...ys) - y),
         d: pathVerticesToD(shifted),
+        stroke: DEFAULTS.stroke,
+        strokeWidth: 2,
       },
     ],
     parentId,

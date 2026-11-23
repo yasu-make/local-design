@@ -1,5 +1,5 @@
 /**
- * Unsettled defaults live here. Change this file when product defaults change.
+ * Product defaults. New nodes created via MCP/CLI have no stroke unless given.
  */
 export const DEFAULTS = {
   documentVersion: 1,
@@ -9,17 +9,30 @@ export const DEFAULTS = {
   frameWidth: 800,
   frameHeight: 600,
   frameFill: "#ffffff",
+  /** Used when x/y are omitted. Local origin = parent origin. */
+  nodeX: 0,
+  nodeY: 0,
+  nodeWidth: 120,
+  nodeHeight: 80,
   fill: "#4A90D9",
+  /** Suggested stroke color for UI drawing tools. MCP/CLI do not apply this unless set. */
   stroke: "#222222",
   strokeWidth: 1,
+  strokeAlign: "center" as const,
+  strokeLineJoin: "miter" as const,
+  strokeLineCap: "butt" as const,
   opacity: 1,
   cornerRadius: 0,
   rotation: 0,
+  scaleX: 1,
+  scaleY: 1,
   fontFamily: "sans-serif",
   fontSize: 16,
   fontWeight: 400,
   textFill: "#222222",
   textContent: "Text",
+  duplicateOffset: 24,
+  exportPattern: "{name}@{scale}x.{ext}",
   nodeNames: {
     rect: "Rectangle",
     ellipse: "Ellipse",
@@ -38,8 +51,18 @@ export const DEFAULTS = {
   pixelDiffThreshold: 0.04,
   /** Per-pixel match tolerance (0–1). */
   pixelMatchTolerance: 0.1,
+  /**
+   * Effects (blur/shadow/glow) rasterize slightly differently in the browser vs resvg.
+   * Feature render tests use this looser ratio.
+   */
+  effectPixelDiffThreshold: 0.08,
 } as const;
 
 export const FILE_EXTENSION = ".design.json";
 export const TOOL_NAME = "local-design";
-export const TOOL_VERSION = "0.1.0";
+export const TOOL_VERSION = "0.2.0";
+
+export const COORDINATE_SYSTEM = `Coordinate system: origin is the top-left of the parent (frame or group). Node x,y is the position of the node's local origin in parent space. Default x,y is 0,0 so omitted positions are not offset. Path d and line x1,y1,x2,y2 are in the node's local coordinates (relative to x,y), not frame coordinates. Node width/height is the selection box and does not clip paint; strokes may extend outside it.`;
+
+export const STROKE_DEFAULT_HELP =
+  "New nodes have stroke: null (no stroke) unless you set stroke. This is the same for every node type, including path and line. A line or unfilled path is invisible until stroke is set. strokeWidth defaults to 1 and is unused while stroke is null.";

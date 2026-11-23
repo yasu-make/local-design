@@ -1,5 +1,6 @@
 import {
   Circle,
+  Copy,
   Download,
   Group,
   Image as ImageIcon,
@@ -39,6 +40,7 @@ interface Props {
   onSave: () => void;
   onGroup: () => void;
   onUngroup: () => void;
+  onDuplicate: () => void;
   onExport: () => void;
 }
 
@@ -53,6 +55,7 @@ export function Toolbar({
   onSave,
   onGroup,
   onUngroup,
+  onDuplicate,
   onExport,
 }: Props) {
   return (
@@ -87,6 +90,9 @@ export function Toolbar({
         </IconButton>
         <IconButton label={COPY.ungroup} data-testid="ungroup-button" onClick={onUngroup}>
           <Ungroup size={16} strokeWidth={1.75} aria-hidden />
+        </IconButton>
+        <IconButton label={COPY.duplicate} data-testid="duplicate-button" onClick={onDuplicate}>
+          <Copy size={16} strokeWidth={1.75} aria-hidden />
         </IconButton>
       </div>
       <div className="group">

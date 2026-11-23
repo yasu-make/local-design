@@ -199,4 +199,219 @@ describe("MCP server", () => {
     expect(svg).toContain("<line");
     expect(svg).not.toContain("<image");
   });
+
+  it("builds a 512 glossy gem with gradient, outline, glow, boolean, and batch export", async () => {
+    const file = await tempFile("gem.design.json");
+    parseTool(
+      await client.callTool({
+        name: "create_document",
+        arguments: {
+          path: file,
+          name: "Gem",
+          frame: { name: "Gem", width: 512, height: 512, fill: null },
+        },
+      }),
+    );
+    const opened = parseTool<{ pages: Array<{ frames: Array<{ id: string; width: number; height: number; fill: string | null }> }> }>(
+      await client.callTool({ name: "open_document", arguments: { path: file } }),
+    );
+    const frame = opened.pages[0].frames[0];
+    expect(frame.width).toBe(512);
+    expect(frame.height).toBe(512);
+    expect(frame.fill).toBeNull();
+
+    const created = parseTool<{ nodes: Array<{ id: string; type: string }> }>(
+      await client.callTool({
+        name: "add_nodes",
+        arguments: {
+          path: file,
+          nodes: [
+            {
+              type: "ellipse",
+              name: "gem-body",
+              x: 96,
+              y: 64,
+              width: 320,
+              height: 384,
+              fill: "#2f9e44",
+            },
+            {
+              type: "ellipse",
+              name: "gem-cut",
+              x: 160,
+              y: 40,
+              width: 192,
+              height: 192,
+              fill: "#2f9e44",
+            },
+          ],
+        },
+      }),
+    );
+    const unioned = parseTool<{ id: string; type: string; d: string }>(
+      await client.callTool({
+        name: "boolean_op",
+        arguments: { path: file, ids: created.nodes.map((node) => node.id), op: "union" },
+      }),
+    );
+    expect(unioned.type).toBe("path");
+
+    parseTool(
+      await client.callTool({
+        name: "update_nodes",
+        arguments: {
+          path: file,
+          updates: [
+            {
+              id: unioned.id,
+              patch: {
+                fill: {
+                  type: "radial",
+                  cx: 0.38,
+                  cy: 0.28,
+                  r: 0.72,
+                  stops: [
+                    { offset: 0, color: "#b8f3ff" },
+                    { offset: 0.45, color: "#3d8bfd" },
+                    { offset: 1, color: "#143a9a" },
+                  ],
+                },
+                stroke: null,
+              },
+            },
+          ],
+        },
+      }),
+    );
+
+    const grouped = parseTool<{ id: string }>(
+      await client.callTool({ name: "group_nodes", arguments: { path: file, ids: [unioned.id] } }),
+    );
+    parseTool(
+      await client.callTool({
+        name: "update_nodes",
+        arguments: {
+          path: file,
+          updates: [
+            {
+              id: grouped.id,
+              patch: {
+                outline: { stroke: "#1a1a1a", strokeWidth: 18, strokeLineJoin: "round" },
+                effects: [{ type: "outerGlow", blur: 14, spread: 2, color: "#7ad7ff", opacity: 0.9 }],
+              },
+            },
+          ],
+        },
+      }),
+    );
+    parseTool(
+      await client.callTool({
+        name: "add_nodes",
+        arguments: {
+          path: file,
+          parentId: grouped.id,
+          nodes: [
+            {
+              type: "group",
+              x: 40,
+              y: 36,
+              width: 160,
+              height: 90,
+              clip: true,
+              children: [
+                { type: "ellipse", x: 0, y: 0, width: 160, height: 90, fill: "#ffffff" },
+                {
+                  type: "ellipse",
+                  x: 0,
+                  y: 0,
+                  width: 160,
+                  height: 90,
+                  fill: {
+                    type: "linear",
+                    angle: 90,
+                    stops: [
+                      { offset: 0, color: "#ffffffcc" },
+                      { offset: 1, color: "#ffffff00" },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+
+    const outDir = path.join(path.dirname(file), "export");
+    const batch = parseTool<{ files: Array<{ outPath: string; scale: number; format: string }> }>(
+      await client.callTool({
+        name: "export_all",
+        arguments: {
+          path: file,
+          outDir,
+          formats: ["png", "svg"],
+          scales: [1, 2],
+          transparent: true,
+          pattern: "{name}@{scale}x.{ext}",
+        },
+      }),
+    );
+    const names = batch.files.map((item) => path.basename(item.outPath)).sort();
+    expect(names).toEqual(["Gem@1x.png", "Gem@1x.svg", "Gem@2x.png"].sort());
+    const png1 = await readFile(path.join(outDir, "Gem@1x.png"));
+    const png2 = await readFile(path.join(outDir, "Gem@2x.png"));
+    expect(readPngSize(png1)).toEqual({ width: 512, height: 512 });
+    expect(readPngSize(png2)).toEqual({ width: 1024, height: 1024 });
+    const svg = await readFile(path.join(outDir, "Gem@1x.svg"), "utf8");
+    expect(svg).toMatch(/linearGradient|radialGradient/);
+    expect(svg).toContain("<filter");
+    expect(svg).toMatch(/clipPath|clip-path|mask/);
+    const clipBlocks = svg.match(/<clipPath\b[\s\S]*?<\/clipPath>/g) ?? [];
+    expect(clipBlocks.length).toBeGreaterThan(0);
+    for (const block of clipBlocks) {
+      expect(block).not.toMatch(/<g[\s>]/);
+    }
+    const gemPixel = pngPixel(png1, 256, 220);
+    expect(gemPixel.a).toBeGreaterThan(20);
+  });
+
+  it("reorders z-index and keeps boolean style from the first operand", async () => {
+    const file = await tempFile("mcp-reorder.design.json");
+    parseTool(
+      await client.callTool({
+        name: "create_document",
+        arguments: { path: file, name: "Z", frame: { width: 80, height: 80, fill: "#ffffff" } },
+      }),
+    );
+    const created = parseTool<{ nodes: Array<{ id: string; name: string }> }>(
+      await client.callTool({
+        name: "add_nodes",
+        arguments: {
+          path: file,
+          nodes: [
+            { type: "rect", name: "a", x: 0, y: 0, width: 20, height: 20, fill: "#ff0000" },
+            { type: "rect", name: "b", x: 8, y: 8, width: 20, height: 20, fill: "#00ff00", opacity: 0.4 },
+          ],
+        },
+      }),
+    );
+    parseTool(
+      await client.callTool({
+        name: "reorder_nodes",
+        arguments: { path: file, ids: [created.nodes[0].id], to: "front" },
+      }),
+    );
+    const after = parseTool<Array<{ id: string; name: string }>>(
+      await client.callTool({ name: "list_nodes", arguments: { path: file } }),
+    );
+    expect(after.map((node) => node.name)).toEqual(["b", "a"]);
+
+    const unioned = parseTool<{ opacity: number; fill: unknown }>(
+      await client.callTool({
+        name: "boolean_op",
+        arguments: { path: file, ids: [created.nodes[1].id, created.nodes[0].id], op: "union" },
+      }),
+    );
+    expect(unioned.opacity).toBe(0.4);
+  });
 });

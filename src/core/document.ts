@@ -1,45 +1,71 @@
 import { DEFAULTS } from "../constants.js";
+import { pathDBounds, pathNodeFromBoolean } from "./boolean.js";
+import { assertPathD } from "./path-shape.js";
 import { createId } from "./ids.js";
 import { parseDocument } from "./schema.js";
+import {
+  ancestorMatrix,
+  apply,
+  applyLinear,
+  bakeGroupIntoChild,
+  invert,
+  multiply,
+  nodeLocalMatrix,
+  nodePivot,
+} from "./transform.js";
 import type {
   AddNodeInput,
+  BooleanOp,
+  CreateDocumentOptions,
   DesignDocument,
   DesignNode,
+  Effect,
   Frame,
+  FrameInput,
   GroupNode,
   Page,
+  Paint,
+  PathNode,
+  ReorderAction,
 } from "./types.js";
 
 function commitValid(doc: DesignDocument): DesignDocument {
   return parseDocument(doc);
 }
 
-export function createEmptyDocument(name: string = DEFAULTS.untitled): DesignDocument {
+export function createEmptyDocument(
+  nameOrOptions: string | CreateDocumentOptions = DEFAULTS.untitled,
+): DesignDocument {
+  const options: CreateDocumentOptions =
+    typeof nameOrOptions === "string" || nameOrOptions === undefined
+      ? { name: nameOrOptions ?? DEFAULTS.untitled }
+      : nameOrOptions;
   return {
     version: DEFAULTS.documentVersion,
-    name,
+    name: options.name ?? DEFAULTS.untitled,
     revision: 0,
-    pages: [createPage()],
+    pages: [createPage(DEFAULTS.pageName, options.frame)],
   };
 }
 
-export function createPage(name: string = DEFAULTS.pageName): Page {
+export function createPage(name: string = DEFAULTS.pageName, frame: FrameInput | false = {}): Page {
   return {
     id: createId("page"),
     name,
-    frames: [createFrame()],
+    frames: frame === false ? [] : [createFrame(frame)],
   };
 }
 
-export function createFrame(name: string = DEFAULTS.frameName): Frame {
+export function createFrame(nameOrInput: string | FrameInput = DEFAULTS.frameName): Frame {
+  const input: FrameInput = typeof nameOrInput === "string" ? { name: nameOrInput } : nameOrInput;
   return {
     id: createId("frame"),
-    name,
-    x: 0,
-    y: 0,
-    width: DEFAULTS.frameWidth,
-    height: DEFAULTS.frameHeight,
-    fill: DEFAULTS.frameFill,
+    name: input.name ?? DEFAULTS.frameName,
+    x: input.x ?? 0,
+    y: input.y ?? 0,
+    width: input.width ?? DEFAULTS.frameWidth,
+    height: input.height ?? DEFAULTS.frameHeight,
+    fill: input.fill === undefined ? DEFAULTS.frameFill : input.fill,
     children: [],
   };
 }
@@ -187,99 +213,202 @@ export function lineFromPoints(start: { x: number; y: number }, end: { x: number
   };
 }
 
-export function createNodeFromInput(input: AddNodeInput): DesignNode {
-  const id = createId(input.type);
-  const name = input.name ?? defaultName(input.type);
-  const box = normalizeBox(input.x ?? 40, input.y ?? 40, input.width ?? 120, input.height ?? 80);
-  const base = {
-    id,
-    name,
-    x: box.x,
-    y: box.y,
-    width: box.width,
-    height: box.height,
+function appearanceFromInput(input: AddNodeInput) {
+  return {
     rotation: input.rotation ?? DEFAULTS.rotation,
+    scaleX: input.scaleX ?? DEFAULTS.scaleX,
+    scaleY: input.scaleY ?? DEFAULTS.scaleY,
     opacity: input.opacity ?? DEFAULTS.opacity,
     visible: input.visible ?? true,
     locked: input.locked ?? false,
+    strokeAlign: input.strokeAlign ?? DEFAULTS.strokeAlign,
+    strokeLineJoin: input.strokeLineJoin ?? DEFAULTS.strokeLineJoin,
+    strokeLineCap: input.strokeLineCap ?? DEFAULTS.strokeLineCap,
+    effects: (input.effects ? structuredClone(input.effects) : []) as Effect[],
+    pivotX: input.pivotX,
+    pivotY: input.pivotY,
+    seam: input.seam,
+    role: input.role,
+    blendMode: input.blendMode,
   };
+}
+
+function strokeFromInput(input: AddNodeInput): { stroke: Paint; strokeWidth: number } {
+  return {
+    stroke: input.stroke === undefined ? null : input.stroke,
+    strokeWidth: input.strokeWidth ?? DEFAULTS.strokeWidth,
+  };
+}
+
+/** Size the group box from children without shifting group x/y or child coordinates. */
+function childrenExtent(children: DesignNode[]): { width: number; height: number } {
+  if (children.length === 0) {
+    return { width: DEFAULTS.nodeWidth, height: DEFAULTS.nodeHeight };
+  }
+  const minX = Math.min(0, ...children.map((child) => child.x));
+  const minY = Math.min(0, ...children.map((child) => child.y));
+  const maxX = Math.max(...children.map((child) => child.x + child.width));
+  const maxY = Math.max(...children.map((child) => child.y + child.height));
+  return {
+    width: Math.max(1, maxX - minX),
+    height: Math.max(1, maxY - minY),
+  };
+}
+
+export function createNodeFromInput(input: AddNodeInput): DesignNode {
+  const id = createId(input.type);
+  const name = input.name ?? defaultName(input.type);
+  const x = input.x ?? DEFAULTS.nodeX;
+  const y = input.y ?? DEFAULTS.nodeY;
+  const appearance = appearanceFromInput(input);
 
   switch (input.type) {
-    case "rect":
+    case "rect": {
+      const box = normalizeBox(x, y, input.width ?? DEFAULTS.nodeWidth, input.height ?? DEFAULTS.nodeHeight);
       return {
-        ...base,
+        id,
+        name,
+        x: box.x,
+        y: box.y,
+        width: box.width,
+        height: box.height,
+        ...appearance,
         type: "rect",
         fill: input.fill === undefined ? DEFAULTS.fill : input.fill,
-        stroke: input.stroke === undefined ? null : input.stroke,
-        strokeWidth: input.strokeWidth ?? DEFAULTS.strokeWidth,
+        ...strokeFromInput(input),
         cornerRadius: input.cornerRadius ?? DEFAULTS.cornerRadius,
       };
-    case "ellipse":
+    }
+    case "ellipse": {
+      const box = normalizeBox(x, y, input.width ?? DEFAULTS.nodeWidth, input.height ?? DEFAULTS.nodeHeight);
       return {
-        ...base,
+        id,
+        name,
+        x: box.x,
+        y: box.y,
+        width: box.width,
+        height: box.height,
+        ...appearance,
         type: "ellipse",
         fill: input.fill === undefined ? DEFAULTS.fill : input.fill,
-        stroke: input.stroke === undefined ? null : input.stroke,
-        strokeWidth: input.strokeWidth ?? DEFAULTS.strokeWidth,
+        ...strokeFromInput(input),
       };
-    case "line":
+    }
+    case "line": {
+      const box = normalizeBox(
+        x,
+        y,
+        input.width ?? Math.max(1, Math.abs(input.x2 ?? DEFAULTS.nodeWidth), Math.abs(input.x1 ?? 0)),
+        input.height ?? Math.max(1, Math.abs(input.y2 ?? DEFAULTS.nodeHeight), Math.abs(input.y1 ?? 0)),
+      );
       return {
-        ...base,
+        id,
+        name,
+        x: box.x,
+        y: box.y,
+        width: box.width,
+        height: box.height,
+        ...appearance,
         type: "line",
         fill: null,
-        stroke: input.stroke === undefined ? DEFAULTS.stroke : input.stroke,
-        strokeWidth: input.strokeWidth ?? 2,
+        ...strokeFromInput(input),
         x1: input.x1 ?? 0,
         y1: input.y1 ?? 0,
-        x2: input.x2 ?? base.width,
-        y2: input.y2 ?? base.height,
+        x2: input.x2 ?? box.width,
+        y2: input.y2 ?? box.height,
       };
-    case "path":
+    }
+    case "path": {
+      const fallbackW = input.width ?? DEFAULTS.nodeWidth;
+      const fallbackH = input.height ?? DEFAULTS.nodeHeight;
+      const d = input.d ?? `M 0 0 L ${fallbackW} ${fallbackH}`;
+      assertPathD(d);
+      let width = input.width;
+      let height = input.height;
+      if (input.d && (width === undefined || height === undefined)) {
+        const bounds = pathDBounds(d);
+        if (bounds) {
+          width = width ?? Math.max(1, bounds.x + bounds.width);
+          height = height ?? Math.max(1, bounds.y + bounds.height);
+        }
+      }
       return {
-        ...base,
+        id,
+        name,
+        x,
+        y,
+        width: width ?? DEFAULTS.nodeWidth,
+        height: height ?? DEFAULTS.nodeHeight,
+        ...appearance,
         type: "path",
-        d: input.d ?? `M 0 0 L ${base.width} ${base.height}`,
+        d,
         fill: input.fill === undefined ? null : input.fill,
-        stroke: input.stroke === undefined ? DEFAULTS.stroke : input.stroke,
-        strokeWidth: input.strokeWidth ?? 2,
+        ...strokeFromInput(input),
       };
+    }
     case "text":
       return {
-        ...base,
+        id,
+        name,
+        x,
+        y,
         width: input.width ?? 160,
         height: input.height ?? 24,
+        ...appearance,
         type: "text",
         content: input.content ?? DEFAULTS.textContent,
         fontFamily: input.fontFamily ?? DEFAULTS.fontFamily,
         fontSize: input.fontSize ?? DEFAULTS.fontSize,
         fontWeight: input.fontWeight ?? DEFAULTS.fontWeight,
         fill: input.fill === undefined ? DEFAULTS.textFill : input.fill,
-        stroke: input.stroke === undefined ? null : input.stroke,
-        strokeWidth: input.strokeWidth ?? 0,
+        ...strokeFromInput(input),
       };
     case "image": {
       const src = input.src?.trim() ?? "";
       if (!src) {
         throw new Error("Image node requires a non-empty src (data URL or relative path)");
       }
+      const box = normalizeBox(x, y, input.width ?? DEFAULTS.nodeWidth, input.height ?? DEFAULTS.nodeHeight);
       return {
-        ...base,
+        id,
+        name,
+        x: box.x,
+        y: box.y,
+        width: box.width,
+        height: box.height,
+        ...appearance,
         type: "image",
         src,
         fill: null,
-        stroke: input.stroke === undefined ? null : input.stroke,
-        strokeWidth: input.strokeWidth ?? 0,
+        ...strokeFromInput(input),
       };
     }
-    case "group":
+    case "group": {
+      const children = (input.children ?? []).map((child) => createNodeFromInput(child));
+      let gw = input.width;
+      let gh = input.height;
+      if (gw === undefined || gh === undefined) {
+        const extent = childrenExtent(children);
+        gw = gw ?? extent.width;
+        gh = gh ?? extent.height;
+      }
       return {
-        ...base,
+        id,
+        name,
+        x,
+        y,
+        width: gw,
+        height: gh,
+        ...appearance,
         type: "group",
         fill: null,
         stroke: null,
         strokeWidth: 0,
-        children: (input.children ?? []).map((child) => createNodeFromInput(child)),
+        outline: input.outline === undefined ? null : structuredClone(input.outline),
+        clip: input.clip ?? false,
+        children,
       };
+    }
     default: {
       const exhaustive: never = input.type;
       throw new Error(`Unsupported node type: ${String(exhaustive)}`);
@@ -328,12 +457,52 @@ export function updateNodes(
   return commitValid(bumpRevision(next));
 }
 
+function lineExtent(x1: number, y1: number, x2: number, y2: number): { width: number; height: number } {
+  return {
+    width: Math.max(1, Math.max(x1, x2, 0) - Math.min(x1, x2, 0)),
+    height: Math.max(1, Math.max(y1, y2, 0) - Math.min(y1, y2, 0)),
+  };
+}
+
 function applyPatch(node: DesignNode, patch: Record<string, unknown>): DesignNode {
-  const forbidden = new Set(["id", "type", "children"]);
+  if (Object.hasOwn(patch, "type")) {
+    throw new Error(
+      `Cannot change node type from "${node.type}" to "${String(patch.type)}". Delete the node and add a new one.`,
+    );
+  }
+  if (Object.hasOwn(patch, "id")) {
+    throw new Error("Cannot patch node id");
+  }
+  if (Object.hasOwn(patch, "children")) {
+    throw new Error("Cannot patch children directly. Use add_nodes / delete_nodes / group_nodes.");
+  }
   const next = { ...node } as DesignNode & Record<string, unknown>;
   for (const [key, value] of Object.entries(patch)) {
-    if (forbidden.has(key)) continue;
     if (value !== undefined) next[key] = value;
+  }
+  if (typeof patch.d === "string") {
+    assertPathD(patch.d);
+  }
+  const widthPatched = Object.hasOwn(patch, "width");
+  const heightPatched = Object.hasOwn(patch, "height");
+  if (node.type === "path" && typeof patch.d === "string" && (!widthPatched || !heightPatched)) {
+    const bounds = pathDBounds(patch.d);
+    if (bounds) {
+      if (!widthPatched) next.width = Math.max(1, bounds.x + bounds.width);
+      if (!heightPatched) next.height = Math.max(1, bounds.y + bounds.height);
+    }
+  }
+  if (
+    node.type === "line" &&
+    (Object.hasOwn(patch, "x1") || Object.hasOwn(patch, "y1") || Object.hasOwn(patch, "x2") || Object.hasOwn(patch, "y2"))
+  ) {
+    const x1 = Number(next.x1);
+    const y1 = Number(next.y1);
+    const x2 = Number(next.x2);
+    const y2 = Number(next.y2);
+    const extent = lineExtent(x1, y1, x2, y2);
+    if (!widthPatched) next.width = extent.width;
+    if (!heightPatched) next.height = extent.height;
   }
   if (typeof next.width === "number" && typeof next.height === "number" && typeof next.x === "number" && typeof next.y === "number") {
     const box = normalizeBox(next.x, next.y, next.width, next.height);
@@ -361,14 +530,54 @@ export function deleteNodes(doc: DesignDocument, ids: string[]): DesignDocument 
 }
 
 export function reorderNode(doc: DesignDocument, nodeId: string, direction: "up" | "down"): DesignDocument {
+  return reorderNodes(doc, [nodeId], { to: direction === "up" ? "forward" : "backward" });
+}
+
+export function reorderNodes(doc: DesignDocument, ids: string[], action: ReorderAction): DesignDocument {
+  if (ids.length < 1) throw new Error("Select at least one node to reorder");
   const next = cloneDocument(doc);
-  const location = findNodeLocation(next, nodeId);
-  if (!location) throw new Error(`Node not found: ${nodeId}`);
-  const list = childrenOf(location.parent);
-  const target = direction === "up" ? location.index + 1 : location.index - 1;
-  if (target < 0 || target >= list.length) return doc;
-  const [item] = list.splice(location.index, 1);
-  list.splice(target, 0, item);
+  const locations = ids.map((id) => {
+    const location = findNodeLocation(next, id);
+    if (!location) throw new Error(`Node not found: ${id}`);
+    return location;
+  });
+  const parent = locations[0].parent;
+  if (locations.some((location) => location.parent !== parent)) {
+    throw new Error("Reordered nodes must share the same parent");
+  }
+  const list = childrenOf(parent);
+  const idSet = new Set(ids);
+  const moving = locations
+    .slice()
+    .sort((a, b) => a.index - b.index)
+    .map((location) => location.node);
+
+  if (action.to === "forward") {
+    for (let i = moving.length - 1; i >= 0; i -= 1) {
+      const idx = list.findIndex((node) => node.id === moving[i].id);
+      if (idx >= 0 && idx < list.length - 1 && !idSet.has(list[idx + 1].id)) {
+        const [item] = list.splice(idx, 1);
+        list.splice(idx + 1, 0, item);
+      }
+    }
+  } else if (action.to === "backward") {
+    for (let i = 0; i < moving.length; i += 1) {
+      const idx = list.findIndex((node) => node.id === moving[i].id);
+      if (idx > 0 && !idSet.has(list[idx - 1].id)) {
+        const [item] = list.splice(idx, 1);
+        list.splice(idx - 1, 0, item);
+      }
+    }
+  } else {
+    const remaining = list.filter((node) => !idSet.has(node.id));
+    let insertAt = remaining.length;
+    if (action.to === "back") insertAt = 0;
+    else if (action.to === "index") insertAt = action.index;
+    insertAt = Math.max(0, Math.min(insertAt, remaining.length));
+    remaining.splice(insertAt, 0, ...moving);
+    list.splice(0, list.length, ...remaining);
+  }
+
   return commitValid(bumpRevision(next));
 }
 
@@ -403,12 +612,20 @@ export function groupNodes(doc: DesignDocument, ids: string[]): { document: Desi
     width: Math.max(1, maxX - minX),
     height: Math.max(1, maxY - minY),
     rotation: 0,
+    scaleX: 1,
+    scaleY: 1,
     opacity: 1,
     visible: true,
     locked: false,
     fill: null,
     stroke: null,
     strokeWidth: 0,
+    strokeAlign: DEFAULTS.strokeAlign,
+    strokeLineJoin: DEFAULTS.strokeLineJoin,
+    strokeLineCap: DEFAULTS.strokeLineCap,
+    effects: [],
+    outline: null,
+    clip: false,
     children,
   };
   const idSet = new Set(ids);
@@ -429,79 +646,185 @@ export function ungroupNode(doc: DesignDocument, groupId: string): DesignDocumen
   if (!location) throw new Error(`Node not found: ${groupId}`);
   if (location.node.type !== "group") throw new Error(`Node is not a group: ${groupId}`);
   const group = location.node;
-  const restored = group.children.map((child) => ({
-    ...child,
-    x: child.x + group.x,
-    y: child.y + group.y,
-  }));
+  const restored = group.children.map((child) => bakeGroupIntoChild(group, child));
   const list = childrenOf(location.parent);
   list.splice(location.index, 1, ...restored);
   return commitValid(bumpRevision(next));
 }
 
-export function addFrame(doc: DesignDocument, name?: string): { document: DesignDocument; frame: Frame } {
+export function addFrame(
+  doc: DesignDocument,
+  nameOrInput?: string | FrameInput,
+): { document: DesignDocument; frame: Frame } {
   const next = cloneDocument(doc);
   const page = next.pages[0];
   if (!page) throw new Error("Document has no pages");
-  const frame = createFrame(name);
+  const frame = createFrame(nameOrInput ?? DEFAULTS.frameName);
   page.frames.push(frame);
   return { document: commitValid(bumpRevision(next)), frame };
 }
 
-export function frameSpaceOrigin(ancestors: DesignNode[]): { x: number; y: number; rotation: number } {
-  let x = 0;
-  let y = 0;
-  let rotation = 0;
-  for (const ancestor of ancestors) {
-    if (ancestor.rotation) {
-      const cx = ancestor.width / 2;
-      const cy = ancestor.height / 2;
-      const rad = (ancestor.rotation * Math.PI) / 180;
-      const dx = x + ancestor.x - (ancestor.x + cx);
-      const dy = y + ancestor.y - (ancestor.y + cy);
-      const rx = dx * Math.cos(rad) - dy * Math.sin(rad);
-      const ry = dx * Math.sin(rad) + dy * Math.cos(rad);
-      x = ancestor.x + cx + rx;
-      y = ancestor.y + cy + ry;
-      rotation += ancestor.rotation;
-    } else {
-      x += ancestor.x;
-      y += ancestor.y;
-    }
+const FRAME_PATCH_KEYS = new Set(["name", "x", "y", "width", "height", "fill"]);
+
+export function updateFrame(
+  doc: DesignDocument,
+  frameId: string,
+  patch: Partial<Pick<Frame, "name" | "x" | "y" | "width" | "height" | "fill">>,
+): DesignDocument {
+  const next = cloneDocument(doc);
+  const frame = findFrame(next, frameId);
+  if (!frame) throw new Error(`Frame not found: ${frameId}`);
+  for (const [key, value] of Object.entries(patch)) {
+    if (!FRAME_PATCH_KEYS.has(key) || value === undefined) continue;
+    (frame as unknown as Record<string, unknown>)[key] = value;
   }
-  return { x, y, rotation };
+  return commitValid(bumpRevision(next));
+}
+
+function cloneNodeWithNewIds(node: DesignNode): DesignNode {
+  const copy = structuredClone(node);
+  copy.id = createId(copy.type);
+  if (copy.type === "group") {
+    copy.children = copy.children.map((child) => cloneNodeWithNewIds(child));
+  }
+  return copy;
+}
+
+export function duplicateNodes(
+  doc: DesignDocument,
+  ids: string[],
+  offset: { x?: number; y?: number } = {},
+): { document: DesignDocument; nodes: DesignNode[] } {
+  if (ids.length < 1) throw new Error("Select at least one node to duplicate");
+  const next = cloneDocument(doc);
+  const dx = offset.x ?? DEFAULTS.duplicateOffset;
+  const dy = offset.y ?? DEFAULTS.duplicateOffset;
+  const created: DesignNode[] = [];
+  const locations = ids.map((id) => {
+    const location = findNodeLocation(next, id);
+    if (!location) throw new Error(`Node not found: ${id}`);
+    return location;
+  });
+  const sorted = locations.slice().sort((a, b) => b.index - a.index);
+  for (const location of sorted) {
+    const clone = cloneNodeWithNewIds(location.node);
+    clone.x += dx;
+    clone.y += dy;
+    const list = childrenOf(location.parent);
+    list.splice(location.index + 1, 0, clone);
+    created.push(clone);
+  }
+  created.reverse();
+  return { document: commitValid(bumpRevision(next)), nodes: created };
+}
+
+function fillOf(node: DesignNode): Paint {
+  return "fill" in node ? node.fill : null;
+}
+
+function strokeOf(node: DesignNode): Paint {
+  return "stroke" in node ? node.stroke : null;
+}
+
+export function booleanNodes(
+  doc: DesignDocument,
+  ids: string[],
+  op: BooleanOp,
+  radius = 0,
+): { document: DesignDocument; node: PathNode } {
+  if (ids.length < 1) throw new Error("Boolean operation needs at least one node");
+  const next = cloneDocument(doc);
+  const locations = ids.map((id) => {
+    const location = findNodeLocation(next, id);
+    if (!location) throw new Error(`Node not found: ${id}`);
+    return location;
+  });
+  const parent = locations[0].parent;
+  if (locations.some((location) => location.parent !== parent)) {
+    throw new Error("Boolean operands must share the same parent");
+  }
+  const selected = locations.map((location) => location.node);
+  const first = selected[0];
+  const result = pathNodeFromBoolean(
+    selected,
+    op,
+    {
+      fill: fillOf(first),
+      stroke: strokeOf(first),
+      strokeWidth: "strokeWidth" in first ? first.strokeWidth : 0,
+      strokeAlign: first.strokeAlign,
+      strokeLineJoin: first.strokeLineJoin,
+      strokeLineCap: first.strokeLineCap,
+      effects: structuredClone(first.effects),
+      opacity: first.opacity,
+    },
+    radius,
+  );
+  const idSet = new Set(ids);
+  const firstIndex = locations[0].index;
+  const removedBefore = locations.filter((location) => location.index < firstIndex).length;
+  const insertAt = firstIndex - removedBefore;
+  const list = childrenOf(parent);
+  const remaining = list.filter((node) => !idSet.has(node.id));
+  remaining.splice(insertAt, 0, result);
+  if (Array.isArray(parent)) {
+    parent.splice(0, parent.length, ...remaining);
+  } else {
+    parent.children = remaining;
+  }
+  return { document: commitValid(bumpRevision(next)), node: result };
+}
+
+export function frameSpaceOrigin(ancestors: DesignNode[]): { x: number; y: number; rotation: number } {
+  const m = ancestorMatrix(ancestors);
+  const origin = apply(m, 0, 0);
+  return {
+    x: origin.x,
+    y: origin.y,
+    rotation: (Math.atan2(m.b, m.a) * 180) / Math.PI,
+  };
 }
 
 export function nodeInFrameSpace(node: DesignNode, ancestors: DesignNode[]) {
-  const origin = frameSpaceOrigin(ancestors);
+  const m = multiply(ancestorMatrix(ancestors), nodeLocalMatrix(node));
+  const origin = apply(m, 0, 0);
+  const pivot = nodePivot(node);
+  const center = apply(m, pivot.x, pivot.y);
   return {
-    x: origin.x + node.x,
-    y: origin.y + node.y,
+    x: origin.x,
+    y: origin.y,
     width: node.width,
     height: node.height,
-    rotation: origin.rotation + node.rotation,
+    rotation: (Math.atan2(m.b, m.a) * 180) / Math.PI,
+    centerX: center.x,
+    centerY: center.y,
   };
+}
+
+export function nodeTransformAttr(node: DesignNode): string {
+  const { x: cx, y: cy } = nodePivot(node);
+  const rotate = node.rotation ? ` rotate(${node.rotation} ${cx} ${cy})` : "";
+  const sx = node.scaleX ?? 1;
+  const sy = node.scaleY ?? 1;
+  const scale =
+    sx !== 1 || sy !== 1 ? ` translate(${cx} ${cy}) scale(${sx} ${sy}) translate(${-cx} ${-cy})` : "";
+  return `translate(${node.x} ${node.y})${rotate}${scale}`;
 }
 
 export function ancestorTransformAttr(ancestors: DesignNode[]): string {
-  return ancestors
-    .map((ancestor) => {
-      const rotate = ancestor.rotation
-        ? ` rotate(${ancestor.rotation} ${ancestor.width / 2} ${ancestor.height / 2})`
-        : "";
-      return `translate(${ancestor.x} ${ancestor.y})${rotate}`;
-    })
-    .join(" ");
+  return ancestors.map((ancestor) => nodeTransformAttr(ancestor)).join(" ");
 }
 
-export function frameDeltaToLocal(dx: number, dy: number, ancestors: DesignNode[]): { x: number; y: number } {
-  const origin = frameSpaceOrigin(ancestors);
-  if (!origin.rotation) return { x: dx, y: dy };
-  const rad = (-origin.rotation * Math.PI) / 180;
-  return {
-    x: dx * Math.cos(rad) - dy * Math.sin(rad),
-    y: dx * Math.sin(rad) + dy * Math.cos(rad),
-  };
+export function frameDeltaToLocal(
+  dx: number,
+  dy: number,
+  ancestors: DesignNode[],
+  node?: DesignNode,
+): { x: number; y: number } {
+  const m = node
+    ? multiply(ancestorMatrix(ancestors), nodeLocalMatrix(node))
+    : ancestorMatrix(ancestors);
+  return applyLinear(invert(m), dx, dy);
 }
 
 export function setNodeHidden(doc: DesignDocument, nodeId: string, hidden: boolean): DesignDocument {

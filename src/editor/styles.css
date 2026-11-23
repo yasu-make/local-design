@@ -570,6 +570,64 @@ button.text-btn {
   border-radius: 3px;
 }
 
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--text);
+}
+
+.check-row input {
+  width: auto;
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--font-size-xs);
+}
+
+.stop-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.stop-row input[type="number"] {
+  width: 56px;
+  flex: 0 0 56px;
+}
+
+.effect-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2);
+  display: grid;
+  gap: var(--space-2);
+}
+
+.effect-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--font-size-xs);
+}
+
+.export-all-opts {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2);
+  display: grid;
+  gap: var(--space-2);
+}
+
+.export-all-opts legend {
+  padding: 0 4px;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
 .zoom-row {
   display: flex;
   justify-content: space-between;

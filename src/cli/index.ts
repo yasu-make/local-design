@@ -6,8 +6,11 @@ import { DEFAULTS, FILE_EXTENSION, TOOL_NAME } from "../constants.js";
 import {
   addFrameOp,
   addNodesOp,
+  booleanNodesOp,
   createDocumentFile,
   deleteNodesOp,
+  duplicateNodesOp,
+  exportAllOp,
   exportPngOp,
   exportSvgOp,
   getNodeOp,
@@ -15,10 +18,12 @@ import {
   listFramesOp,
   listNodesOp,
   openDocumentFile,
+  reorderNodesOp,
   ungroupNodeOp,
+  updateFrameOp,
   updateNodesOp,
 } from "../core/ops.js";
-import type { AddNodeInput, NodeType } from "../core/types.js";
+import type { AddNodeInput, BooleanOp, FrameInput, NodeType, Paint, ReorderAction } from "../core/types.js";
 
 function printJson(value: unknown): void {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
@@ -37,6 +42,14 @@ function argValue(args: string[], name: string): string | undefined {
 
 function flag(args: string[], name: string): boolean {
   return args.includes(name);
+}
+
+function argValues(args: string[], name: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === name && args[i + 1] !== undefined) out.push(args[i + 1]);
+  }
+  return out;
 }
 
 function parseJsonFlag<T>(args: string[], name: string): T | undefined {
@@ -58,10 +71,17 @@ function nodeInputFromFlags(args: string[]): AddNodeInput {
     return value === undefined ? undefined : Number(value);
   };
   const str = (name: string) => argValue(args, name);
-  const nullable = (name: string) => {
+  const nullable = (name: string): Paint | undefined => {
     const value = argValue(args, name);
     if (value === undefined) return undefined;
     if (value === "none" || value === "null") return null;
+    if (value.startsWith("{")) {
+      try {
+        return JSON.parse(value) as Paint;
+      } catch {
+        fail(`Invalid JSON for ${name}`);
+      }
+    }
     return value;
   };
   return {
@@ -72,10 +92,15 @@ function nodeInputFromFlags(args: string[]): AddNodeInput {
     width: num("--width"),
     height: num("--height"),
     rotation: num("--rotation"),
+    scaleX: num("--scale-x"),
+    scaleY: num("--scale-y"),
     opacity: num("--opacity"),
     fill: nullable("--fill"),
     stroke: nullable("--stroke"),
     strokeWidth: num("--stroke-width"),
+    strokeAlign: str("--stroke-align") as AddNodeInput["strokeAlign"],
+    strokeLineJoin: str("--stroke-join") as AddNodeInput["strokeLineJoin"],
+    strokeLineCap: str("--stroke-cap") as AddNodeInput["strokeLineCap"],
     cornerRadius: num("--corner-radius"),
     d: str("--d"),
     content: str("--content"),
@@ -87,6 +112,30 @@ function nodeInputFromFlags(args: string[]): AddNodeInput {
     y1: num("--y1"),
     x2: num("--x2"),
     y2: num("--y2"),
+    effects: parseJsonFlag(args, "--effects"),
+    outline: parseJsonFlag(args, "--outline"),
+    clip: flag(args, "--clip") ? true : flag(args, "--no-clip") ? false : undefined,
+    pivotX: num("--pivot-x"),
+    pivotY: num("--pivot-y"),
+    seam: flag(args, "--seam") ? true : flag(args, "--no-seam") ? false : undefined,
+    role: str("--role") as AddNodeInput["role"],
+    blendMode: str("--blend") as AddNodeInput["blendMode"],
+  };
+}
+
+function frameInputFromFlags(args: string[]): FrameInput {
+  const num = (name: string) => {
+    const value = argValue(args, name);
+    return value === undefined ? undefined : Number(value);
+  };
+  const fillRaw = argValue(args, "--fill");
+  return {
+    name: argValue(args, "--name"),
+    x: num("--x"),
+    y: num("--y"),
+    width: num("--width"),
+    height: num("--height"),
+    fill: fillRaw === undefined ? undefined : fillRaw === "none" || fillRaw === "null" ? null : fillRaw,
   };
 }
 
@@ -116,7 +165,8 @@ function usage(): string {
   return `Usage: ${TOOL_NAME} <command> [options]
 
 Commands:
-  create <file>                 Create a new ${FILE_EXTENSION} document
+  create <file> [--name Name] [--width 512] [--height 512] [--fill none] [--no-frame]
+                              Create a new ${FILE_EXTENSION} document
   open <file>                   Open the editor for a document
   list-frames <file>
   list-nodes <file> [--frame <id>]
@@ -127,9 +177,14 @@ Commands:
   delete-node <file> <id...>
   group <file> <id...>
   ungroup <file> <id>
-  add-frame <file> [--name Frame]
-  export-png <file> --out <png> [--frame <id>] [--scale 1] [--transparent] [--nodes id,id]
-  export-svg <file> --out <svg> [--frame <id>] [--transparent] [--nodes id,id]
+  duplicate <file> <id...> [--dx 24] [--dy 24]
+  boolean <file> <union|subtract|intersect|exclude> <id...> [--radius 8]
+  reorder <file> <id...> --to forward|backward|front|back|index [--index 0]
+  add-frame <file> [--name Frame] [--width 512] [--height 512] [--fill none]
+  update-frame <file> <id> [--width 512] [--height 512] [--fill none]
+  export-png <file> --out <png> [--frame <id>] [--scale 1] [--transparent] [--nodes id,id] [--asset-root <dir>]
+  export-svg <file> --out <svg> [--frame <id>] [--transparent] [--nodes id,id] [--asset-root <dir>]
+  export-all <file> --out-dir <dir> [--formats png,svg] [--scales 1,2] [--pattern '{name}@{scale}x.{ext}'] [--asset-root <dir>]
 `;
 }
 
@@ -145,8 +200,19 @@ async function main(): Promise<void> {
       case "create": {
         const file = rest[0];
         if (!file) fail("create requires a file path");
-        const doc = await createDocumentFile(file, argValue(rest, "--name"));
-        printJson({ path: path.resolve(file), id: doc.name, revision: doc.revision });
+        const frame = flag(rest, "--no-frame") ? false : frameInputFromFlags(rest.slice(1));
+        const doc = await createDocumentFile(file, argValue(rest, "--name"), frame);
+        printJson({
+          path: path.resolve(file),
+          id: doc.name,
+          revision: doc.revision,
+          frames: doc.pages[0]?.frames.map((item) => ({
+            id: item.id,
+            width: item.width,
+            height: item.height,
+            fill: item.fill,
+          })),
+        });
         break;
       }
       case "open": {
@@ -217,7 +283,48 @@ async function main(): Promise<void> {
       case "add-frame": {
         const file = rest[0];
         if (!file) fail("add-frame requires a file path");
-        printJson(await addFrameOp(file, argValue(rest, "--name")));
+        printJson(await addFrameOp(file, frameInputFromFlags(rest.slice(1))));
+        break;
+      }
+      case "update-frame": {
+        const [file, id] = rest;
+        if (!file || !id) fail("update-frame requires <file> <id>");
+        printJson(await updateFrameOp(file, id, frameInputFromFlags(rest.slice(2))));
+        break;
+      }
+      case "duplicate": {
+        const [file, ...ids] = rest.filter((item) => !item.startsWith("--"));
+        if (!file || ids.length === 0) fail("duplicate requires <file> <id...>");
+        const dx = argValue(rest, "--dx");
+        const dy = argValue(rest, "--dy");
+        printJson(
+          await duplicateNodesOp(file, ids, {
+            x: dx === undefined ? undefined : Number(dx),
+            y: dy === undefined ? undefined : Number(dy),
+          }),
+        );
+        break;
+      }
+      case "boolean": {
+        const file = rest[0];
+        const op = rest[1] as BooleanOp;
+        const radiusRaw = argValue(rest, "--radius");
+        const flagValues = new Set([radiusRaw].filter((item): item is string => Boolean(item)));
+        const ids = rest.slice(2).filter((item) => !item.startsWith("--") && !flagValues.has(item));
+        if (!file || !op || ids.length === 0) fail("boolean requires <file> <union|subtract|intersect|exclude> <id...>");
+        printJson(await booleanNodesOp(file, ids, op, radiusRaw === undefined ? 0 : Number(radiusRaw)));
+        break;
+      }
+      case "reorder": {
+        const file = rest[0];
+        const to = argValue(rest, "--to") as ReorderAction["to"] | undefined;
+        const indexRaw = argValue(rest, "--index");
+        const flagValues = new Set([to, indexRaw].filter((item): item is string => Boolean(item)));
+        const ids = rest.slice(1).filter((item) => !item.startsWith("--") && !flagValues.has(item));
+        if (!file || ids.length === 0 || !to) fail("reorder requires <file> <id...> --to forward|backward|front|back|index");
+        const action: ReorderAction =
+          to === "index" ? { to: "index", index: Number(indexRaw ?? 0) } : { to };
+        printJson(await reorderNodesOp(file, ids, action));
         break;
       }
       case "export-png": {
@@ -230,6 +337,7 @@ async function main(): Promise<void> {
             nodeIds: argValue(rest, "--nodes")?.split(","),
             scale: argValue(rest, "--scale") ? Number(argValue(rest, "--scale")) : 1,
             transparent: flag(rest, "--transparent"),
+            assetRoots: argValues(rest, "--asset-root"),
           }),
         );
         break;
@@ -243,6 +351,26 @@ async function main(): Promise<void> {
             frameId: argValue(rest, "--frame"),
             nodeIds: argValue(rest, "--nodes")?.split(","),
             transparent: flag(rest, "--transparent"),
+            assetRoots: argValues(rest, "--asset-root"),
+          }),
+        );
+        break;
+      }
+      case "export-all": {
+        const file = rest[0];
+        const outDir = argValue(rest, "--out-dir");
+        if (!file || !outDir) fail("export-all requires <file> --out-dir <dir>");
+        const formats = argValue(rest, "--formats")?.split(",") as Array<"png" | "svg"> | undefined;
+        const scales = argValue(rest, "--scales")?.split(",").map(Number);
+        printJson(
+          await exportAllOp(file, {
+            outDir,
+            formats,
+            scales,
+            frameIds: argValue(rest, "--frames")?.split(","),
+            pattern: argValue(rest, "--pattern"),
+            transparent: flag(rest, "--transparent"),
+            assetRoots: argValues(rest, "--asset-root"),
           }),
         );
         break;
@@ -264,10 +392,15 @@ function patchFromFlags(args: string[]): Record<string, unknown> {
     ["--width", "width", "number"],
     ["--height", "height", "number"],
     ["--rotation", "rotation", "number"],
+    ["--scale-x", "scaleX", "number"],
+    ["--scale-y", "scaleY", "number"],
     ["--opacity", "opacity", "number"],
     ["--fill", "fill", "nullable"],
     ["--stroke", "stroke", "nullable"],
     ["--stroke-width", "strokeWidth", "number"],
+    ["--stroke-align", "strokeAlign", "string"],
+    ["--stroke-join", "strokeLineJoin", "string"],
+    ["--stroke-cap", "strokeLineCap", "string"],
     ["--corner-radius", "cornerRadius", "number"],
     ["--content", "content", "string"],
     ["--font-family", "fontFamily", "string"],
@@ -275,14 +408,34 @@ function patchFromFlags(args: string[]): Record<string, unknown> {
     ["--font-weight", "fontWeight", "number"],
     ["--d", "d", "string"],
     ["--src", "src", "string"],
+    ["--pivot-x", "pivotX", "number"],
+    ["--pivot-y", "pivotY", "number"],
+    ["--blend", "blendMode", "string"],
+    ["--role", "role", "string"],
   ];
   for (const [flagName, key, kind] of map) {
     const value = argValue(args, flagName);
     if (value === undefined) continue;
     if (kind === "number") patch[key] = Number(value);
-    else if (kind === "nullable") patch[key] = value === "none" || value === "null" ? null : value;
-    else patch[key] = value;
+    else if (kind === "nullable") {
+      if (value === "none" || value === "null") patch[key] = null;
+      else if (value.startsWith("{") || value.startsWith("[")) {
+        try {
+          patch[key] = JSON.parse(value);
+        } catch {
+          fail(`Invalid JSON for ${flagName}`);
+        }
+      } else patch[key] = value;
+    } else patch[key] = value;
   }
+  const effects = parseJsonFlag(args, "--effects");
+  if (effects) patch.effects = effects;
+  const outline = parseJsonFlag(args, "--outline");
+  if (outline !== undefined) patch.outline = outline;
+  if (flag(args, "--clip")) patch.clip = true;
+  if (flag(args, "--no-clip")) patch.clip = false;
+  if (flag(args, "--seam")) patch.seam = true;
+  if (flag(args, "--no-seam")) patch.seam = false;
   if (flag(args, "--hide")) patch.visible = false;
   if (flag(args, "--show")) patch.visible = true;
   if (flag(args, "--lock")) patch.locked = true;

@@ -1,6 +1,6 @@
 {
   "name": "local-design",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local Figma-like vector design tool with MCP/CLI for agents, PNG/SVG export",
   "type": "module",
   "bin": {
@@ -28,6 +28,7 @@
     "express": "^5.1.0",
     "fast-xml-parser": "^5.2.5",
     "lucide-react": "^1.77.0",
+    "paper": "^0.17.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "zod": "^3.25.76"
