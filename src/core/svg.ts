@@ -5,7 +5,6 @@ import { browserImageHref, isDataUrl, isRemoteUrl } from "./image-href.js";
 import { clipElementForNode, clipPathShape, pathDBounds } from "./path-shape.js";
 import { hasPaint, isGradient, linearGradientCoords, normalizeStops } from "./paint.js";
 import {
-  contributesToOutline,
   exteriorRingPathData,
   filledExteriorPathData,
   isStructuralNode,
@@ -331,16 +330,10 @@ function renderOuterEffectLayers(
     .join("");
 }
 
-function renderNode(
-  ctx: SvgRenderContext,
-  node: DesignNode,
-  interactive: boolean,
-  ancestorOutlinePad = 0,
-): string {
+function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolean): string {
   if (!node.visible) return "";
   const open = nodeGroupOpen(node, interactive);
   const ownOutlinePad = outlinePad(node);
-  const effectPad = ancestorOutlinePad + ownOutlinePad;
   let body = "";
   switch (node.type) {
     case "rect":
@@ -375,16 +368,12 @@ function renderNode(
         ctx.defs.push(
           `<clipPath id="${clipId}" clipPathUnits="userSpaceOnUse">${clipPathXml(maskNode)}</clipPath>`,
         );
-        const clipped = rest.map((child) => renderNode(ctx, child, interactive, 0)).join("");
+        const clipped = rest.map((child) => renderNode(ctx, child, interactive)).join("");
         // Outer ring stays behind children so covered sibling rings cannot show through.
         // Clip the painted children (and inner seams) to the clip shape so nothing spills.
         body = `${ring}<g clip-path="url(#${clipId})">${clipped}${detail}</g>`;
       } else {
-        body = `${ring}${node.children
-          .map((child) =>
-            renderNode(ctx, child, interactive, contributesToOutline(child) ? effectPad : 0),
-          )
-          .join("")}${detail}`;
+        body = `${ring}${node.children.map((child) => renderNode(ctx, child, interactive)).join("")}${detail}`;
       }
       break;
     }
@@ -395,7 +384,9 @@ function renderNode(
   }
   const extent = filterExtent(node);
   const effects = node.effects ?? [];
-  const outerXml = renderOuterEffectLayers(ctx, node, effects, effectPad);
+  // Dilate only this node's own outline so a parent ring cannot turn a child's
+  // offset dropShadow into an all-around halo.
+  const outerXml = renderOuterEffectLayers(ctx, node, effects, ownOutlinePad);
   const restEffects = outerXml
     ? effects.filter((effect) => effect.type !== "outerGlow" && effect.type !== "dropShadow")
     : effects;
