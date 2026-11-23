@@ -50,8 +50,13 @@ export class DocumentSessionStore {
     });
     if (result.status !== "ok") return result;
     const filePath = ensureDesignJsonPath(result.path);
-    if (fileKind(filePath) === "directory") {
+    const kind = fileKind(filePath);
+    if (kind === "directory") {
       throw new RequestPathError(400, "Save location must be a file, not a folder");
+    }
+    // The dialog only confirmed replacing the name the user typed, not the renamed one.
+    if (kind !== "missing" && filePath !== resolveRealPath(result.path)) {
+      throw new RequestPathError(409, `${path.basename(filePath)} already exists`);
     }
     const name = path.basename(filePath, FILE_EXTENSION) || DEFAULTS.untitled;
     const document = createEmptyDocument(name);

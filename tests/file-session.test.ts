@@ -117,6 +117,26 @@ describe("document new/open dialogs", () => {
       await api.close();
     }
 
+    const kept = addNodes(emptyDoc("Notes"), [
+      { type: "rect", name: "Keep", x: 0, y: 0, width: 4, height: 4, fill: "#000000" },
+    ]).document;
+    await saveDocumentFile(`${bare}.design.json`, kept);
+    const againApi = await listenApi(workspace, {
+      dialogRunner: stubDialog({ status: "ok", path: bare, existed: false }),
+    });
+    try {
+      const again = await apiFetch(`${againApi.url}/api/document/new`, againApi.token, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      expect(again.status).toBe(409);
+      const onDisk = JSON.parse(await readFile(`${bare}.design.json`, "utf8")) as typeof kept;
+      expect(firstFrame(onDisk).children[0]?.name).toBe("Keep");
+    } finally {
+      await againApi.close();
+    }
+
     const other = path.join(outside, "notes.txt");
     await writeFile(other, "nope");
     const openApi = await listenApi(workspace, {
