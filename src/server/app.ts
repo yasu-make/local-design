@@ -2,7 +2,7 @@ import { watch, type FSWatcher } from "chokidar";
 import express from "express";
 import path from "node:path";
 import { DEFAULTS, TOOL_VERSION } from "../constants.js";
-import { AssetPathError, resolveDocumentAssetPath } from "../core/images.js";
+import { AssetPathError, readLocalImage, resolveDocumentAssetPath } from "../core/images.js";
 import { loadDocumentFile, saveDocumentFile, serializeDocument } from "../core/io.js";
 import { exportAllOp, exportPngOp, exportSvgOp } from "../core/ops.js";
 import { formatValidationError, parseDocument } from "../core/schema.js";
@@ -120,7 +120,8 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
         return;
       }
       const resolved = resolveDocumentAssetPath(src, filePath);
-      res.sendFile(resolved);
+      const image = await readLocalImage(resolved);
+      res.type(image.mime).send(image.bytes);
     } catch (error) {
       sendError(res, error);
     }
@@ -170,6 +171,10 @@ function sendError(res: express.Response, error: unknown): void {
   }
   if (error instanceof Error && error.message.startsWith("File not found")) {
     res.status(404).json({ error: error.message });
+    return;
+  }
+  if (error && typeof error === "object" && "code" in error && (error as NodeJS.ErrnoException).code === "ENOENT") {
+    res.status(404).json({ error: "File not found" });
     return;
   }
   res.status(400).json({ error: formatValidationError(error) });

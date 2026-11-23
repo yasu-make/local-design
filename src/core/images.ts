@@ -125,13 +125,18 @@ export function resolveExportAssetPath(
   );
 }
 
-export async function fileToDataUrl(filePath: string): Promise<string> {
+export async function readLocalImage(filePath: string): Promise<{ bytes: Buffer; mime: string }> {
   const bytes = await readFile(filePath);
   const kind = sniffImageKind(bytes);
   if (!kind) {
     throw new AssetPathError("File is not a PNG, JPEG, GIF, WebP, or SVG image");
   }
-  return `data:${mimeForImageKind(kind)};base64,${bytes.toString("base64")}`;
+  return { bytes, mime: mimeForImageKind(kind) };
+}
+
+export async function fileToDataUrl(filePath: string): Promise<string> {
+  const { bytes, mime } = await readLocalImage(filePath);
+  return `data:${mime};base64,${bytes.toString("base64")}`;
 }
 
 export async function embedImageSrc(

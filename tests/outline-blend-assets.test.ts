@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -241,7 +242,7 @@ describe("trial 5: HTTP asset jail vs CLI/MCP export roots", () => {
 
     expect(() => resolveDocumentAssetPath(outside, file)).toThrow(AssetPathError);
     expect(() => resolveExportAssetPath(outside, file)).toThrow(/--asset-root|assetRoots|LOCAL_DESIGN_ASSET_ROOTS/);
-    expect(resolveExportAssetPath(outside, file, [assetDir])).toBe(path.resolve(outside));
+    expect(resolveExportAssetPath(outside, file, [assetDir])).toBe(realpathSync(outside));
 
     const api = await listenApi(docDir);
     try {

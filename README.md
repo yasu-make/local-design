@@ -60,7 +60,10 @@ Claude Code (`~/.claude.json` or the project `.mcp.json`):
     "local-design": {
       "command": "npx",
       "args": ["tsx", "src/mcp/index.ts"],
-      "cwd": "REPO"
+      "cwd": "REPO",
+      "env": {
+        "LOCAL_DESIGN_ASSET_ROOTS": "/absolute/path/to/assets"
+      }
     }
   }
 }
@@ -73,7 +76,10 @@ Cursor (`~/.cursor/mcp.json`):
   "mcpServers": {
     "local-design": {
       "command": "npx",
-      "args": ["tsx", "/absolute/path/local-design/src/mcp/index.ts"]
+      "args": ["tsx", "/absolute/path/local-design/src/mcp/index.ts"],
+      "env": {
+        "LOCAL_DESIGN_ASSET_ROOTS": "/absolute/path/to/assets"
+      }
     }
   }
 }
@@ -86,7 +92,10 @@ Built install:
   "mcpServers": {
     "local-design": {
       "command": "node",
-      "args": ["/absolute/path/local-design/dist/mcp/index.js"]
+      "args": ["/absolute/path/local-design/dist/mcp/index.js"],
+      "env": {
+        "LOCAL_DESIGN_ASSET_ROOTS": "/absolute/path/to/assets"
+      }
     }
   }
 }
@@ -108,6 +117,11 @@ One file is one document. Extension: `.design.json`. JSON close to SVG. `version
 - `image.src`: data URL or a **local path inside the document folder**. `file:` is rejected. Remote `http(s)` may show in the editor; export does not fetch it.
 
 Origin is the parent (frame or group) top-left. Node `x`,`y` default to **0,0**. `path.d` and line `x1,y1,x2,y2` are node-local. New nodes have `stroke: null` unless you set it. Defaults live in `src/constants.ts`.
+
+## Migration
+
+- Images outside the document folder need `--asset-root` (CLI), `assetRoots` (MCP), or `LOCAL_DESIGN_ASSET_ROOTS`.
+- The editor only opens and saves files inside the `--file` directory or `--workspace`.
 
 ## Export PNG / SVG
 

@@ -157,6 +157,41 @@ describe("asset jail", () => {
     await expect(fileToDataUrl(junk)).rejects.toThrow(/not a PNG, JPEG, GIF, WebP, or SVG/);
   });
 
+  it("rejects non-image files from /api/asset even inside the document directory", async () => {
+    const dir = await tempDir("ld-sec-asset-bytes-");
+    const file = await writeDoc(dir);
+    await writeFile(path.join(dir, "notes.txt"), "not an image");
+    await writeFile(path.join(dir, "notes.png"), "also not an image");
+    await writeFile(path.join(dir, "dot.png"), TINY_RED_PNG_BYTES);
+    const api = await listenApi(dir);
+    try {
+      const txt = await apiFetch(
+        `${api.url}/api/asset?file=${encodeURIComponent(file)}&src=${encodeURIComponent("notes.txt")}`,
+        api.token,
+      );
+      expect(txt.status).toBe(403);
+      await expect(txt.json()).resolves.toMatchObject({
+        error: expect.stringMatching(/not a PNG, JPEG, GIF, WebP, or SVG/),
+      });
+
+      const disguised = await apiFetch(
+        `${api.url}/api/asset?file=${encodeURIComponent(file)}&src=${encodeURIComponent("notes.png")}`,
+        api.token,
+      );
+      expect(disguised.status).toBe(403);
+
+      const ok = await apiFetch(
+        `${api.url}/api/asset?file=${encodeURIComponent(file)}&src=${encodeURIComponent("dot.png")}`,
+        api.token,
+      );
+      expect(ok.status).toBe(200);
+      expect(ok.headers.get("content-type")).toMatch(/image\/png/);
+      expect(Buffer.from(await ok.arrayBuffer())).toEqual(TINY_RED_PNG_BYTES);
+    } finally {
+      await api.close();
+    }
+  });
+
   it("rejects file: srcs", async () => {
     await expect(embedImageSrc("file:///etc/passwd")).rejects.toThrow(/file:/);
     expect(() => resolveDocumentAssetPath("file:///tmp/x.png", "/tmp/doc.design.json")).toThrow(/file:/);

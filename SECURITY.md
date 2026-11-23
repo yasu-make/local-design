@@ -20,10 +20,10 @@ Do not expose this server on a public interface. Do not share a running editor U
 
 - Editor `/api/asset` and export only read files inside the **document directory** (plus optional `--asset-root` / `LOCAL_DESIGN_ASSET_ROOTS` on CLI/MCP export).
 - Paths are compared with **realpaths**, so symlinks cannot escape.
-- Only PNG, JPEG, GIF, WebP, and SVG bytes are embedded.
+- Only PNG, JPEG, GIF, WebP, and SVG bytes are served by `/api/asset` or embedded on export.
 - `file:` URLs are rejected.
 - Remote `http(s)` images may display in the editor (the browser loads them). Export **does not** fetch remote images; use a local file or a data URL.
 
 ## Reporting
 
-Open a GitHub issue for vulnerabilities in this repository. Do not file a public issue for a still-unfixed remote code execution path; email the maintainer listed in `package.json` instead.
+Use GitHub private vulnerability reporting (the repository **Security** tab → **Report a vulnerability**). Do not open a public issue for an unfixed remote code execution path.
