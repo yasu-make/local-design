@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { DEFAULTS } from "../constants";
+import { exportCanvasBox } from "../core/export-bounds";
 import {
   DEFAULT_EXPORT_SIZE,
   DEFAULT_EXPORT_SIZES_TEXT,
@@ -14,12 +15,12 @@ import {
   chooseExportFile,
   chooseExportFolder,
   exportAllViaApi,
-  ExportExistsHttpError,
-  exportViaApi,
   fetchExportDialogSupport,
   previewExport,
 } from "./api";
 import { COPY } from "./copy";
+import { ExportReplacePrompt } from "./ExportReplacePrompt";
+import { runSingleExport } from "./run-export";
 
 interface Props {
   filePath: string;
@@ -56,23 +57,34 @@ export function ExportDialog({ filePath, frame, frames, selectedIds, onClose, on
   const batch = target === "all";
   const dialogOk = support ? (batch ? support.folder : support.saveFile) : false;
 
+  const source = useMemo(() => {
+    try {
+      if (target === "selection" && selectedIds.length > 0) return exportCanvasBox(frame, selectedIds);
+    } catch {
+      /* fall through to the frame */
+    }
+    return { width: frame.width, height: frame.height };
+  }, [target, frame, selectedIds]);
+
   const dimensionLabels = useMemo(() => {
     try {
       const specs = batch
         ? parseExportSizeList(sizesText, [])
         : [parseExportSize(size)];
-      const previewFrames = batch ? frames.slice(0, 4) : [frame];
-      return previewFrames.flatMap((item) =>
-        specs.map((spec) => {
-          const resolved = resolveExportSize(spec, item.width, item.height);
-          const prefix = previewFrames.length > 1 ? `${item.name}: ` : "";
-          return `${prefix}${formatExportDimensions(resolved)}`;
-        }),
-      );
+      if (batch) {
+        return frames.slice(0, 4).flatMap((item) =>
+          specs.map((spec) => {
+            const resolved = resolveExportSize(spec, item.width, item.height);
+            const prefix = frames.length > 1 ? `${item.name}: ` : "";
+            return `${prefix}${formatExportDimensions(resolved)}`;
+          }),
+        );
+      }
+      return specs.map((spec) => formatExportDimensions(resolveExportSize(spec, source.width, source.height)));
     } catch (error) {
       return error instanceof ExportSizeError ? [] : [];
     }
-  }, [batch, sizesText, size, frame, frames]);
+  }, [batch, sizesText, size, frame, frames, source]);
 
   useEffect(() => {
     let cancelled = false;
@@ -170,21 +182,29 @@ export function ExportDialog({ filePath, frame, frames, selectedIds, onClose, on
         onExported(result.files[0]?.outPath ?? displayPath ?? "");
         return;
       }
-      const result = await exportViaApi(kind, {
+      const result = await runSingleExport({
         path: filePath,
-        handle,
+        kind,
+        defaultName: `${frame.name}.${kind}`,
         frameId: frame.id,
         nodeIds: target === "selection" ? selectedIds : undefined,
         size: kind === "png" ? size : undefined,
         transparent,
         overwrite,
+        handle,
+        displayPath: displayPath ?? undefined,
       });
-      onExported(result.outPath);
-    } catch (error) {
-      if (error instanceof ExportExistsHttpError) {
-        setExistingFiles(error.files);
+      if (result.status === "exported") {
+        onExported(result.outPath);
         return;
       }
+      if (result.status === "exists") {
+        setExistingFiles(result.files);
+        setHandle(result.handle);
+        setDisplayPath(result.displayPath);
+        return;
+      }
+    } catch (error) {
       setInlineError(error instanceof Error ? error.message : COPY.exportFailed);
     } finally {
       setBusy(false);
@@ -311,7 +331,7 @@ export function ExportDialog({ filePath, frame, frames, selectedIds, onClose, on
           </div>
           <div className="export-dims" data-testid="export-dims">
             {(kind === "svg" && !batch
-              ? [`${frame.width} x ${frame.height} px`]
+              ? [`${source.width} x ${source.height} px`]
               : dimensionLabels.length
                 ? dimensionLabels
                 : previewMeta
@@ -343,30 +363,14 @@ export function ExportDialog({ filePath, frame, frames, selectedIds, onClose, on
           </p>
         ) : null}
         {existingFiles ? (
-          <div className="export-replace" data-testid="export-replace">
-            <p>{COPY.replaceFiles}</p>
-            <ul>
-              {existingFiles.map((file) => (
-                <li key={file}>{file}</li>
-              ))}
-            </ul>
-            <div className="modal-actions">
-              <button type="button" onClick={() => setExistingFiles(null)}>
-                {COPY.cancel}
-              </button>
-              <button
-                type="button"
-                className="primary"
-                data-testid="export-replace-confirm"
-                onClick={() => {
-                  setExistingFiles(null);
-                  void runExport(true);
-                }}
-              >
-                {COPY.replace}
-              </button>
-            </div>
-          </div>
+          <ExportReplacePrompt
+            files={existingFiles}
+            onCancel={() => setExistingFiles(null)}
+            onReplace={() => {
+              setExistingFiles(null);
+              void runExport(true);
+            }}
+          />
         ) : null}
         <div className="modal-actions">
           <button type="button" onClick={onClose}>

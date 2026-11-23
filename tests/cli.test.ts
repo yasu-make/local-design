@@ -135,7 +135,7 @@ describe("CLI", () => {
 
     const selectionSvg = path.join(path.dirname(file), "cli-selection.svg");
     const lineId = nodes.find((node) => node.type === "line")!.id;
-    await runCli(["export-svg", file, "--out", selectionSvg, "--nodes", lineId, "--frame", frames[0].id, "--transparent"]);
+    await runCli(["export-svg", file, "--out", selectionSvg, "--ids", lineId, "--frame", frames[0].id, "--transparent"]);
     const svg = await readFile(selectionSvg, "utf8");
     expect(svg).toContain("<line");
     expect(svg).not.toContain("<image");

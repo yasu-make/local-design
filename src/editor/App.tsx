@@ -708,13 +708,17 @@ export function App() {
         />
         {preview ? null : (
           <PropertyPanel
+            filePath={filePath}
             frame={frame}
             node={selectedItems[0]?.node ?? null}
+            selectedIds={selectedIds}
             zoom={zoom}
             onChange={(id, patch) => commit(updateNodes(doc, [{ id, patch }]))}
             onFrameChange={(patch) => {
               commit(updateFrame(doc, frame.id, patch));
             }}
+            onExported={(outPath) => setStatus(COPY.exported(outPath))}
+            onError={setError}
           />
         )}
       </div>

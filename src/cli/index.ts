@@ -196,8 +196,8 @@ Commands:
   reorder <file> <id...> --to forward|backward|front|back|index [--index 0]
   add-frame <file> [--name Frame] [--width 512] [--height 512] [--fill none]
   update-frame <file> <id> [--width 512] [--height 512] [--fill none]
-  export-png <file> --out <png> [--frame <id>] [--size 1x] [--transparent] [--nodes id,id] [--asset-root <dir>]
-  export-svg <file> --out <svg> [--frame <id>] [--transparent] [--nodes id,id] [--asset-root <dir>]
+  export-png <file> --out <png> [--frame <id>] [--size 1x] [--transparent] [--ids id,id] [--asset-root <dir>]
+  export-svg <file> --out <svg> [--frame <id>] [--transparent] [--ids id,id] [--asset-root <dir>]
   export-all <file> --out-dir <dir> [--formats png,svg] [--sizes 1x,2x] [--pattern '{name}@{size}.{ext}'] [--asset-root <dir>]
 `;
 }
@@ -358,10 +358,11 @@ async function main(): Promise<void> {
         const out = argValue(rest, "--out");
         if (!file || !out) fail("export-png requires <file> --out <png>");
         if (argValue(rest, "--scale") !== undefined) fail("export-png uses --size (2x, 0.5x, 64w, 128h), not --scale");
+        if (argValue(rest, "--nodes") !== undefined) fail("export-png uses --ids, not --nodes");
         printJson(
           await exportPngOp(file, out, {
             frameId: argValue(rest, "--frame"),
-            ids: argValue(rest, "--nodes")?.split(","),
+            ids: argValue(rest, "--ids")?.split(",").map((part) => part.trim()).filter(Boolean),
             size: argValue(rest, "--size") ?? undefined,
             transparent: flag(rest, "--transparent"),
             assetRoots: argValues(rest, "--asset-root"),
@@ -373,10 +374,11 @@ async function main(): Promise<void> {
         const file = rest[0];
         const out = argValue(rest, "--out");
         if (!file || !out) fail("export-svg requires <file> --out <svg>");
+        if (argValue(rest, "--nodes") !== undefined) fail("export-svg uses --ids, not --nodes");
         printJson(
           await exportSvgOp(file, out, {
             frameId: argValue(rest, "--frame"),
-            ids: argValue(rest, "--nodes")?.split(","),
+            ids: argValue(rest, "--ids")?.split(",").map((part) => part.trim()).filter(Boolean),
             transparent: flag(rest, "--transparent"),
             assetRoots: argValues(rest, "--asset-root"),
           }),

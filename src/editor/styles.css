@@ -235,6 +235,8 @@ button.text-btn {
 .panel.right {
   border-right: none;
   border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
 }
 
 .panel h2 {
@@ -444,6 +446,53 @@ button.text-btn {
   flex-direction: column;
   gap: var(--space-1);
   font-size: var(--font-size-sm);
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.export-section {
+  flex-shrink: 0;
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: var(--space-2);
+}
+
+.export-section h3 {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.export-sidebar-target,
+.export-sidebar-dims {
+  font-size: var(--font-size-xs);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.export-sidebar-dims {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.export-sidebar-field {
+  display: grid;
+  gap: 4px;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.export-sidebar-export {
+  justify-self: start;
 }
 
 .prop-section {

@@ -3,16 +3,31 @@ import type { DesignNode, Frame, Outline, Paint } from "../core/types";
 import { COPY } from "./copy";
 import { ColorRow, PaintField } from "./PaintField";
 import { EffectsField } from "./EffectsField";
+import { ExportSection } from "./ExportSection";
 
 interface Props {
+  filePath: string;
   frame: Frame;
   node: DesignNode | null;
+  selectedIds: string[];
   zoom: number;
   onChange: (id: string, patch: Record<string, unknown>) => void;
   onFrameChange: (patch: Partial<Frame>) => void;
+  onExported: (outPath: string) => void;
+  onError: (message: string) => void;
 }
 
-export function PropertyPanel({ frame, node, zoom, onChange, onFrameChange }: Props) {
+export function PropertyPanel({
+  filePath,
+  frame,
+  node,
+  selectedIds,
+  zoom,
+  onChange,
+  onFrameChange,
+  onExported,
+  onError,
+}: Props) {
   return (
     <aside className="panel right" data-testid="property-panel">
       <h2>{COPY.properties}</h2>
@@ -359,6 +374,13 @@ export function PropertyPanel({ frame, node, zoom, onChange, onFrameChange }: Pr
           </Section>
         </div>
       )}
+      <ExportSection
+        filePath={filePath}
+        frame={frame}
+        selectedIds={selectedIds}
+        onExported={onExported}
+        onError={onError}
+      />
     </aside>
   );
 }

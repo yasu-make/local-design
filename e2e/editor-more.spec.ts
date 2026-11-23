@@ -96,7 +96,7 @@ test("UI SVG export supports size spec and transparent PNG preview", async ({ pa
   await page.goto(`/?file=${encodeURIComponent(file)}`);
   await expect(page.getByTestId("frame-surface")).toBeVisible();
 
-  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByTestId("export-button").click();
   await page.getByTestId("export-kind").selectOption("svg");
   await expect(page.getByTestId("export-preview-image")).toBeVisible({ timeout: 10_000 });
   await page.getByTestId("export-choose").click();
@@ -105,7 +105,7 @@ test("UI SVG export supports size spec and transparent PNG preview", async ({ pa
   await expect(page.getByTestId("export-dialog")).toHaveCount(0);
   await expect(page.getByTestId("status-text")).toHaveText(/ui\.svg/);
 
-  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByTestId("export-button").click();
   await page.getByTestId("export-kind").selectOption("png");
   await page.getByTestId("export-size").fill("2x");
   await page.getByTestId("export-transparent").check();
@@ -247,7 +247,7 @@ test("selecting a second frame is used for export", async ({ page }) => {
   page.on("request", (req) => {
     if (req.url().includes("/api/export/preview")) previewBodies.push(req.postData() ?? "");
   });
-  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByTestId("export-button").click();
   await page.getByTestId("export-kind").selectOption("svg");
   await expect(page.getByTestId("export-preview-image")).toBeVisible({ timeout: 10_000 });
   expect(previewBodies.some((body) => body.includes(framed.frame.id))).toBe(true);

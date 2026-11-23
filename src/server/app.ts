@@ -3,6 +3,7 @@ import express from "express";
 import path from "node:path";
 import { DEFAULTS, TOOL_VERSION } from "../constants.js";
 import { ExportPatternError } from "../core/export-batch.js";
+import { ExportSelectionError } from "../core/export-bounds.js";
 import { ExportSizeError } from "../core/export-size.js";
 import { ExportCollisionError, ExportExistsError, ExportTargetError } from "../core/export-write.js";
 import { AssetPathError, readLocalImage, resolveDocumentAssetPath } from "../core/images.js";
@@ -263,6 +264,7 @@ function sendError(res: express.Response, error: unknown): void {
   }
   if (
     error instanceof ExportSizeError ||
+    error instanceof ExportSelectionError ||
     error instanceof ExportPatternError ||
     error instanceof ExportCollisionError ||
     error instanceof ExportTargetError

@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { Resvg } from "@resvg/resvg-js";
 import { requireFrame } from "./document.js";
+import { exportCanvasBox } from "./export-bounds.js";
 import { isExportTransparent } from "./export-flags.js";
 import { DEFAULT_EXPORT_SIZE, resolveExportSize, type ResolvedExportSize } from "./export-size.js";
 import { embedFrameImages } from "./images.js";
@@ -36,8 +37,10 @@ export function rasterizeSvg(svg: string, scale = 1, background?: string): Buffe
 }
 
 export function exportFramePngResult(frame: Frame, options: PngExportOptions = {}): PngExportResult {
-  const resolved = resolveExportSize(options.size ?? DEFAULT_EXPORT_SIZE, frame.width, frame.height);
-  const transparent = isExportTransparent(frame, options.transparent);
+  const selection = Boolean(options.nodeIds?.length);
+  const canvas = exportCanvasBox(frame, options.nodeIds);
+  const resolved = resolveExportSize(options.size ?? DEFAULT_EXPORT_SIZE, canvas.width, canvas.height);
+  const transparent = selection || isExportTransparent(frame, options.transparent);
   const svg = frameToSvg(frame, {
     transparent,
     selectionOnly: options.nodeIds,

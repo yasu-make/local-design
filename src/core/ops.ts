@@ -23,6 +23,7 @@ import {
 import { collectEditIds, parentIdOf, summarizeEdit, type EditResult } from "./edit-response.js";
 import { exportAllFrames } from "./export-batch.js";
 import { unchangedSincePrevious } from "./export-hash.js";
+import { exportCanvasBox } from "./export-bounds.js";
 import { DEFAULT_EXPORT_SIZE, resolveExportSize } from "./export-size.js";
 import { assertWritableFiles } from "./export-write.js";
 import { embedFrameImages } from "./images.js";
@@ -362,8 +363,9 @@ export async function exportAllOp(filePath: string, options: BatchExportOptions)
   return exportAllFrames(doc, { ...options, documentPath: resolved });
 }
 
-export function getDefaultExportSize(frame: Frame, size = DEFAULT_EXPORT_SIZE) {
-  const resolved = resolveExportSize(size, frame.width, frame.height);
+export function getDefaultExportSize(frame: Frame, size = DEFAULT_EXPORT_SIZE, nodeIds?: string[]) {
+  const canvas = exportCanvasBox(frame, nodeIds);
+  const resolved = resolveExportSize(size, canvas.width, canvas.height);
   return {
     width: resolved.width,
     height: resolved.height,

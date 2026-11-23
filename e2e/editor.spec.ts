@@ -82,7 +82,7 @@ test("draw a rect, move, change fill, undo, save, reload, export", async ({ page
   await page.route("**/api/export/png", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ outPath: out }) }),
   );
-  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByTestId("export-button").click();
   await page.getByTestId("export-choose").click();
   await expect(page.getByTestId("export-location")).toContainText("ui.png");
   await page.getByTestId("export-dialog").getByRole("button", { name: "Export" }).click();

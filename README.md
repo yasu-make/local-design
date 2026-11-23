@@ -136,6 +136,10 @@ npx tsx src/cli/index.ts export-all ./icon.design.json --out-dir ./out --formats
 
 PNG is rasterized with resvg. Frame `fill: null` exports transparent by default. The `{name}` `{id}` `{size}` `{scale}` `{ext}` `{index}` pattern must be a relative path without `..`; output stays inside `--out-dir`.
 
+Selection export (`--ids` / MCP `ids` / editor selection) crops PNG and SVG to the selection’s visual bounds in frame space, including group transforms, rotation, stroke, and effects. Size specs apply to that box, not the frame. Frame fill is omitted. Exporting the frame is unchanged.
+
+The properties panel has an Export section (target, size, format) that uses the same native save dialog as the Export window.
+
 In the editor, Export shows a live PNG preview and pixel size. There is no free-text output path. Single export uses the system Save dialog; batch export uses a folder dialog. Export stays disabled until a location is chosen. If a system dialog is not available, the editor says so and CLI/MCP still work. The HTTP API writes only to destinations chosen through that dialog in the same process (opaque handle). It does not accept a client-supplied output path.
 
 Game-style icons (thick outline, radial fill, glow) work well at 512×512 with `fill: null`, `group_nodes` + `outline` + `outerGlow`, and a clipped highlight with `role: "decor"`. Examples: `docs/samples/`.
