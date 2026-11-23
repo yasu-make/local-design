@@ -247,19 +247,22 @@ export function Canvas({
   );
 }
 
-const HANDLE_POSITION: Record<ResizeHandleId, (w: number, h: number) => { x: number; y: number }> = {
-  nw: (_w, _h) => ({ x: 0, y: 0 }),
-  n: (w, _h) => ({ x: w / 2, y: 0 }),
-  ne: (w, _h) => ({ x: w, y: 0 }),
-  e: (w, h) => ({ x: w, y: h / 2 }),
-  se: (w, h) => ({ x: w, y: h }),
-  s: (w, h) => ({ x: w / 2, y: h }),
-  sw: (_w, h) => ({ x: 0, y: h }),
-  w: (_w, h) => ({ x: 0, y: h / 2 }),
+const HANDLE_FRACTION: Record<ResizeHandleId, [number, number]> = {
+  nw: [0, 0],
+  n: [0.5, 0],
+  ne: [1, 0],
+  e: [1, 0.5],
+  se: [1, 1],
+  s: [0.5, 1],
+  sw: [0, 1],
+  w: [0, 0.5],
 };
 
 function handles(node: DesignNode) {
-  return RESIZE_HANDLE_IDS.map((id) => ({ id, ...HANDLE_POSITION[id](node.width, node.height) }));
+  return RESIZE_HANDLE_IDS.map((id) => {
+    const [fx, fy] = HANDLE_FRACTION[id];
+    return { id, x: fx * node.width, y: fy * node.height };
+  });
 }
 
 export function pointOnFrame(event: { clientX: number; clientY: number }, frameEl: Element, zoom: number): Point {

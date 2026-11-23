@@ -339,12 +339,9 @@ export function App() {
   };
 
   useEffect(() => {
-    if (!activeInteraction) {
-      unlockDocumentCursor();
-      return;
-    }
+    if (!activeInteraction) return;
     lockDocumentCursor(cursor);
-    return () => unlockDocumentCursor();
+    return unlockDocumentCursor;
   }, [activeInteraction, cursor]);
 
   const applyToolShortcut = useCallback((event: KeyboardEvent) => {
@@ -453,7 +450,6 @@ export function App() {
       const node = location?.node;
       if (!id || !handleId || !node || node.locked) return;
       const placed = nodeInFrameSpace(node, location?.ancestors ?? []);
-      const visualRotation = placed.rotation;
       if (handleId === "rotate") {
         const center = { x: placed.centerX, y: placed.centerY };
         beginInteraction(
@@ -465,7 +461,7 @@ export function App() {
             startRotation: node.rotation,
             base: doc,
           },
-          { type: "rotate", rotation: visualRotation },
+          { type: "rotate", rotation: placed.rotation },
         );
         return;
       }
@@ -479,28 +475,21 @@ export function App() {
           id,
           base: doc,
         },
-        { type: "resize", handle: handleId, rotation: visualRotation },
+        { type: "resize", handle: handleId, rotation: placed.rotation },
       );
       return;
     }
     if (tool === "rect" || tool === "ellipse" || tool === "line") {
-      beginInteraction({ type: "draw", tool, start: point, current: point }, { type: "draw", tool });
+      beginInteraction({ type: "draw", tool, start: point, current: point }, { type: "draw" });
       return;
     }
     if (tool === "path") {
-      if (hit.kind === "path-anchor") {
-        if (hit.index === 0 && pathVertices.length >= 3) {
-          const built = buildPath(doc, pathVertices, frame.id);
-          commit(built.document);
-          setSelectedIds(built.nodes.map((node) => node.id));
-          setPathVertices([]);
-          setTool("select");
-          return;
-        }
+      const closesPath = hit.kind === "path-anchor" && hit.index === 0 && pathVertices.length >= 3;
+      if (hit.kind === "path-anchor" && !closesPath) {
         beginInteraction({ type: "path-drag", index: hit.index }, { type: "path-drag" });
         return;
       }
-      if (event.detail === 2 && pathVertices.length >= 2) {
+      if (closesPath || (event.detail === 2 && pathVertices.length >= 2)) {
         const built = buildPath(doc, pathVertices, frame.id);
         commit(built.document);
         setSelectedIds(built.nodes.map((node) => node.id));
@@ -528,7 +517,7 @@ export function App() {
       imageInput.current?.click();
       return;
     }
-    const id = hit.kind === "node" ? hit.nodeId : hit.kind === "handle" ? hit.nodeId : null;
+    const id = hit.kind === "node" || hit.kind === "handle" ? hit.nodeId : null;
     if (id) {
       const node = findNode(doc, id);
       if (node?.locked) return;

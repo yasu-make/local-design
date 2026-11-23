@@ -3,7 +3,6 @@ import {
   editorCursor,
   resizeCursor,
   rotateCursor,
-  snapDegrees,
   type CursorInput,
   type ResizeHandleId,
 } from "../src/editor/cursor.js";
@@ -111,8 +110,8 @@ describe("rotateCursor", () => {
   it("orients the icon in 45 degree steps", () => {
     expect(rotateCursor(40)).toBe(rotateCursor(45));
     expect(rotateCursor(0)).not.toBe(rotateCursor(45));
-    expect(snapDegrees(40, 45)).toBe(45);
-    expect(snapDegrees(-10, 45)).toBe(0);
+    expect(rotateCursor(-10)).toBe(rotateCursor(0));
+    expect(rotateCursor(355)).toBe(rotateCursor(0));
   });
 });
 
@@ -199,7 +198,7 @@ describe("editorCursor", () => {
       cursor({
         tool: "rect",
         hover: { type: "node", locked: false },
-        interaction: { type: "draw", tool: "rect" },
+        interaction: { type: "draw" },
       }),
     ).toBe("crosshair");
     expect(

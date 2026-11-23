@@ -33,7 +33,7 @@ export type ActiveInteraction =
   | { type: "move" }
   | { type: "resize"; handle: ResizeHandleId; rotation: number }
   | { type: "rotate"; rotation: number }
-  | { type: "draw"; tool: Tool }
+  | { type: "draw" }
   | { type: "path-drag" };
 
 export interface CursorInput {
@@ -66,20 +66,19 @@ export function resizeCursor(handle: ResizeHandleId, rotationDeg: number): strin
   return RESIZE_CURSOR_BY_ANGLE[bin];
 }
 
-export function snapDegrees(value: number, step: number): number {
-  const snapped = Math.round(value / step) * step;
-  return ((snapped % 360) + 360) % 360;
-}
-
 const rotateCursorCache = new Map<number, string>();
 
+const ROTATE_ICON_PATHS = ["M17 8.2a6.2 6.2 0 1 1-10 0", "M17 5.2v3h-3", "M7 8.2H4.2V5.2"];
+
 function rotateCursorSvg(rotationDeg: number): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g transform="rotate(${rotationDeg} 12 12)" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M17 8.2a6.2 6.2 0 1 1-10 0" stroke="#fff" stroke-width="3.4"/><path d="M17 5.2v3h-3" stroke="#fff" stroke-width="3.4"/><path d="M7 8.2H4.2V5.2" stroke="#fff" stroke-width="3.4"/><path d="M17 8.2a6.2 6.2 0 1 1-10 0" stroke="#111" stroke-width="1.55"/><path d="M17 5.2v3h-3" stroke="#111" stroke-width="1.55"/><path d="M7 8.2H4.2V5.2" stroke="#111" stroke-width="1.55"/></g></svg>`;
+  const stroke = (color: string, width: number) =>
+    ROTATE_ICON_PATHS.map((d) => `<path d="${d}" stroke="${color}" stroke-width="${width}"/>`).join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g transform="rotate(${rotationDeg} 12 12)" fill="none" stroke-linecap="round" stroke-linejoin="round">${stroke("#fff", 3.4)}${stroke("#111", 1.55)}</g></svg>`;
 }
 
 /** Custom rotate cursor; snapped to 45° and rotated with the node. */
 export function rotateCursor(rotationDeg: number): string {
-  const snapped = snapDegrees(rotationDeg, 45);
+  const snapped = (((Math.round(rotationDeg / 45) * 45) % 360) + 360) % 360;
   const cached = rotateCursorCache.get(snapped);
   if (cached) return cached;
   const url = `url("data:image/svg+xml,${encodeURIComponent(rotateCursorSvg(snapped))}") 12 12, default`;
@@ -98,7 +97,6 @@ function cursorForInteraction(interaction: ActiveInteraction): string {
     case "rotate":
       return rotateCursor(interaction.rotation);
     case "draw":
-      return interaction.tool === "text" ? "text" : "crosshair";
     case "path-drag":
       return "crosshair";
   }
@@ -122,14 +120,9 @@ function cursorForHover(tool: Tool, hover: HoverTarget): string {
 
   if (tool === "path") {
     if (hover.type === "path-anchor") return hover.closePath ? "pointer" : "move";
-    return "crosshair";
   }
 
-  if (tool === "rect" || tool === "ellipse" || tool === "line" || tool === "image") {
-    return "crosshair";
-  }
-
-  return "default";
+  return "crosshair";
 }
 
 /**
