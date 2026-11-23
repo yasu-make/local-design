@@ -154,7 +154,7 @@ describe("trial3 5: decor skips outline and warns when the body is decor", () =>
         children: [{ type: "ellipse", x: 10, y: 10, width: 40, height: 40, fill: "#3366ff", role: "decor" }],
       },
     ]);
-    expect(added.warnings.join(" ")).toMatch(/decor/i);
+    expect(added.warnings.some((warning) => warning.code === "decor_all")).toBe(true);
     const svg = documentFrameToSvg(await openDocumentFile(file));
     expect(svg).not.toMatch(/stroke-width="/);
   });
@@ -200,13 +200,14 @@ describe("trial3 7: response quirks, zero arcs, clip stroke", () => {
         ],
       },
     ]);
-    const group = added.nodes[0];
-    if (!group || !("childIds" in group)) throw new Error("expected presented group");
-    const updated = await updateNodesOp(file, [{ id: group.id, patch: { name: "Body" } }]);
-    expect(updated.nodes).toHaveLength(1);
-    const node = updated.nodes[0];
-    expect(node && "children" in node ? node.children : undefined).toBeUndefined();
-    expect(node && "childIds" in node ? node.childIds : []).toHaveLength(2);
+    const groupId = added.ids[0].id;
+    const updated = await updateNodesOp(file, [{ id: groupId, patch: { name: "Body" } }]);
+    expect(updated.nodes).toBeUndefined();
+    expect(updated.ids[0].id).toBe(groupId);
+    const full = await updateNodesOp(file, [{ id: groupId, patch: { name: "Body" } }], "full");
+    const node = full.nodes?.[0];
+    expect(node && "children" in node ? node.children : undefined).toHaveLength(2);
+    expect(node && "childIds" in node ? node.childIds : undefined).toBeUndefined();
   });
 
   it("does not re-base group x/y or children when auto-sizing", () => {
@@ -263,8 +264,8 @@ describe("trial3 8: export warns when content is near the edge or off-center", (
     await createDocumentFile(edgeFile, "Edge", { width: 200, height: 200, fill: "#ffffff" });
     await addNodesOp(edgeFile, [{ type: "rect", x: 0, y: 0, width: 40, height: 40, fill: "#111111" }]);
     const edge = await exportPngOp(edgeFile, edgeFile.replace(/\.design\.json$/, "-edge.png"));
-    expect(edge.warnings.join(" ")).toMatch(/4%/);
-    expect(edge.warnings.join(" ")).toMatch(/off-center/i);
+    expect(edge.warnings.some((warning) => warning.code === "near_edge")).toBe(true);
+    expect(edge.warnings.some((warning) => warning.code === "off_center")).toBe(true);
 
     const centerFile = await tempFile("center.design.json");
     await createDocumentFile(centerFile, "Center", { width: 200, height: 200, fill: "#ffffff" });

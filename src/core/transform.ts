@@ -97,6 +97,10 @@ export function localContentBox(node: DesignNode): { minX: number; minY: number;
     };
   }
   if (node.type === "group") {
+    if (node.clip && node.children.length > 0) {
+      const clipped = drawnBoxInParent(node.children[0]);
+      if (clipped) return clipped;
+    }
     const kids = node.children.filter((child) => child.visible);
     if (kids.length > 0) {
       let minX = Infinity;

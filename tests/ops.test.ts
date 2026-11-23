@@ -20,12 +20,10 @@ describe("ops validation", () => {
   it("does not persist an invalid patch", async () => {
     const file = await tempFile("patch-invalid.design.json");
     await createDocumentFile(file, "検証");
-    const {
-      nodes: [created],
-    } = await addNodesOp(file, [
+    const created = await addNodesOp(file, [
       { type: "rect", fill: "#000000", x: 8, y: 8, width: 10, height: 10 },
     ]);
-    await expect(updateNodesOp(file, [{ id: created.id, patch: { fill: "red" } }])).rejects.toThrow(
+    await expect(updateNodesOp(file, [{ id: created.ids[0].id, patch: { fill: "red" } }])).rejects.toThrow(
       /color|Invalid design document/,
     );
     const loaded = await openDocumentFile(file);
@@ -38,9 +36,12 @@ describe("ops validation", () => {
   it("accepts a valid image src", async () => {
     const file = await tempFile("image-ok.design.json");
     await createDocumentFile(file, "検証");
-    const {
-      nodes: [created],
-    } = await addNodesOp(file, [{ type: "image", src: TINY_RED_PNG, width: 16, height: 16 }]);
-    expect(created.type).toBe("image");
+    const created = await addNodesOp(
+      file,
+      [{ type: "image", src: TINY_RED_PNG, width: 16, height: 16 }],
+      undefined,
+      "full",
+    );
+    expect(created.nodes?.[0]?.type).toBe("image");
   });
 });

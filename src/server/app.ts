@@ -50,7 +50,7 @@ export function createApiRouter(): express.Router {
     try {
       const result = await exportPngOp(req.body.path, req.body.outPath, {
         frameId: req.body.frameId,
-        nodeIds: req.body.nodeIds,
+        ids: req.body.nodeIds,
         scale: req.body.scale,
         transparent: req.body.transparent,
       });
@@ -64,7 +64,7 @@ export function createApiRouter(): express.Router {
     try {
       const result = await exportSvgOp(req.body.path, req.body.outPath, {
         frameId: req.body.frameId,
-        nodeIds: req.body.nodeIds,
+        ids: req.body.nodeIds,
         transparent: req.body.transparent,
       });
       res.json(result);

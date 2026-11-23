@@ -140,7 +140,7 @@ describe("trial4 3: layout warnings use drawn bounds", () => {
     await createDocumentFile(unrot, "Bar", { width: 512, height: 512, fill: "#ffffff" });
     await addNodesOp(unrot, [{ type: "rect", x: 236, y: 16, width: 40, height: 460, fill: "#111111" }]);
     const unrotExport = await exportPngOp(unrot, unrot.replace(/\.design\.json$/, ".png"));
-    expect(unrotExport.warnings.join(" ")).toMatch(/4%/);
+    expect(unrotExport.warnings.some((warning) => warning.code === "near_edge")).toBe(true);
 
     const rot = await tempFile("rot.design.json");
     await createDocumentFile(rot, "Bar", { width: 512, height: 512, fill: "#ffffff" });
@@ -225,7 +225,7 @@ describe("trial4 7: type patch, line box, nested child ids", () => {
     await createDocumentFile(file, "T", { width: 80, height: 80, fill: "#ffffff" });
     const added = await addNodesOp(file, [{ type: "ellipse", x: 8, y: 8, width: 20, height: 20, fill: "#3366ff" }]);
     await expect(
-      updateNodesOp(file, [{ id: added.nodes[0]!.id, patch: { type: "rect" } }]),
+      updateNodesOp(file, [{ id: added.ids[0]!.id, patch: { type: "rect" } }]),
     ).rejects.toThrow(/type/);
   });
 
@@ -258,9 +258,12 @@ describe("trial4 7: type patch, line box, nested child ids", () => {
         ],
       },
     ]);
-    const group = added.nodes[0] as unknown as { childIds: string[]; children: Array<{ childIds: string[] }> };
-    expect(group.childIds).toHaveLength(1);
-    expect(group.children[0].childIds).toHaveLength(2);
+    expect(added.ids).toHaveLength(4);
+    expect(added.ids[0].parent).toBeTruthy();
+    expect(added.ids.filter((item) => item.parent === added.ids[0].id)).toHaveLength(1);
+    const nestedGroup = added.ids.find((item) => item.parent === added.ids[0].id);
+    expect(nestedGroup).toBeTruthy();
+    expect(added.ids.filter((item) => item.parent === nestedGroup!.id)).toHaveLength(2);
     const loaded = await openDocumentFile(file);
     expect(firstFrame(loaded).children[0].type).toBe("group");
   });

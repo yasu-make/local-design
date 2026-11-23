@@ -79,7 +79,7 @@ describe("MCP server", () => {
     const rect = nodes.find((node) => node.type === "rect");
     if (!rect) throw new Error("rect missing");
     const fetched = parseTool<{ type: string }>(
-      await client.callTool({ name: "get_node", arguments: { path: file, nodeId: rect.id } }),
+      await client.callTool({ name: "get_node", arguments: { path: file, id: rect.id } }),
     );
     expect(fetched.type).toBe("rect");
 
@@ -160,11 +160,14 @@ describe("MCP server", () => {
     );
     expect(nodes.map((node) => node.type).sort()).toEqual(["image", "line", "rect", "rect"]);
     const rects = nodes.filter((node) => node.type === "rect");
-    const grouped = parseTool<{ id: string; type: string }>(
-      await client.callTool({ name: "group_nodes", arguments: { path: file, ids: rects.map((node) => node.id) } }),
+    const grouped = parseTool<{ ids: Array<{ id: string }>; nodes: Array<{ type: string; id: string }> }>(
+      await client.callTool({
+        name: "group_nodes",
+        arguments: { path: file, ids: rects.map((node) => node.id), return: "full" },
+      }),
     );
-    expect(grouped.type).toBe("group");
-    parseTool(await client.callTool({ name: "ungroup_node", arguments: { path: file, groupId: grouped.id } }));
+    expect(grouped.nodes[0].type).toBe("group");
+    parseTool(await client.callTool({ name: "ungroup_node", arguments: { path: file, id: grouped.nodes[0].id } }));
 
     const missingSrc = (await client.callTool({
       name: "add_nodes",
@@ -192,7 +195,7 @@ describe("MCP server", () => {
     parseTool(
       await client.callTool({
         name: "export_svg",
-        arguments: { path: file, outPath: selectionSvg, frameId: frame.id, nodeIds: [lineId], transparent: true },
+        arguments: { path: file, outPath: selectionSvg, frameId: frame.id, ids: [lineId], transparent: true },
       }),
     );
     const svg = await readFile(selectionSvg, "utf8");
@@ -220,7 +223,7 @@ describe("MCP server", () => {
     expect(frame.height).toBe(512);
     expect(frame.fill).toBeNull();
 
-    const created = parseTool<{ nodes: Array<{ id: string; type: string }> }>(
+    const created = parseTool<{ ids: Array<{ id: string }> }>(
       await client.callTool({
         name: "add_nodes",
         arguments: {
@@ -248,13 +251,13 @@ describe("MCP server", () => {
         },
       }),
     );
-    const unioned = parseTool<{ id: string; type: string; d: string }>(
+    const unioned = parseTool<{ ids: Array<{ id: string }>; nodes: Array<{ id: string; type: string; d: string }> }>(
       await client.callTool({
         name: "boolean_op",
-        arguments: { path: file, ids: created.nodes.map((node) => node.id), op: "union" },
+        arguments: { path: file, ids: created.ids.map((node) => node.id), op: "union", return: "full" },
       }),
     );
-    expect(unioned.type).toBe("path");
+    expect(unioned.nodes[0].type).toBe("path");
 
     parseTool(
       await client.callTool({
@@ -263,7 +266,7 @@ describe("MCP server", () => {
           path: file,
           updates: [
             {
-              id: unioned.id,
+              id: unioned.nodes[0].id,
               patch: {
                 fill: {
                   type: "radial",
@@ -284,8 +287,8 @@ describe("MCP server", () => {
       }),
     );
 
-    const grouped = parseTool<{ id: string }>(
-      await client.callTool({ name: "group_nodes", arguments: { path: file, ids: [unioned.id] } }),
+    const grouped = parseTool<{ ids: Array<{ id: string }> }>(
+      await client.callTool({ name: "group_nodes", arguments: { path: file, ids: [unioned.nodes[0].id] } }),
     );
     parseTool(
       await client.callTool({
@@ -294,7 +297,7 @@ describe("MCP server", () => {
           path: file,
           updates: [
             {
-              id: grouped.id,
+              id: grouped.ids[0].id,
               patch: {
                 outline: { stroke: "#1a1a1a", strokeWidth: 18, strokeLineJoin: "round" },
                 effects: [{ type: "outerGlow", blur: 14, spread: 2, color: "#7ad7ff", opacity: 0.9 }],
@@ -309,7 +312,7 @@ describe("MCP server", () => {
         name: "add_nodes",
         arguments: {
           path: file,
-          parentId: grouped.id,
+          parentId: grouped.ids[0].id,
           nodes: [
             {
               type: "group",
@@ -383,7 +386,7 @@ describe("MCP server", () => {
         arguments: { path: file, name: "Z", frame: { width: 80, height: 80, fill: "#ffffff" } },
       }),
     );
-    const created = parseTool<{ nodes: Array<{ id: string; name: string }> }>(
+    const created = parseTool<{ ids: Array<{ id: string }> }>(
       await client.callTool({
         name: "add_nodes",
         arguments: {
@@ -398,7 +401,7 @@ describe("MCP server", () => {
     parseTool(
       await client.callTool({
         name: "reorder_nodes",
-        arguments: { path: file, ids: [created.nodes[0].id], to: "front" },
+        arguments: { path: file, ids: [created.ids[0].id], to: "front" },
       }),
     );
     const after = parseTool<Array<{ id: string; name: string }>>(
@@ -406,12 +409,49 @@ describe("MCP server", () => {
     );
     expect(after.map((node) => node.name)).toEqual(["b", "a"]);
 
-    const unioned = parseTool<{ opacity: number; fill: unknown }>(
+    const unioned = parseTool<{ nodes: Array<{ opacity: number; fill: unknown }> }>(
       await client.callTool({
         name: "boolean_op",
-        arguments: { path: file, ids: [created.nodes[1].id, created.nodes[0].id], op: "union" },
+        arguments: { path: file, ids: [created.ids[1].id, created.ids[0].id], op: "union", return: "full" },
       }),
     );
-    expect(unioned.opacity).toBe(0.4);
+    expect(unioned.nodes[0].opacity).toBe(0.4);
+  });
+
+  it("lists short tool descriptions and compact JSON, and serves help", async () => {
+    const listed = await client.listTools();
+    const addNodes = listed.tools.find((tool) => tool.name === "add_nodes");
+    const total = listed.tools.reduce((sum, tool) => sum + (tool.description ?? "").length, 0);
+    expect(addNodes?.description?.length ?? 0).toBeLessThanOrEqual(2500);
+    expect(total).toBeLessThan(8000);
+    expect(listed.tools.some((tool) => tool.name === "help")).toBe(true);
+    const help = parseTool<{ topic: string; text: string }>(
+      await client.callTool({ name: "help", arguments: { topic: "outline" } }),
+    );
+    expect(help.text.toLowerCase()).toContain("seam");
+
+    const file = await tempFile("mcp-compact.design.json");
+    parseTool(
+      await client.callTool({
+        name: "create_document",
+        arguments: { path: file, name: "C", frame: { width: 80, height: 80, fill: "#ffffff" } },
+      }),
+    );
+    const raw = (await client.callTool({
+      name: "add_nodes",
+      arguments: { path: file, nodes: [{ type: "rect", x: 8, y: 8, width: 12, height: 10, fill: "#3366ff" }] },
+    })) as ToolResult;
+    const text = textOf(raw);
+    expect(text).not.toMatch(/\n\s{2}/);
+    const added = JSON.parse(text) as { ids: Array<{ id: string; parent: string }>; nodes?: unknown };
+    expect(added.nodes).toBeUndefined();
+    expect(added.ids[0].parent).toBeTruthy();
+
+    const bad = (await client.callTool({
+      name: "update_nodes",
+      arguments: { path: file, updates: [{ id: added.ids[0].id, patch: { fil: "#00ff00" } }] },
+    })) as ToolResult;
+    expect(bad.isError).toBe(true);
+    expect(textOf(bad)).toMatch(/Unknown key "fil".*fill/);
   });
 });

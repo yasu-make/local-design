@@ -26,6 +26,26 @@ export type ReorderTo = "forward" | "backward" | "front" | "back" | "index";
 export type ReorderAction =
   | { to: Exclude<ReorderTo, "index"> }
   | { to: "index"; index: number };
+export type ReturnMode = "ids" | "full";
+
+export type DesignWarning =
+  | {
+      code: "off_center";
+      contentBounds: [number, number, number, number];
+      dx: number;
+      dy: number;
+      suggest: { id: string; patch: { x?: number; y?: number } };
+    }
+  | {
+      code: "near_edge";
+      contentBounds: [number, number, number, number];
+      dx: number;
+      dy: number;
+      suggest: { id: string; patch: { x?: number; y?: number } };
+    }
+  | { code: "decor_all"; id: string }
+  | { code: "decor_largest"; id: string; childId: string }
+  | { code: "seam_no_effect"; id: string };
 
 export interface ColorStop {
   offset: number;

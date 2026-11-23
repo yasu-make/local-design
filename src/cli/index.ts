@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULTS, FILE_EXTENSION, TOOL_NAME } from "../constants.js";
+import type { ReturnMode } from "../core/types.js";
 import {
   addFrameOp,
   addNodesOp,
@@ -27,6 +28,20 @@ import type { AddNodeInput, BooleanOp, FrameInput, NodeType, Paint, ReorderActio
 
 function printJson(value: unknown): void {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+}
+
+function returnMode(args: string[]): ReturnMode {
+  return argValue(args, "--return") === "full" ? "full" : "ids";
+}
+
+function flagValuesOf(args: string[], names: string[]): Set<string> {
+  const values = names.map((name) => argValue(args, name)).filter((item): item is string => Boolean(item));
+  return new Set(values);
+}
+
+function positionalArgs(args: string[], skipNames: string[] = []): string[] {
+  const skip = flagValuesOf(args, ["--return", ...skipNames]);
+  return args.filter((item) => !item.startsWith("--") && !skip.has(item));
 }
 
 function fail(message: string, code = 1): never {
@@ -175,9 +190,9 @@ Commands:
   add-nodes <file> --json '[{...}]'
   update-node <file> <id> [--fill '#f00'] [--json '{...}']
   delete-node <file> <id...>
-  group <file> <id...>
-  ungroup <file> <id>
-  duplicate <file> <id...> [--dx 24] [--dy 24]
+  group <file> <id...> [--return full]
+  ungroup <file> <id> [--return full]
+  duplicate <file> <id...> [--dx 24] [--dy 24] [--return full]
   boolean <file> <union|subtract|intersect|exclude> <id...> [--radius 8]
   reorder <file> <id...> --to forward|backward|front|back|index [--index 0]
   add-frame <file> [--name Frame] [--width 512] [--height 512] [--fill none]
@@ -243,7 +258,12 @@ async function main(): Promise<void> {
       case "add-node": {
         const file = rest[0];
         if (!file) fail("add-node requires a file path");
-        const created = await addNodesOp(file, [nodeInputFromFlags(rest.slice(1))], argValue(rest, "--parent"));
+        const created = await addNodesOp(
+          file,
+          [nodeInputFromFlags(rest.slice(1))],
+          argValue(rest, "--parent"),
+          returnMode(rest),
+        );
         printJson(created);
         break;
       }
@@ -252,32 +272,32 @@ async function main(): Promise<void> {
         if (!file) fail("add-nodes requires a file path");
         const nodes = parseJsonFlag<AddNodeInput[]>(rest, "--json");
         if (!nodes) fail("add-nodes requires --json");
-        printJson(await addNodesOp(file, nodes, argValue(rest, "--parent")));
+        printJson(await addNodesOp(file, nodes, argValue(rest, "--parent"), returnMode(rest)));
         break;
       }
       case "update-node": {
         const [file, id] = rest;
         if (!file || !id) fail("update-node requires <file> <id>");
         const patch = parseJsonFlag<Record<string, unknown>>(rest, "--json") ?? patchFromFlags(rest);
-        printJson(await updateNodesOp(file, [{ id, patch }]));
+        printJson(await updateNodesOp(file, [{ id, patch }], returnMode(rest)));
         break;
       }
       case "delete-node": {
-        const [file, ...ids] = rest.filter((item) => !item.startsWith("--"));
+        const [file, ...ids] = positionalArgs(rest);
         if (!file || ids.length === 0) fail("delete-node requires <file> <id...>");
-        printJson(await deleteNodesOp(file, ids));
+        printJson(await deleteNodesOp(file, ids, returnMode(rest)));
         break;
       }
       case "group": {
-        const [file, ...ids] = rest.filter((item) => !item.startsWith("--"));
+        const [file, ...ids] = positionalArgs(rest);
         if (!file || ids.length === 0) fail("group requires <file> <id...>");
-        printJson(await groupNodesOp(file, ids));
+        printJson(await groupNodesOp(file, ids, returnMode(rest)));
         break;
       }
       case "ungroup": {
         const [file, id] = rest;
         if (!file || !id) fail("ungroup requires <file> <id>");
-        printJson(await ungroupNodeOp(file, id));
+        printJson(await ungroupNodeOp(file, id, returnMode(rest)));
         break;
       }
       case "add-frame": {
@@ -293,15 +313,20 @@ async function main(): Promise<void> {
         break;
       }
       case "duplicate": {
-        const [file, ...ids] = rest.filter((item) => !item.startsWith("--"));
+        const [file, ...ids] = positionalArgs(rest, ["--dx", "--dy"]);
         if (!file || ids.length === 0) fail("duplicate requires <file> <id...>");
         const dx = argValue(rest, "--dx");
         const dy = argValue(rest, "--dy");
         printJson(
-          await duplicateNodesOp(file, ids, {
-            x: dx === undefined ? undefined : Number(dx),
-            y: dy === undefined ? undefined : Number(dy),
-          }),
+          await duplicateNodesOp(
+            file,
+            ids,
+            {
+              x: dx === undefined ? undefined : Number(dx),
+              y: dy === undefined ? undefined : Number(dy),
+            },
+            returnMode(rest),
+          ),
         );
         break;
       }
@@ -309,22 +334,24 @@ async function main(): Promise<void> {
         const file = rest[0];
         const op = rest[1] as BooleanOp;
         const radiusRaw = argValue(rest, "--radius");
-        const flagValues = new Set([radiusRaw].filter((item): item is string => Boolean(item)));
-        const ids = rest.slice(2).filter((item) => !item.startsWith("--") && !flagValues.has(item));
+        const skip = flagValuesOf(rest, ["--radius", "--return"]);
+        const ids = rest.slice(2).filter((item) => !item.startsWith("--") && !skip.has(item));
         if (!file || !op || ids.length === 0) fail("boolean requires <file> <union|subtract|intersect|exclude> <id...>");
-        printJson(await booleanNodesOp(file, ids, op, radiusRaw === undefined ? 0 : Number(radiusRaw)));
+        printJson(
+          await booleanNodesOp(file, ids, op, radiusRaw === undefined ? 0 : Number(radiusRaw), returnMode(rest)),
+        );
         break;
       }
       case "reorder": {
         const file = rest[0];
         const to = argValue(rest, "--to") as ReorderAction["to"] | undefined;
         const indexRaw = argValue(rest, "--index");
-        const flagValues = new Set([to, indexRaw].filter((item): item is string => Boolean(item)));
-        const ids = rest.slice(1).filter((item) => !item.startsWith("--") && !flagValues.has(item));
+        const skip = flagValuesOf(rest, ["--to", "--index", "--return"]);
+        const ids = rest.slice(1).filter((item) => !item.startsWith("--") && !skip.has(item));
         if (!file || ids.length === 0 || !to) fail("reorder requires <file> <id...> --to forward|backward|front|back|index");
         const action: ReorderAction =
           to === "index" ? { to: "index", index: Number(indexRaw ?? 0) } : { to };
-        printJson(await reorderNodesOp(file, ids, action));
+        printJson(await reorderNodesOp(file, ids, action, returnMode(rest)));
         break;
       }
       case "export-png": {
@@ -334,7 +361,7 @@ async function main(): Promise<void> {
         printJson(
           await exportPngOp(file, out, {
             frameId: argValue(rest, "--frame"),
-            nodeIds: argValue(rest, "--nodes")?.split(","),
+            ids: argValue(rest, "--nodes")?.split(","),
             scale: argValue(rest, "--scale") ? Number(argValue(rest, "--scale")) : 1,
             transparent: flag(rest, "--transparent"),
             assetRoots: argValues(rest, "--asset-root"),
@@ -349,7 +376,7 @@ async function main(): Promise<void> {
         printJson(
           await exportSvgOp(file, out, {
             frameId: argValue(rest, "--frame"),
-            nodeIds: argValue(rest, "--nodes")?.split(","),
+            ids: argValue(rest, "--nodes")?.split(","),
             transparent: flag(rest, "--transparent"),
             assetRoots: argValues(rest, "--asset-root"),
           }),

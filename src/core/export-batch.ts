@@ -5,8 +5,9 @@ import { listFrames, requireFrame } from "./document.js";
 import { embedFrameImages } from "./images.js";
 import { exportFramePng } from "./png.js";
 import { resolveDocumentPath } from "./io.js";
+import { unchangedSincePrevious } from "./export-hash.js";
 import { frameToSvg } from "./svg.js";
-import type { BatchExportOptions, DesignDocument, Frame } from "./types.js";
+import type { BatchExportOptions, DesignDocument, DesignWarning, Frame } from "./types.js";
 import { layoutWarnings } from "./warnings.js";
 
 export function sanitizeFileToken(value: string): string {
@@ -26,9 +27,23 @@ export function applyExportPattern(
     .replaceAll("{index}", String(tokens.index));
 }
 
+export interface BatchExportFile {
+  frameId: string;
+  name: string;
+  scale: number;
+  format: "png" | "svg";
+  outPath: string;
+  unchangedSincePrevious: boolean;
+}
+
 export interface BatchExportResult {
-  files: Array<{ frameId: string; name: string; scale: number; format: "png" | "svg"; outPath: string }>;
-  warnings: string[];
+  files: BatchExportFile[];
+  warnings: DesignWarning[];
+  unchangedSincePrevious: boolean;
+}
+
+function warningKey(warning: DesignWarning): string {
+  return JSON.stringify(warning);
 }
 
 export async function exportAllFrames(
@@ -45,7 +60,14 @@ export async function exportAllFrames(
     ? options.frameIds.map((id) => requireFrame(doc, id))
     : listed.map((item) => item.frame);
   const files: BatchExportResult["files"] = [];
-  const warnings = [...new Set(frames.flatMap((frame) => layoutWarnings(frame)))];
+  const seen = new Set<string>();
+  const warnings: DesignWarning[] = [];
+  for (const warning of frames.flatMap((frame) => layoutWarnings(frame))) {
+    const key = warningKey(warning);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    warnings.push(warning);
+  }
   let index = 0;
   for (const frame of frames) {
     const prepared = options.documentPath
@@ -63,20 +85,27 @@ export async function exportAllFrames(
         });
         const outPath = path.join(outDir, fileName);
         await mkdir(path.dirname(outPath), { recursive: true });
+        let unchanged = false;
         if (format === "svg") {
           const svg = frameToSvg(prepared, { transparent: options.transparent });
+          unchanged = await unchangedSincePrevious(outPath, svg);
           await writeFile(outPath, svg, "utf8");
         } else {
           const png = exportFramePng(prepared, {
             scale,
             transparent: options.transparent,
           });
+          unchanged = await unchangedSincePrevious(outPath, png);
           await writeFile(outPath, png);
         }
-        files.push({ frameId: frame.id, name: frame.name, scale, format, outPath });
+        files.push({ frameId: frame.id, name: frame.name, scale, format, outPath, unchangedSincePrevious: unchanged });
         index += 1;
       }
     }
   }
-  return { files, warnings };
+  return {
+    files,
+    warnings,
+    unchangedSincePrevious: files.length > 0 && files.every((file) => file.unchangedSincePrevious),
+  };
 }

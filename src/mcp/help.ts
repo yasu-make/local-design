@@ -1,0 +1,37 @@
+import { COORDINATE_SYSTEM, STROKE_DEFAULT_HELP } from "../constants.js";
+
+export const HELP_TOPICS = [
+  "coordinates",
+  "gradients",
+  "effects",
+  "shine",
+  "clip",
+  "outline",
+  "responses",
+  "export",
+] as const;
+
+export type HelpTopic = (typeof HELP_TOPICS)[number];
+
+const TOPICS: Record<HelpTopic, string> = {
+  coordinates: `${COORDINATE_SYSTEM} ${STROKE_DEFAULT_HELP} Path d with x=116..396 reports width 280. Line endpoints set the box from the segment, not from the origin. Clip groups report the clipped mask box.`,
+  gradients: `fill/stroke: hex (#RRGGBBAA is translucent), null, or a gradient. Linear: {type:"linear", angle, stops} (0=left→right, 90=top→bottom) or x1,y1,x2,y2 in 0–1. Radial: {type:"radial", cx, cy, r, stops}. Hard edge: two stops at the same offset, e.g. {offset:0.4,color:"#ffffff"} then {offset:0.4,color:"#ffffff00"}.`,
+  effects: `effects: dropShadow {x,y,blur,spread?,color,opacity?}, outerGlow {blur,spread?,color,opacity?}, innerShadow, innerGlow, layerBlur {blur}. dropShadow/outerGlow work on clip groups, including inside an outlined parent. blendMode: multiply|screen|overlay|...`,
+  shine: `Clipped highlight: add a clip group (first child = mask) with a linear/radial fill. Hard shine uses duplicate stop offsets. Put highlights on role:"decor" so they skip outline and seams. Do not mark the body decor.`,
+  clip: `clip:true on a group: first child is the clip path and is not painted. Nothing draws outside it. Outer outline of a parent is the union silhouette, painted behind children.`,
+  outline: `Group outline is a filled ring outside the union of role:"shape" parts (never inside the silhouette, so it cannot show through translucent siblings). outline.detail draws seams on inner part edges; outline.detailWidth is seam width. seam:false skips that part's seams only (outer ring stays). role:"decor" skips outline, seams, and the union. If outline.detail is off, a seam patch has no visual effect and update_nodes warns.`,
+  responses: `Editing tools return {ids:[{id,parent}], warnings} by default. Nested created/changed ids are included with parent. Pass return:"full" for compact nodes (no childIds+children together). JSON is compact: no indent, defaults omitted, floats to 2 decimals. Unknown keys error with a suggestion (fil→fill, colour→color). get_node uses id; ungroup_node uses id; export selection uses ids.`,
+  export: `export_png/export_svg/export_all include layout warnings {code:"near_edge"|"off_center", contentBounds:[x0,y0,x1,y1], dx, dy, suggest} and unchangedSincePrevious when the output hash matches the last file at that path. Image src: data URL or a path in the document folder; export also allows cwd, assetRoots, LOCAL_DESIGN_ASSET_ROOTS.`,
+};
+
+export function helpIndex(): string {
+  return `Topics: ${HELP_TOPICS.join(", ")}. Call help with {topic} for one of them.`;
+}
+
+export function helpTopic(topic?: string): { topic: string; text: string } {
+  if (!topic) return { topic: "index", text: helpIndex() };
+  if ((HELP_TOPICS as readonly string[]).includes(topic)) {
+    return { topic, text: TOPICS[topic as HelpTopic] };
+  }
+  return { topic: "index", text: `Unknown topic "${topic}". ${helpIndex()}` };
+}
