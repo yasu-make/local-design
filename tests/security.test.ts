@@ -1,0 +1,181 @@
+import { existsSync } from "node:fs";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { API_TOKEN_HEADER } from "../src/constants.js";
+import { createEmptyDocument } from "../src/core/document.js";
+import { exportAllFrames } from "../src/core/export-batch.js";
+import {
+  AssetPathError,
+  embedImageSrc,
+  fileToDataUrl,
+  resolveDocumentAssetPath,
+  resolveExportAssetPath,
+} from "../src/core/images.js";
+import { saveDocumentFile } from "../src/core/io.js";
+import { exportAllOp, exportPngOp } from "../src/core/ops.js";
+import { apiFetch, listenApi, rawRequest, runCli, tempDir, TINY_RED_PNG_BYTES } from "./helpers.js";
+
+async function writeDoc(dir: string, name = "icon.design.json") {
+  const file = path.join(dir, name);
+  await saveDocumentFile(file, createEmptyDocument({ name: "Icon", frame: { width: 16, height: 16, fill: "#ffffff" } }));
+  return file;
+}
+
+describe("local API host, origin, and token", () => {
+  it("rejects Host: evil.example with 403", async () => {
+    const dir = await tempDir("ld-sec-host-");
+    const api = await listenApi(dir);
+    try {
+      const res = await rawRequest({
+        port: api.port,
+        path: "/api/health",
+        headers: { Host: "evil.example", [API_TOKEN_HEADER]: api.token },
+      });
+      expect(res.status).toBe(403);
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("rejects Origin: http://evil.example with 403", async () => {
+    const dir = await tempDir("ld-sec-origin-");
+    const api = await listenApi(dir);
+    try {
+      const res = await apiFetch(`${api.url}/api/health`, api.token, {
+        headers: { Origin: "http://evil.example" },
+      });
+      expect(res.status).toBe(403);
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("rejects a missing token with 401", async () => {
+    const dir = await tempDir("ld-sec-token-");
+    const api = await listenApi(dir);
+    try {
+      const res = await apiFetch(`${api.url}/api/health`, null);
+      expect(res.status).toBe(401);
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("allows same-origin Host with a valid token", async () => {
+    const dir = await tempDir("ld-sec-ok-");
+    const api = await listenApi(dir);
+    try {
+      const res = await apiFetch(`${api.url}/api/health`, api.token);
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toMatchObject({ ok: true, name: "local-design" });
+    } finally {
+      await api.close();
+    }
+  });
+});
+
+describe("document path rules", () => {
+  it("GET /document on a missing file returns 404 and creates nothing", async () => {
+    const dir = await tempDir("ld-sec-missing-");
+    const missing = path.join(dir, "missing.design.json");
+    const api = await listenApi(dir);
+    try {
+      const res = await apiFetch(`${api.url}/api/document?file=${encodeURIComponent(missing)}`, api.token);
+      expect(res.status).toBe(404);
+      expect(existsSync(missing)).toBe(false);
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("PUT to a non-.design.json path returns 400", async () => {
+    const dir = await tempDir("ld-sec-ext-");
+    const file = path.join(dir, "notes.json");
+    const api = await listenApi(dir);
+    try {
+      const res = await apiFetch(`${api.url}/api/document`, api.token, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: file, document: createEmptyDocument("Nope") }),
+      });
+      expect(res.status).toBe(400);
+      expect(existsSync(file)).toBe(false);
+    } finally {
+      await api.close();
+    }
+  });
+});
+
+describe("asset jail", () => {
+  it("rejects a symlink that escapes the document directory via API (403) and CLI/MCP export", async () => {
+    const docDir = await tempDir("ld-sec-doc-");
+    const outsideDir = await tempDir("ld-sec-out-");
+    const file = await writeDoc(docDir);
+    const secret = path.join(outsideDir, "secret.png");
+    await writeFile(secret, TINY_RED_PNG_BYTES);
+    const link = path.join(docDir, "link.png");
+    await symlink(secret, link);
+
+    expect(() => resolveDocumentAssetPath("link.png", file)).toThrow(AssetPathError);
+    expect(() => resolveExportAssetPath("link.png", file)).toThrow(AssetPathError);
+
+    const api = await listenApi(docDir);
+    try {
+      const res = await apiFetch(
+        `${api.url}/api/asset?file=${encodeURIComponent(file)}&src=${encodeURIComponent("link.png")}`,
+        api.token,
+      );
+      expect(res.status).toBe(403);
+    } finally {
+      await api.close();
+    }
+
+    const { addNodes } = await import("../src/core/document.js");
+    const { loadDocumentFile } = await import("../src/core/io.js");
+    let doc = await loadDocumentFile(file);
+    doc = addNodes(doc, [{ type: "image", x: 0, y: 0, width: 16, height: 16, src: "link.png" }]).document;
+    await saveDocumentFile(file, doc);
+    const out = path.join(docDir, "exported.png");
+    await expect(exportPngOp(file, out)).rejects.toThrow(AssetPathError);
+    await expect(runCli(["export-png", file, "--out", out])).rejects.toThrow(/outside allowed directories|Image path/);
+  });
+
+  it("rejects an absolute path under cwd that is outside the document directory", async () => {
+    const docDir = await tempDir("ld-sec-cwd-");
+    const file = await writeDoc(docDir);
+    const cwdFile = path.join(process.cwd(), "package.json");
+    expect(path.isAbsolute(cwdFile)).toBe(true);
+    expect(() => resolveDocumentAssetPath(cwdFile, file)).toThrow(AssetPathError);
+    expect(() => resolveExportAssetPath(cwdFile, file)).toThrow(AssetPathError);
+  });
+
+  it("rejects non-image bytes before embedding", async () => {
+    const docDir = await tempDir("ld-sec-bytes-");
+    const junk = path.join(docDir, "notes.txt");
+    await writeFile(junk, "not an image");
+    await expect(fileToDataUrl(junk)).rejects.toThrow(/not a PNG, JPEG, GIF, WebP, or SVG/);
+  });
+
+  it("rejects file: srcs", async () => {
+    await expect(embedImageSrc("file:///etc/passwd")).rejects.toThrow(/file:/);
+    expect(() => resolveDocumentAssetPath("file:///tmp/x.png", "/tmp/doc.design.json")).toThrow(/file:/);
+  });
+});
+
+describe("export_all pattern jail", () => {
+  it("rejects a ../ pattern and writes nothing outside outDir", async () => {
+    const dir = await tempDir("ld-sec-pattern-");
+    const file = await writeDoc(dir);
+    const outDir = path.join(dir, "out");
+    await mkdir(outDir, { recursive: true });
+    const escaped = path.join(dir, "escaped.png");
+    const doc = createEmptyDocument({ name: "Icon", frame: { width: 16, height: 16, fill: "#ff0000" } });
+    await expect(
+      exportAllFrames(doc, { outDir, pattern: "../escaped.{ext}", documentPath: file }),
+    ).rejects.toThrow(/relative path without '\.\.'/);
+    expect(existsSync(escaped)).toBe(false);
+    await expect(exportAllOp(file, { outDir, pattern: "../escaped.{ext}" })).rejects.toThrow();
+    expect(existsSync(escaped)).toBe(false);
+  });
+});

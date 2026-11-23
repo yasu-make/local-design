@@ -157,16 +157,15 @@ function frameInputFromFlags(args: string[]): FrameInput {
 async function openEditor(filePath: string, extra: string[]): Promise<void> {
   const host = argValue(extra, "--host") ?? DEFAULTS.serverHost;
   const port = Number(argValue(extra, "--port") ?? DEFAULTS.serverPort);
+  const workspace = argValue(extra, "--workspace") ?? path.dirname(filePath);
   const here = path.dirname(fileURLToPath(import.meta.url));
-  const candidates = [
-    path.resolve(here, "../server/dev.ts"),
-    path.resolve(here, "../server/dev.js"),
-    path.resolve(process.cwd(), "src/server/dev.ts"),
-  ];
+  const prodJs = path.resolve(here, "../server/prod.js");
+  const prodTs = path.resolve(here, "../server/prod.ts");
+  const devTs = path.resolve(here, "../server/dev.ts");
   const { existsSync } = await import("node:fs");
-  const script = candidates.find((candidate) => existsSync(candidate));
-  if (!script) fail("Could not find editor server entry");
-  const args = ["--file", filePath, "--host", host, "--port", String(port)];
+  const script = existsSync(prodJs) ? prodJs : existsSync(devTs) ? devTs : existsSync(prodTs) ? prodTs : undefined;
+  if (!script) fail("Could not find editor server. Run npm run build.");
+  const args = ["--file", filePath, "--host", host, "--port", String(port), "--workspace", workspace];
   const child = script.endsWith(".ts")
     ? spawn("npx", ["tsx", script, ...args], { stdio: "inherit" })
     : spawn(process.execPath, [script, ...args], { stdio: "inherit" });

@@ -47,7 +47,7 @@ describe("MCP server", () => {
     parseTool(
       await client.callTool({
         name: "create_document",
-        arguments: { path: file, name: "MCP文書" },
+        arguments: { path: file, name: "MCP document" },
       }),
     );
 
@@ -62,8 +62,8 @@ describe("MCP server", () => {
         arguments: {
           path: file,
           nodes: [
-            { type: "rect", x: 12, y: 12, width: 48, height: 24, fill: "#ff0000", name: "矩形" },
-            { type: "ellipse", x: 80, y: 12, width: 32, height: 32, fill: "#0000ff", name: "楕円" },
+            { type: "rect", x: 12, y: 12, width: 48, height: 24, fill: "#ff0000", name: "Rect" },
+            { type: "ellipse", x: 80, y: 12, width: 32, height: 32, fill: "#0000ff", name: "Ellipse" },
             { type: "path", x: 12, y: 50, width: 40, height: 20, d: "M 0 0 C 10 20 30 20 40 0", stroke: "#008800" },
             { type: "text", x: 12, y: 80, content: "MCP", fill: "#222222" },
           ],
@@ -134,7 +134,7 @@ describe("MCP server", () => {
 
   it("groups and ungroups, adds line/image, and exports transparent selection", async () => {
     const file = await tempFile("mcp-more.design.json");
-    parseTool(await client.callTool({ name: "create_document", arguments: { path: file, name: "MCP追加" } }));
+    parseTool(await client.callTool({ name: "create_document", arguments: { path: file, name: "MCP extra" } }));
     const opened = parseTool<{ pages: Array<{ frames: Array<{ id: string }> }> }>(
       await client.callTool({ name: "open_document", arguments: { path: file } }),
     );
@@ -177,9 +177,9 @@ describe("MCP server", () => {
     expect(textOf(missingSrc)).toMatch(/src/);
 
     const addedFrame = parseTool<{ id: string; name: string }>(
-      await client.callTool({ name: "add_frame", arguments: { path: file, name: "フレーム 2" } }),
+      await client.callTool({ name: "add_frame", arguments: { path: file, name: "Frame 2" } }),
     );
-    expect(addedFrame.name).toBe("フレーム 2");
+    expect(addedFrame.name).toBe("Frame 2");
 
     const transparentPng = path.join(path.dirname(file), "mcp-transparent.png");
     parseTool(

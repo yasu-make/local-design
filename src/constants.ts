@@ -62,6 +62,13 @@ export const FILE_EXTENSION = ".design.json";
 export const TOOL_NAME = "local-design";
 export const TOOL_VERSION = "0.2.0";
 
+/** Header the editor sends on every /api request. */
+export const API_TOKEN_HEADER = "x-local-design-token";
+/** Query fallback for GET requests that cannot set headers (EventSource, <image>). */
+export const API_TOKEN_QUERY = "token";
+/** Injected onto window in the served editor HTML. */
+export const API_TOKEN_GLOBAL = "__LOCAL_DESIGN_TOKEN__";
+
 export const COORDINATE_SYSTEM = `Coordinate system: origin is the top-left of the parent (frame or group). Node x,y is the position of the node's local origin in parent space. Default x,y is 0,0 so omitted positions are not offset. Path d and line x1,y1,x2,y2 are in the node's local coordinates (relative to x,y), not frame coordinates. Node width/height is the selection box and does not clip paint; strokes may extend outside it.`;
 
 export const STROKE_DEFAULT_HELP =

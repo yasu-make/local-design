@@ -6,9 +6,26 @@ import { embedFrameImages } from "./images.js";
 import { exportFramePng } from "./png.js";
 import { resolveDocumentPath } from "./io.js";
 import { unchangedSincePrevious } from "./export-hash.js";
+import { isPathInside } from "./paths.js";
 import { frameToSvg } from "./svg.js";
 import type { BatchExportOptions, DesignDocument, DesignWarning, Frame } from "./types.js";
 import { layoutWarnings } from "./warnings.js";
+
+export class ExportPatternError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ExportPatternError";
+  }
+}
+
+export function assertSafeExportPattern(pattern: string): void {
+  if (!pattern.trim()) {
+    throw new ExportPatternError("Export pattern is empty");
+  }
+  if (path.isAbsolute(pattern) || pattern.includes("..")) {
+    throw new ExportPatternError("Export pattern must be a relative path without '..'");
+  }
+}
 
 export function sanitizeFileToken(value: string): string {
   const cleaned = value.replace(/[<>:"/\\|?*]/g, "_").replace(/\s+/g, " ").trim();
@@ -55,6 +72,7 @@ export async function exportAllFrames(
   const formats = options.formats?.length ? options.formats : (["png"] as Array<"png" | "svg">);
   const scales = options.scales?.length ? options.scales : [1];
   const pattern = options.pattern ?? DEFAULTS.exportPattern;
+  assertSafeExportPattern(pattern);
   const listed = listFrames(doc);
   const frames: Frame[] = options.frameIds?.length
     ? options.frameIds.map((id) => requireFrame(doc, id))
@@ -83,7 +101,10 @@ export async function exportAllFrames(
           ext: format,
           index,
         });
-        const outPath = path.join(outDir, fileName);
+        const outPath = path.resolve(outDir, fileName);
+        if (path.isAbsolute(fileName) || fileName.includes("..") || !isPathInside(outPath, outDir, true)) {
+          throw new ExportPatternError(`Export path escapes output directory: ${fileName}`);
+        }
         await mkdir(path.dirname(outPath), { recursive: true });
         let unchanged = false;
         if (format === "svg") {

@@ -6,7 +6,7 @@ export const TOOL_DESCRIPTIONS = {
   list_nodes: "List nodes, optionally in one frame.",
   get_node: "Get one node by id.",
   add_nodes:
-    'Add nodes to a frame or group. Default response {ids, warnings}; return:"full" for nodes. Coordinates: parent origin top-left; x,y is local origin (default 0,0); path d and line x1..y2 are local. New stroke is null. Omit group/path width/height to size from content. See help topic coordinates, gradients, effects, shine, clip, outline.',
+    'Add nodes to a frame or group. Default response {ids, warnings}; return:"full" for nodes. Coordinates: parent origin top-left; x,y is local origin (default 0,0); path d and line x1..y2 are local. New stroke is null. Omit group/path width/height to size from content. Image src: data URL or a path in the document folder. See help topic coordinates, gradients, effects, shine, clip, outline.',
   update_nodes:
     'Patch nodes by id. Same coordinates as add_nodes. Unknown keys error with a suggestion. Default {ids, warnings} of patched nodes only; return:"full" for nodes. Cannot change type. Patching d or line endpoints recomputes width/height.',
   delete_nodes: "Delete nodes by ids. Returns {ids, warnings} including nested children.",

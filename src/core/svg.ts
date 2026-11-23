@@ -1,7 +1,7 @@
 import { DEFAULTS } from "../constants.js";
 import { ancestorTransformAttr, nodeTransformAttr, requireFrame } from "./document.js";
 import { effectsFilterXml } from "./effects.js";
-import { browserImageHref, isDataUrl, isRemoteUrl } from "./image-href.js";
+import { browserImageHref, isDataUrl, isFileUrl, isRemoteUrl } from "./image-href.js";
 import { clipElementForNode, clipPathShape, pathDBounds } from "./path-shape.js";
 import { hasPaint, isGradient, linearGradientCoords, normalizeStops } from "./paint.js";
 import {
@@ -94,6 +94,7 @@ class SvgRenderContext {
   }
 
   imageHref(src: string): string {
+    if (isFileUrl(src)) return "";
     if (isDataUrl(src) || isRemoteUrl(src)) return src;
     if (this.options.imageHrefMode === "browser") {
       return browserImageHref(src, this.options.documentPath);

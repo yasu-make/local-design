@@ -1,14 +1,31 @@
 {
   "name": "local-design",
   "version": "0.2.0",
+  "private": true,
   "description": "Local Figma-like vector design tool with MCP/CLI for agents, PNG/SVG export",
   "type": "module",
   "bin": {
     "local-design": "./dist/cli/index.js"
   },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yasu-make/local-design.git"
+  },
+  "homepage": "https://github.com/yasu-make/local-design",
+  "bugs": {
+    "url": "https://github.com/yasu-make/local-design/issues"
+  },
+  "author": "yasu-make",
   "scripts": {
     "dev": "tsx src/server/dev.ts",
     "build": "vite build && tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
     "start": "node dist/server/prod.js",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -31,7 +48,7 @@
     "paper": "^0.17.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "zod": "^3.25.76"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
@@ -52,6 +69,6 @@
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.46.4",
     "vite": "^7.1.12",
-    "vitest": "^3.2.4"
+    "vitest": "^5.0.0"
   }
 }

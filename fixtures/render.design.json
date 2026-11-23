@@ -5,11 +5,11 @@
   "pages": [
     {
       "id": "page_render",
-      "name": "ページ 1",
+      "name": "Page 1",
       "frames": [
         {
           "id": "frame_render",
-          "name": "フレーム 1",
+          "name": "Frame 1",
           "x": 0,
           "y": 0,
           "width": 220,
@@ -18,7 +18,7 @@
           "children": [
             {
               "id": "rect_red",
-              "name": "赤矩形",
+              "name": "Red rectangle",
               "type": "rect",
               "x": 8,
               "y": 8,
@@ -35,7 +35,7 @@
             },
             {
               "id": "ellipse_blue",
-              "name": "青楕円",
+              "name": "Blue ellipse",
               "type": "ellipse",
               "x": 64,
               "y": 8,
@@ -51,7 +51,7 @@
             },
             {
               "id": "rect_rotated",
-              "name": "回転矩形",
+              "name": "Rotated rectangle",
               "type": "rect",
               "x": 108,
               "y": 10,
@@ -68,7 +68,7 @@
             },
             {
               "id": "path_curve",
-              "name": "曲線",
+              "name": "Curve",
               "type": "path",
               "x": 8,
               "y": 48,
@@ -85,7 +85,7 @@
             },
             {
               "id": "text_a",
-              "name": "文字",
+              "name": "Letter",
               "type": "text",
               "x": 100,
               "y": 52,
@@ -105,7 +105,7 @@
             },
             {
               "id": "image_red",
-              "name": "画像",
+              "name": "Image",
               "type": "image",
               "x": 140,
               "y": 52,
@@ -122,7 +122,7 @@
             },
             {
               "id": "line_slash",
-              "name": "線",
+              "name": "Line",
               "type": "line",
               "x": 8,
               "y": 100,

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import http from "node:http";
 import { mkdtemp, mkdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -6,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { PNG } from "pngjs";
 import pixelmatch from "pixelmatch";
-import { DEFAULTS } from "../src/constants.js";
+import { API_TOKEN_HEADER, DEFAULTS } from "../src/constants.js";
+import { createLocalApp, createServerToken, type LocalServerConfig } from "../src/server/app.js";
 
 const execFileAsync = promisify(execFile);
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -47,6 +49,74 @@ export function pngPixel(
 
 export const TINY_RED_PNG =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+export const TINY_RED_PNG_BYTES = Buffer.from(TINY_RED_PNG.split(",")[1], "base64");
+
+export async function listenApi(workspaceRoot: string): Promise<{
+  url: string;
+  token: string;
+  port: number;
+  config: LocalServerConfig;
+  close: () => Promise<void>;
+}> {
+  const config: LocalServerConfig = {
+    token: createServerToken(),
+    workspaceRoot,
+    host: "127.0.0.1",
+    port: 0,
+  };
+  const app = createLocalApp(config);
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("no port");
+  config.port = address.port;
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    token: config.token,
+    port: address.port,
+    config,
+    close: () =>
+      new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))),
+  };
+}
+
+export function apiFetch(url: string, token: string | null, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (token) headers.set(API_TOKEN_HEADER, token);
+  return fetch(url, { ...init, headers });
+}
+
+export function rawRequest(options: {
+  port: number;
+  path: string;
+  method?: string;
+  headers?: http.OutgoingHttpHeaders;
+  body?: string;
+}): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: "127.0.0.1",
+        port: options.port,
+        path: options.path,
+        method: options.method ?? "GET",
+        headers: options.headers,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk) => chunks.push(chunk as Buffer));
+        res.on("end", () => {
+          resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") });
+        });
+      },
+    );
+    req.on("error", reject);
+    if (options.body) req.write(options.body);
+    req.end();
+  });
+}
 
 export function diffPng(a: Buffer, b: Buffer): { mismatch: number; ratio: number; width: number; height: number } {
   const imgA = PNG.sync.read(a);

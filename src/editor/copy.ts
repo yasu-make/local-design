@@ -14,7 +14,7 @@ export const COPY = {
   imageLoadFailed: "Failed to load image",
   loadFailed: "Failed to load",
   saveFailedShort: "Failed to save",
-  openHint: "Enter a document path to open. A new file is created if it does not exist.",
+  openHint: "Enter a .design.json path in the server workspace. A new file is created if it does not exist.",
   open: "Open",
   loading: "Loading…",
   noFrames: "No frames. Add one via add_frame or the CLI.",

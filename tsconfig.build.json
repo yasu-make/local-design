@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["ES2022"],
+    "lib": ["ES2022", "DOM"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "outDir": "dist",
@@ -14,5 +14,6 @@
     "sourceMap": true,
     "types": ["node"]
   },
-  "include": ["src/core", "src/cli", "src/mcp", "src/server", "src/constants.ts"]
+  "include": ["src/core", "src/cli", "src/mcp", "src/server", "src/constants.ts"],
+  "exclude": ["src/server/dev.ts"]
 }

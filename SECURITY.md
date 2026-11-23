@@ -1,0 +1,29 @@
+# Security
+
+local-design is a **local** editor and export tool. It is not a multi-user network service.
+
+## Local HTTP server
+
+`local-design open` and `npm run dev` bind to loopback (`127.0.0.1` by default). Every request is checked:
+
+- **Host** must be `127.0.0.1`, `localhost`, or `[::1]`, with the configured port. Other hosts return 403 (DNS rebinding).
+- **Origin**, when present, must be the matching `http://` loopback origin. Other origins return 403 (CSRF).
+- A **per-process random token** is injected into the served editor page and required on every `/api` call (`X-Local-Design-Token` header, or `token` query on GET routes that cannot set headers). Missing token: 401. Wrong token: 403.
+- Write requests require `Content-Type: application/json`.
+- `GET /api/document` is read-only: a missing file is 404 and is never created.
+- Document paths must end with `.design.json`.
+- Document, export, and watch paths must stay inside the workspace: the directory of `--file`, or `--workspace` / `LOCAL_DESIGN_WORKSPACE`, or the process working directory when neither is set.
+
+Do not expose this server on a public interface. Do not share a running editor URL with untrusted pages.
+
+## Images
+
+- Editor `/api/asset` and export only read files inside the **document directory** (plus optional `--asset-root` / `LOCAL_DESIGN_ASSET_ROOTS` on CLI/MCP export).
+- Paths are compared with **realpaths**, so symlinks cannot escape.
+- Only PNG, JPEG, GIF, WebP, and SVG bytes are embedded.
+- `file:` URLs are rejected.
+- Remote `http(s)` images may display in the editor (the browser loads them). Export **does not** fetch remote images; use a local file or a data URL.
+
+## Reporting
+
+Open a GitHub issue for vulnerabilities in this repository. Do not file a public issue for a still-unfixed remote code execution path; email the maintainer listed in `package.json` instead.
