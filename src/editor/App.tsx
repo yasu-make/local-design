@@ -35,6 +35,16 @@ import {
   watchDocument,
 } from "./api";
 import { Canvas, type SelectedItem } from "./Canvas";
+import {
+  canvasHitFromElement,
+  editorCursor,
+  hoverEquals,
+  isResizeHandle,
+  lockDocumentCursor,
+  unlockDocumentCursor,
+  type ActiveInteraction,
+  type HoverTarget,
+} from "./cursor";
 import { ExportDialog } from "./ExportDialog";
 import {
   boxFromPoints,
@@ -108,6 +118,8 @@ export function App() {
   const [pathVertices, setPathVertices] = useState<PathVertex[]>([]);
   const [editingText, setEditingText] = useState<{ id: string; value: string } | null>(null);
   const [conflict, setConflict] = useState(false);
+  const [hover, setHover] = useState<HoverTarget>({ type: "empty" });
+  const [activeInteraction, setActiveInteraction] = useState<ActiveInteraction | null>(null);
   const interaction = useRef<Interaction | null>(null);
   const frameEl = useRef<HTMLDivElement | null>(null);
   const lastWritten = useRef<string>("");
@@ -284,6 +296,54 @@ export function App() {
     commit(next);
   };
 
+  const cursor = editorCursor({ tool, spaceDown, hover, interaction: activeInteraction });
+
+  const resolveHover = (target: EventTarget | null): HoverTarget => {
+    const hit = canvasHitFromElement(target);
+    const current = docRef.current;
+    if (hit.kind === "handle") {
+      const location = hit.nodeId && current ? findNodeLocation(current, hit.nodeId) : undefined;
+      const rotation = location ? nodeInFrameSpace(location.node, location.ancestors).rotation : 0;
+      const locked = location?.node.locked ?? false;
+      if (hit.handle === "rotate") return { type: "rotate", rotation, locked };
+      if (isResizeHandle(hit.handle)) return { type: "resize", handle: hit.handle, rotation, locked };
+      return { type: "empty" };
+    }
+    if (hit.kind === "path-anchor") {
+      return {
+        type: "path-anchor",
+        index: hit.index,
+        closePath: hit.index === 0 && pathRef.current.length >= 3,
+      };
+    }
+    if (hit.kind === "node") {
+      const node = current ? findNode(current, hit.nodeId) : undefined;
+      return { type: "node", locked: node?.locked ?? false };
+    }
+    return { type: "empty" };
+  };
+
+  const syncHover = (target: EventTarget | null) => {
+    const next = resolveHover(target);
+    setHover((prev) => (hoverEquals(prev, next) ? prev : next));
+  };
+
+  const beginInteraction = (next: Interaction, cursorState: ActiveInteraction) => {
+    interaction.current = next;
+    setActiveInteraction(cursorState);
+  };
+
+  const endInteraction = () => {
+    interaction.current = null;
+    setActiveInteraction(null);
+  };
+
+  useEffect(() => {
+    if (!activeInteraction) return;
+    lockDocumentCursor(cursor);
+    return unlockDocumentCursor;
+  }, [activeInteraction, cursor]);
+
   const applyToolShortcut = useCallback((event: KeyboardEvent) => {
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
     const meta = event.metaKey || event.ctrlKey;
@@ -375,48 +435,61 @@ export function App() {
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!doc || !frame) return;
     (event.currentTarget as HTMLDivElement).setPointerCapture(event.pointerId);
+    syncHover(event.target);
     const point = pointFromEvent(event);
     if (!point) return;
     if (spaceDown || event.button === 1) {
-      interaction.current = { type: "pan", start: { x: event.clientX, y: event.clientY }, pan };
+      beginInteraction({ type: "pan", start: { x: event.clientX, y: event.clientY }, pan }, { type: "pan" });
       return;
     }
-    const handle = (event.target as HTMLElement).closest("[data-handle]") as HTMLElement | null;
-    if (tool === "select" && handle) {
-      const id = handle.dataset.nodeId;
-      const handleId = handle.dataset.handle;
+    const hit = canvasHitFromElement(event.target);
+    if (tool === "select" && hit.kind === "handle") {
+      const id = hit.nodeId;
+      const handleId = hit.handle;
       const location = id ? findNodeLocation(doc, id) : undefined;
       const node = location?.node;
       if (!id || !handleId || !node || node.locked) return;
+      const placed = nodeInFrameSpace(node, location?.ancestors ?? []);
       if (handleId === "rotate") {
-        const placed = nodeInFrameSpace(node, location?.ancestors ?? []);
         const center = { x: placed.centerX, y: placed.centerY };
-        interaction.current = {
-          type: "rotate",
-          id,
-          center,
-          startAngle: Math.atan2(point.y - center.y, point.x - center.x),
-          startRotation: node.rotation,
-          base: doc,
-        };
+        beginInteraction(
+          {
+            type: "rotate",
+            id,
+            center,
+            startAngle: Math.atan2(point.y - center.y, point.x - center.x),
+            startRotation: node.rotation,
+            base: doc,
+          },
+          { type: "rotate", rotation: placed.rotation },
+        );
         return;
       }
-      interaction.current = {
-        type: "resize",
-        handle: handleId,
-        start: point,
-        origin: { x: node.x, y: node.y, width: node.width, height: node.height },
-        id,
-        base: doc,
-      };
+      if (!isResizeHandle(handleId)) return;
+      beginInteraction(
+        {
+          type: "resize",
+          handle: handleId,
+          start: point,
+          origin: { x: node.x, y: node.y, width: node.width, height: node.height },
+          id,
+          base: doc,
+        },
+        { type: "resize", handle: handleId, rotation: placed.rotation },
+      );
       return;
     }
     if (tool === "rect" || tool === "ellipse" || tool === "line") {
-      interaction.current = { type: "draw", tool, start: point, current: point };
+      beginInteraction({ type: "draw", tool, start: point, current: point }, { type: "draw" });
       return;
     }
     if (tool === "path") {
-      if (event.detail === 2 && pathVertices.length >= 2) {
+      const closesPath = hit.kind === "path-anchor" && hit.index === 0 && pathVertices.length >= 3;
+      if (hit.kind === "path-anchor" && !closesPath) {
+        beginInteraction({ type: "path-drag", index: hit.index }, { type: "path-drag" });
+        return;
+      }
+      if (closesPath || (event.detail === 2 && pathVertices.length >= 2)) {
         const built = buildPath(doc, pathVertices, frame.id);
         commit(built.document);
         setSelectedIds(built.nodes.map((node) => node.id));
@@ -426,7 +499,7 @@ export function App() {
       }
       const next = [...pathVertices, { x: point.x, y: point.y, handleOut: null }];
       setPathVertices(next);
-      interaction.current = { type: "path-drag", index: next.length - 1 };
+      beginInteraction({ type: "path-drag", index: next.length - 1 }, { type: "path-drag" });
       return;
     }
     if (tool === "text") {
@@ -444,8 +517,7 @@ export function App() {
       imageInput.current?.click();
       return;
     }
-    const nodeEl = (event.target as HTMLElement).closest("[data-node-id]") as HTMLElement | null;
-    const id = nodeEl?.getAttribute("data-node-id");
+    const id = hit.kind === "node" || hit.kind === "handle" ? hit.nodeId : null;
     if (id) {
       const node = findNode(doc, id);
       if (node?.locked) return;
@@ -456,7 +528,7 @@ export function App() {
         if (!loc) return [];
         return [{ id: loc.node.id, x: loc.node.x, y: loc.node.y, ancestors: loc.ancestors }];
       });
-      interaction.current = { type: "move", start: point, origins, base: doc };
+      beginInteraction({ type: "move", start: point, origins, base: doc }, { type: "move" });
       if (event.detail === 2 && node?.type === "text") {
         setEditingText({ id: node.id, value: node.content });
       }
@@ -469,6 +541,7 @@ export function App() {
     if (!doc) return;
     const current = interaction.current;
     if (!current) {
+      syncHover(event.target);
       return;
     }
     if (current.type === "pan") {
@@ -553,9 +626,10 @@ export function App() {
     }
   };
 
-  const onPointerUp = () => {
+  const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
     const current = interaction.current;
-    interaction.current = null;
+    endInteraction();
+    syncHover(event.target);
     if (!doc || !current) return;
     if (current.type === "draw") {
       const box = boxFromPoints(current.start, current.current);
@@ -730,16 +804,18 @@ export function App() {
           frame={frame}
           documentPath={filePath}
           selected={preview ? [] : selectedItems}
-          tool={tool}
           zoom={preview ? 1 : zoom}
           pan={preview ? { x: 0, y: 0 } : pan}
-          spaceDown={spaceDown}
+          cursor={cursor}
           draftBox={draftBox}
           pathDraft={pathVertices}
           editingText={editingText}
           onViewportPointerDown={onPointerDown}
           onViewportPointerMove={onPointerMove}
           onViewportPointerUp={onPointerUp}
+          onViewportPointerLeave={() => {
+            if (!interaction.current) setHover({ type: "empty" });
+          }}
           onWheel={onWheel}
           onFrameEl={(el) => {
             frameEl.current = el;

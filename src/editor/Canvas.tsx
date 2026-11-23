@@ -3,7 +3,7 @@ import { ancestorTransformAttr, nodeTransformAttr } from "../core/document";
 import type { DesignNode, Frame } from "../core/types";
 import { frameInnerSvg } from "../core/svg";
 import { clientToFrame, pathVerticesToD, type PathVertex, type Point } from "./geometry";
-import type { Tool } from "./App";
+import { RESIZE_HANDLE_IDS, type ResizeHandleId } from "./cursor";
 
 interface DraftBox {
   x: number;
@@ -21,16 +21,16 @@ interface Props {
   frame: Frame;
   documentPath?: string;
   selected: SelectedItem[];
-  tool: Tool;
   zoom: number;
   pan: Point;
-  spaceDown: boolean;
+  cursor: string;
   draftBox: DraftBox | null;
   pathDraft: PathVertex[] | null;
   editingText: { id: string; value: string } | null;
   onViewportPointerDown: (event: React.PointerEvent<HTMLDivElement>) => void;
   onViewportPointerMove: (event: React.PointerEvent<HTMLDivElement>) => void;
   onViewportPointerUp: (event: React.PointerEvent<HTMLDivElement>) => void;
+  onViewportPointerLeave: () => void;
   onWheel: (event: WheelEvent) => void;
   onFrameEl: (el: HTMLDivElement | null) => void;
   onTextChange: (value: string) => void;
@@ -46,16 +46,16 @@ export function Canvas({
   frame,
   documentPath,
   selected,
-  tool,
   zoom,
   pan,
-  spaceDown,
+  cursor,
   draftBox,
   pathDraft,
   editingText,
   onViewportPointerDown,
   onViewportPointerMove,
   onViewportPointerUp,
+  onViewportPointerLeave,
   onWheel,
   onFrameEl,
   onTextChange,
@@ -79,11 +79,13 @@ export function Canvas({
   return (
     <div
       ref={viewportRef}
-      className={`viewport ${spaceDown || tool === "select" ? "" : ""} ${spaceDown ? "panning" : ""}`}
+      className="viewport"
       data-testid="canvas-viewport"
+      style={{ cursor }}
       onPointerDown={onViewportPointerDown}
       onPointerMove={onViewportPointerMove}
       onPointerUp={onViewportPointerUp}
+      onPointerLeave={onViewportPointerLeave}
     >
       <div
         className="world"
@@ -151,7 +153,6 @@ export function Canvas({
                     width={handleSize}
                     height={handleSize}
                     rx={1 / zoom}
-                    style={{ cursor: handle.cursor }}
                   />
                 ))}
                 <circle
@@ -192,13 +193,26 @@ export function Canvas({
             <rect className="draft" x={draftBox.x} y={draftBox.y} width={draftBox.width} height={draftBox.height} />
           ) : null}
           {pathDraft && pathDraft.length > 0 ? (
-            <path
-              data-testid="path-draft"
-              fill="none"
-              stroke="var(--accent)"
-              strokeWidth={1.5 / zoom}
-              d={pathVerticesToD(pathDraft)}
-            />
+            <g data-testid="path-draft-group">
+              <path
+                data-testid="path-draft"
+                fill="none"
+                stroke="var(--accent)"
+                strokeWidth={1.5 / zoom}
+                d={pathVerticesToD(pathDraft)}
+              />
+              {pathDraft.map((vertex, index) => (
+                <circle
+                  key={`path-anchor-${index}`}
+                  className={index === 0 && pathDraft.length >= 3 ? "path-anchor close" : "path-anchor"}
+                  data-path-anchor={index}
+                  data-testid={`path-anchor-${index}`}
+                  cx={vertex.x}
+                  cy={vertex.y}
+                  r={5 / zoom}
+                />
+              ))}
+            </g>
           ) : null}
         </svg>
         {editingText
@@ -233,19 +247,22 @@ export function Canvas({
   );
 }
 
+const HANDLE_FRACTION: Record<ResizeHandleId, [number, number]> = {
+  nw: [0, 0],
+  n: [0.5, 0],
+  ne: [1, 0],
+  e: [1, 0.5],
+  se: [1, 1],
+  s: [0.5, 1],
+  sw: [0, 1],
+  w: [0, 0.5],
+};
+
 function handles(node: DesignNode) {
-  const w = node.width;
-  const h = node.height;
-  return [
-    { id: "nw", x: 0, y: 0, cursor: "nwse-resize" },
-    { id: "n", x: w / 2, y: 0, cursor: "ns-resize" },
-    { id: "ne", x: w, y: 0, cursor: "nesw-resize" },
-    { id: "e", x: w, y: h / 2, cursor: "ew-resize" },
-    { id: "se", x: w, y: h, cursor: "nwse-resize" },
-    { id: "s", x: w / 2, y: h, cursor: "ns-resize" },
-    { id: "sw", x: 0, y: h, cursor: "nesw-resize" },
-    { id: "w", x: 0, y: h / 2, cursor: "ew-resize" },
-  ];
+  return RESIZE_HANDLE_IDS.map((id) => {
+    const [fx, fy] = HANDLE_FRACTION[id];
+    return { id, x: fx * node.width, y: fy * node.height };
+  });
 }
 
 export function pointOnFrame(event: { clientX: number; clientY: number }, frameEl: Element, zoom: number): Point {
