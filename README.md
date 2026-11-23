@@ -46,6 +46,16 @@ Cursor (`~/.cursor/mcp.json`):
 
 ビルド後は `node dist/mcp/index.js` でも同じです。
 
+## MCP ツール
+
+編集系（`add_nodes` / `update_nodes` / `group_nodes` / `duplicate_nodes` / `boolean_op` / `reorder_nodes` / `delete_nodes` / `ungroup_node`）の既定レスポンスは `{ "ids": [{ "id", "parent" }], "warnings" }` です。作った・変えたノード（ネストした子も含む）の id だけ返します。全文が要るときだけ `return: "full"` を付けます。JSON はインデントなし、既定値は省略、数値は小数 2 桁です。`childIds` とネストした `children` は同時に返しません。
+
+単一対象は `id`、複数は `ids` です（`nodeId` / `groupId` はありません）。書き出しの選択も `ids` です。フレームの絞り込みはこれまで通り `frameId` / `frameIds` です。
+
+未知のパッチキーは拒否し、近い名前を提案します（`fil` → `fill`、`colour` → `color`）。レイアウト警告は `{ "code": "near_edge" | "off_center", "contentBounds", "dx", "dy", "suggest" }` です。`export_png` / `export_svg` / `export_all` は、同じパスへの前回書き出しとバイト列が一致すると `unchangedSincePrevious: true` です。
+
+長いレシピ（グラデーション、効果、硬い光沢、クリップ、アウトライン / シーム / role、レスポンス形）は `help` ツールの `topic` にあります。`add_nodes` の説明は短くし、座標ルールの詳細は `help` の `coordinates` を見てください。`update_nodes` の座標も `add_nodes` と同じです。
+
 ## 座標と既定値（エージェント向け）
 
 - 原点は親（フレームまたはグループ）の左上です。
@@ -107,17 +117,17 @@ npx tsx src/cli/index.ts open ./icon.design.json
   - `{ "type": "innerGlow", "blur": 8, "color": "#FFFFFF", "opacity": 0.55 }`
   - `{ "type": "layerBlur", "blur": 4 }`
 - グループ:
-  - `rotation` / `scaleX` / `scaleY` は子全体の変換。回転・拡縮の中心は **中身の中心**（パス `d` の箱、子の座標を含む。`pivotX` `pivotY` で明示可）
+  - `rotation` / `scaleX` / `scaleY` は子全体の変換。回転・拡縮の中心は **中身の中心**（パス `d` の箱、クリップを無視した子の座標を含む。`pivotX` `pivotY` で明示可）。`get_node` / `list_nodes` とレイアウト警告の箱だけクリップ後
   - 幅・高さを省略したグループは中身から箱のサイズだけ決める。**グループの x/y や子の座標はずらさない**
-  - `outline`: `{ "stroke": "#222222", "strokeWidth": 10, "strokeLineJoin": "round", "detail": false }` で各パーツの **外側リング**（穴は塗りつぶさない）。`detail: true` で接線のシーム（上に重なったパーツに隠れた辺は描かない）。`detailWidth` はシーム幅（省略時はアウトラインより細い）
-  - `seam: false` は **シームだけ** 消す（外側アウトラインには残る）。`role: "decor"` はアウトラインもシームもシルエットも付かない。ハイライトだけ decor にする
+  - `outline`: `{ "stroke": "#222222", "strokeWidth": 10, "strokeLineJoin": "round", "detail": false }` で、見える本体の **外側リング**（子同士の重なりでできた内部境界は塗らない。半透明のガラス越しに内側の本体リングが出ない）。boolean の subtract で開いた穴の内側は **シームだけ**（太いリングは付けない）。錠前のツルや袋の持ち手のような開いた湾は太いリングのまま。`detail: true` で接線のシーム（上に重なったパーツに隠れた辺は描かない）。`detailWidth` はシーム幅（省略時はアウトラインより細い）
+  - `seam: false` はグループでもパスでも **そのパーツのシームだけ** 消す（外側アウトラインには残る）。親の `outline.detail` がオフならシームはもともと出ないので、`update_nodes` は `seam_no_effect` を返す。`role: "decor"` はアウトラインもシームもシルエットも付かない。ハイライトだけ decor にする
   - `clip: true` で **先頭の子が残りをクリップ**（先頭は描画しない）。クリップの外には一切描かない。外側アウトラインは子の後ろ（重なったパーツのリングが前面に出ない）。シームは隠れていない辺だけ子の前。SVG の `clipPath` には図形だけを入れ、`<g>` は使わない
-- `add_nodes` で幅・高さを省略した group / path は **中身からサイズを決める**（既定の 120×80 で切らない）
+- `add_nodes` で幅・高さを省略した group / path は **中身の描画箱からサイズを決める**（原点からの最大座標ではない。クリップグループはマスク後の箱）。既定の 120×80 で切らない
 - `update_nodes` で path の `d` だけ変えると幅・高さを描画箱からやり直す。線の `x1..y2` も同様。`type` の変更はエラー
 - `boolean_op` の `radius` は各頂点を丸め、**元の外接箱に合わせる**（ギアの歯が一つの塊になったり、全体が縮んだりしない）
 - `outerGlow` は形が囲む穴の中を塗らない
 - `path.d` はノードローカル座標の SVG パス。パスの描画はノード箱でクリップしない。半径 0 の弧（`A 0 0 ...`）はエラー
-- 書き出し（export / preview）は、実際に描画される箱（クリップで隠れた分は除く、グループの回転・拡縮を含む）がフレーム端の約 4% 以内、または明らかに中央からずれていると `warnings` を返す
+- 書き出し（export / preview）は、実際に描画される箱（クリップで隠れた分は除く、グループの回転・拡縮を含む）がフレーム端の約 4% 以内、または明らかに中央からずれていると数値付きの `warnings` を返す
 - `image.src` は data URL、またはローカルパス。HTTP の `/api/asset` は **文書ディレクトリ以下のみ**（外は 403）。CLI / MCP の書き出しは文書フォルダに加え、作業ディレクトリ、`--asset-root` / `assetRoots`、環境変数 `LOCAL_DESIGN_ASSET_ROOTS` を許す。拒否時のエラーに直し方を書く
 - フレームの `fill: null` は PNG/SVG とも **既定で透明**（白で潰さない）。白背景にしたいときは `fill` を色にするか `transparent: false` を明示する
 
@@ -133,7 +143,7 @@ Roblox シミュレーター風の厚塗りアイコンは、次の順が安定�
 4. その path を `group_nodes` し、グループに:
    - `outline`: 太い暗色（例 `#1a1a1a`、幅 12–20、`strokeLineJoin: "round"`）
    - `effects`: `outerGlow`（色は塗りに合わせる）と、必要なら `innerShadow`
-5. 光沢は別の楕円をグループに入れ、`clip: true` の子グループで本体にクリップする。硬い反射は同じ offset の stop を 2 つ。ハイライトだけ `role: "decor"`（本体には付けない。decor にはアウトラインもシームも出ない）。
+5. 光沢は別の楕円をグループに入れ、`clip: true` の子グループで本体にクリップする。硬い反射は同じ offset の stop を 2 つ。ハイライトだけ `role: "decor"`（本体には付けない。decor にはアウトラインもシームも出ない）。内側の液体などのシームが不要なら、そのグループかパスに `seam: false`。
 6. `export_all` で PNG 1x/2x と SVG を同じフォルダへ。パターン既定は `{name}@{scale}x.{ext}`。
 
 MCP の例（要点）:
@@ -174,3 +184,5 @@ MCP の例（要点）:
 npm ci
 npm test
 ```
+
+作例 PNG の再生成は `npx tsx scripts/render-samples.ts` です。MCP の `tools/list` サイズは `npx tsx scripts/measure-mcp.ts` で測れます。

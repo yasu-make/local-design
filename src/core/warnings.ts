@@ -1,26 +1,32 @@
 import { contributesToOutline } from "./boolean.js";
 import { hasPaint } from "./paint.js";
-import { drawnBoxInParent } from "./transform.js";
-import type { DesignNode, Frame, GroupNode } from "./types.js";
+import { drawnBoxInParent, drawnLocalBox } from "./transform.js";
+import type { DesignNode, DesignWarning, Frame, GroupNode } from "./types.js";
 
-function outlinedDecorWarning(group: GroupNode): string | null {
+function contentArea(node: DesignNode): number {
+  const box = drawnLocalBox(node) ?? drawnBoxInParent(node);
+  if (!box) return 0;
+  return Math.max(0, box.maxX - box.minX) * Math.max(0, box.maxY - box.minY);
+}
+
+function outlinedDecorWarning(group: GroupNode): DesignWarning | null {
   if (!group.outline || !hasPaint(group.outline.stroke) || group.outline.strokeWidth <= 0) return null;
   const kids = group.clip ? group.children.slice(1) : group.children;
   const visible = kids.filter((node) => node.visible);
   if (visible.length === 0) return null;
   const outlined = visible.filter(contributesToOutline);
   if (outlined.length === 0) {
-    return `Group ${group.id} has outline but every child is role:"decor", so no outline is drawn. Use decor only on highlights, not the body.`;
+    return { code: "decor_all", id: group.id };
   }
-  const largest = [...visible].sort((a, b) => b.width * b.height - a.width * a.height)[0];
+  const largest = [...visible].sort((a, b) => contentArea(b) - contentArea(a))[0];
   if (largest && !contributesToOutline(largest)) {
-    return `Group ${group.id} outline skips the largest child because it is role:"decor".`;
+    return { code: "decor_largest", id: group.id, childId: largest.id };
   }
   return null;
 }
 
-export function collectNodeWarnings(nodes: DesignNode[]): string[] {
-  const out: string[] = [];
+export function collectNodeWarnings(nodes: DesignNode[]): DesignWarning[] {
+  const out: DesignWarning[] = [];
   const walk = (node: DesignNode) => {
     if (node.type === "group") {
       const warning = outlinedDecorWarning(node);
@@ -32,7 +38,26 @@ export function collectNodeWarnings(nodes: DesignNode[]): string[] {
   return out;
 }
 
-export function layoutWarnings(frame: Frame): string[] {
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function layoutSuggest(
+  frame: Frame,
+  dx: number,
+  dy: number,
+): { id: string; patch: { x?: number; y?: number } } {
+  const target = frame.children.find((node) => node.visible) ?? frame.children[0];
+  if (!target) {
+    return { id: frame.id, patch: { x: round2(dx), y: round2(dy) } };
+  }
+  const patch: { x?: number; y?: number } = {};
+  if (dx !== 0) patch.x = round2(target.x + dx);
+  if (dy !== 0) patch.y = round2(target.y + dy);
+  return { id: target.id, patch };
+}
+
+export function layoutWarnings(frame: Frame): DesignWarning[] {
   const visible = frame.children.filter((node) => node.visible);
   if (visible.length === 0) return [];
   let minX = Infinity;
@@ -48,16 +73,44 @@ export function layoutWarnings(frame: Frame): string[] {
     maxY = Math.max(maxY, box.maxY);
   }
   if (!Number.isFinite(minX)) return [];
-  const warnings: string[] = [];
+  const warnings: DesignWarning[] = [];
+  const bounds: [number, number, number, number] = [
+    round2(minX),
+    round2(minY),
+    round2(maxX),
+    round2(maxY),
+  ];
   const marginX = frame.width * 0.04;
   const marginY = frame.height * 0.04;
-  if (minX < marginX || minY < marginY || maxX > frame.width - marginX || maxY > frame.height - marginY) {
-    warnings.push("Content is within 4% of the frame edge. Inset the icon.");
+  let edgeDx = 0;
+  let edgeDy = 0;
+  if (minX < marginX) edgeDx += marginX - minX;
+  if (maxX > frame.width - marginX) edgeDx -= maxX - (frame.width - marginX);
+  if (minY < marginY) edgeDy += marginY - minY;
+  if (maxY > frame.height - marginY) edgeDy -= maxY - (frame.height - marginY);
+  if (edgeDx !== 0 || edgeDy !== 0) {
+    warnings.push({
+      code: "near_edge",
+      contentBounds: bounds,
+      dx: round2(edgeDx),
+      dy: round2(edgeDy),
+      suggest: layoutSuggest(frame, edgeDx, edgeDy),
+    });
   }
-  const offsetX = Math.abs((minX + maxX) / 2 - frame.width / 2);
-  const offsetY = Math.abs((minY + maxY) / 2 - frame.height / 2);
-  if (offsetX > frame.width * 0.08 || offsetY > frame.height * 0.08) {
-    warnings.push("Content is off-center. Move it toward the frame center.");
+  const dx = frame.width / 2 - (minX + maxX) / 2;
+  const dy = frame.height / 2 - (minY + maxY) / 2;
+  if (Math.abs(dx) > frame.width * 0.08 || Math.abs(dy) > frame.height * 0.08) {
+    warnings.push({
+      code: "off_center",
+      contentBounds: bounds,
+      dx: round2(dx),
+      dy: round2(dy),
+      suggest: layoutSuggest(frame, dx, dy),
+    });
   }
   return warnings;
+}
+
+export function seamNoEffectWarning(id: string): DesignWarning {
+  return { code: "seam_no_effect", id };
 }

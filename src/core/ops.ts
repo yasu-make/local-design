@@ -9,6 +9,7 @@ import {
   deleteNodes as deleteNodesFromDoc,
   duplicateNodes as duplicateNodesInDoc,
   findNode,
+  findNodeLocation,
   firstFrame,
   groupNodes as groupNodesInDoc,
   listFrames as listFramesInDoc,
@@ -19,13 +20,16 @@ import {
   updateFrame as updateFrameInDoc,
   updateNodes as updateNodesInDoc,
 } from "./document.js";
+import { collectEditIds, parentIdOf, summarizeEdit, type EditResult } from "./edit-response.js";
 import { exportAllFrames } from "./export-batch.js";
+import { unchangedSincePrevious } from "./export-hash.js";
 import { embedFrameImages } from "./images.js";
 import { loadDocumentFile, resolveDocumentPath, saveDocumentFile } from "./io.js";
+import { hasPaint } from "./paint.js";
 import { exportFramePng, writePngFile } from "./png.js";
 import { parseDocument } from "./schema.js";
 import { frameToSvg } from "./svg.js";
-import { collectNodeWarnings, layoutWarnings } from "./warnings.js";
+import { collectNodeWarnings, layoutWarnings, seamNoEffectWarning } from "./warnings.js";
 import type {
   AddNodeInput,
   BatchExportOptions,
@@ -33,9 +37,11 @@ import type {
   CreateDocumentOptions,
   DesignDocument,
   DesignNode,
+  DesignWarning,
   Frame,
   FrameInput,
   ReorderAction,
+  ReturnMode,
 } from "./types.js";
 
 export async function createDocumentFile(
@@ -91,32 +97,57 @@ export async function listNodesOp(filePath: string, frameId?: string) {
   return listNodesInDoc(doc, frameId).map(summarizeNode);
 }
 
-export async function getNodeOp(filePath: string, nodeId: string) {
+export async function getNodeOp(filePath: string, id: string) {
   const doc = await openDocumentFile(filePath);
-  const node = findNode(doc, nodeId);
-  if (!node) throw new Error(`Node not found: ${nodeId}`);
+  const node = findNode(doc, id);
+  if (!node) throw new Error(`Node not found: ${id}`);
   return node;
 }
 
-function presentNode(node: DesignNode, nestChildren = false): { id: string } & Record<string, unknown> {
-  if (node.type === "group") {
-    const { children, ...rest } = node;
-    return {
-      ...rest,
-      childIds: children.map((child) => child.id),
-      childCount: children.length,
-      ...(nestChildren ? { children: children.map((child) => presentNode(child, true)) } : {}),
-    };
-  }
-  return { ...node };
+function defaultParentId(doc: DesignDocument, parentId?: string): string {
+  if (!parentId) return firstFrame(doc).id;
+  return parentId;
 }
 
-export async function addNodesOp(filePath: string, nodes: AddNodeInput[], parentId?: string) {
+function locationParentId(doc: DesignDocument, nodeId: string): string {
+  const location = findNodeLocation(doc, nodeId);
+  if (!location) throw new Error(`Node not found: ${nodeId}`);
+  return parentIdOf(location.parent);
+}
+
+function outlinedDetailAncestor(doc: DesignDocument, nodeId: string): boolean {
+  const location = findNodeLocation(doc, nodeId);
+  if (!location) return false;
+  return location.ancestors.some((ancestor) => {
+    if (ancestor.type !== "group" || !ancestor.outline) return false;
+    return Boolean(ancestor.outline.detail) && hasPaint(ancestor.outline.stroke) && ancestor.outline.strokeWidth > 0;
+  });
+}
+
+function seamPatchWarnings(
+  doc: DesignDocument,
+  updates: Array<{ id: string; patch: Record<string, unknown> }>,
+): DesignWarning[] {
+  const out: DesignWarning[] = [];
+  for (const update of updates) {
+    if (!Object.hasOwn(update.patch, "seam")) continue;
+    if (!outlinedDetailAncestor(doc, update.id)) out.push(seamNoEffectWarning(update.id));
+  }
+  return out;
+}
+
+export async function addNodesOp(
+  filePath: string,
+  nodes: AddNodeInput[],
+  parentId?: string,
+  returnMode: ReturnMode = "ids",
+) {
   return withDocument(filePath, (doc) => {
+    const parent = defaultParentId(doc, parentId);
     const { document, nodes: created } = addNodesToDoc(doc, nodes, parentId);
     return {
       document,
-      result: { nodes: created.map((node) => presentNode(node, true)), warnings: collectNodeWarnings(created) },
+      result: summarizeEdit(created, parent, collectNodeWarnings(created), returnMode),
     };
   });
 }
@@ -124,38 +155,62 @@ export async function addNodesOp(filePath: string, nodes: AddNodeInput[], parent
 export async function updateNodesOp(
   filePath: string,
   updates: Array<{ id: string; patch: Record<string, unknown> }>,
+  returnMode: ReturnMode = "ids",
 ) {
   return withDocument(filePath, (doc) => {
     const document = updateNodesInDoc(doc, updates);
     const nodes = updates
       .map((item) => findNode(document, item.id))
       .filter((node): node is DesignNode => Boolean(node));
+    const ids = nodes.map((node) => ({ id: node.id, parent: locationParentId(document, node.id) }));
+    const warnings = [...collectNodeWarnings(nodes), ...seamPatchWarnings(document, updates)];
+    const result: EditResult = returnMode === "full" ? { ids, warnings, nodes } : { ids, warnings };
+    return { document, result };
+  });
+}
+
+export async function deleteNodesOp(filePath: string, ids: string[], returnMode: ReturnMode = "ids") {
+  return withDocument(filePath, (doc) => {
+    const nodes = ids.map((id) => {
+      const node = findNode(doc, id);
+      if (!node) throw new Error(`Node not found: ${id}`);
+      return node;
+    });
+    const seen = new Set<string>();
+    const refs = ids.flatMap((id) => collectEditIds([findNode(doc, id)!], locationParentId(doc, id))).filter((ref) => {
+      if (seen.has(ref.id)) return false;
+      seen.add(ref.id);
+      return true;
+    });
+    const document = deleteNodesFromDoc(doc, ids);
+    const result: EditResult =
+      returnMode === "full" ? { ids: refs, warnings: [], nodes } : { ids: refs, warnings: [] };
+    return { document, result };
+  });
+}
+
+export async function groupNodesOp(filePath: string, ids: string[], returnMode: ReturnMode = "ids") {
+  return withDocument(filePath, (doc) => {
+    const parent = locationParentId(doc, ids[0]);
+    const { document, group } = groupNodesInDoc(doc, ids);
     return {
       document,
-      result: { nodes: nodes.map((node) => presentNode(node)), warnings: collectNodeWarnings(nodes) },
+      result: summarizeEdit([group], parent, collectNodeWarnings([group]), returnMode),
     };
   });
 }
 
-export async function deleteNodesOp(filePath: string, ids: string[]) {
-  return withDocument(filePath, (doc) => ({
-    document: deleteNodesFromDoc(doc, ids),
-    result: { deleted: ids },
-  }));
-}
-
-export async function groupNodesOp(filePath: string, ids: string[]) {
+export async function ungroupNodeOp(filePath: string, id: string, returnMode: ReturnMode = "ids") {
   return withDocument(filePath, (doc) => {
-    const { document, group } = groupNodesInDoc(doc, ids);
-    return { document, result: group };
+    const location = findNodeLocation(doc, id);
+    if (!location) throw new Error(`Node not found: ${id}`);
+    if (location.node.type !== "group") throw new Error(`Node is not a group: ${id}`);
+    const parent = parentIdOf(location.parent);
+    const children = location.node.children;
+    const document = ungroupNodeInDoc(doc, id);
+    const restored = children.map((child) => findNode(document, child.id)).filter((node): node is DesignNode => Boolean(node));
+    return { document, result: summarizeEdit(restored, parent, [], returnMode) };
   });
-}
-
-export async function ungroupNodeOp(filePath: string, groupId: string) {
-  return withDocument(filePath, (doc) => ({
-    document: ungroupNodeInDoc(doc, groupId),
-    result: { ungrouped: groupId },
-  }));
 }
 
 export async function addFrameOp(filePath: string, nameOrInput?: string | FrameInput) {
@@ -167,12 +222,12 @@ export async function addFrameOp(filePath: string, nameOrInput?: string | FrameI
 
 export async function updateFrameOp(
   filePath: string,
-  frameId: string,
+  id: string,
   patch: Partial<Pick<Frame, "name" | "x" | "y" | "width" | "height" | "fill">>,
 ) {
   return withDocument(filePath, (doc) => {
-    const document = updateFrameInDoc(doc, frameId, patch);
-    return { document, result: requireFrame(document, frameId) };
+    const document = updateFrameInDoc(doc, id, patch);
+    return { document, result: requireFrame(document, id) };
   });
 }
 
@@ -180,24 +235,42 @@ export async function duplicateNodesOp(
   filePath: string,
   ids: string[],
   offset?: { x?: number; y?: number },
+  returnMode: ReturnMode = "ids",
 ) {
   return withDocument(filePath, (doc) => {
     const { document, nodes } = duplicateNodesInDoc(doc, ids, offset);
-    return { document, result: nodes };
+    const idsOut = nodes.flatMap((node) => collectEditIds([node], locationParentId(document, node.id)));
+    const warnings = collectNodeWarnings(nodes);
+    const result: EditResult = returnMode === "full" ? { ids: idsOut, warnings, nodes } : { ids: idsOut, warnings };
+    return { document, result };
   });
 }
 
-export async function booleanNodesOp(filePath: string, ids: string[], op: BooleanOp, radius = 0) {
+export async function booleanNodesOp(
+  filePath: string,
+  ids: string[],
+  op: BooleanOp,
+  radius = 0,
+  returnMode: ReturnMode = "ids",
+) {
   return withDocument(filePath, (doc) => {
+    const parent = locationParentId(doc, ids[0]);
     const { document, node } = booleanNodesInDoc(doc, ids, op, radius);
-    return { document, result: node };
+    return { document, result: summarizeEdit([node], parent, [], returnMode) };
   });
 }
 
-export async function reorderNodesOp(filePath: string, ids: string[], action: ReorderAction) {
+export async function reorderNodesOp(
+  filePath: string,
+  ids: string[],
+  action: ReorderAction,
+  returnMode: ReturnMode = "ids",
+) {
   return withDocument(filePath, (doc) => {
+    const parent = locationParentId(doc, ids[0]);
     const document = reorderNodesInDoc(doc, ids, action);
-    return { document, result: ids.map((id) => findNode(document, id)) };
+    const nodes = ids.map((id) => findNode(document, id)).filter((node): node is DesignNode => Boolean(node));
+    return { document, result: summarizeEdit(nodes, parent, [], returnMode) };
   });
 }
 
@@ -211,40 +284,46 @@ async function preparedFrame(filePath: string, frameId?: string, extraRoots: str
 export async function exportSvgOp(
   filePath: string,
   outPath: string,
-  options: { frameId?: string; nodeIds?: string[]; transparent?: boolean; assetRoots?: string[] } = {},
+  options: { frameId?: string; ids?: string[]; transparent?: boolean; assetRoots?: string[] } = {},
 ) {
   const { frame } = await preparedFrame(filePath, options.frameId, options.assetRoots);
   const svg = frameToSvg(frame, {
-    selectionOnly: options.nodeIds,
+    selectionOnly: options.ids,
     transparent: options.transparent,
   });
-  await writeFile(resolveDocumentPath(outPath), svg, "utf8");
+  const resolvedOut = resolveDocumentPath(outPath);
+  const unchanged = await unchangedSincePrevious(resolvedOut, svg);
+  await writeFile(resolvedOut, svg, "utf8");
   return {
-    outPath: resolveDocumentPath(outPath),
+    outPath: resolvedOut,
     bytes: Buffer.byteLength(svg),
     warnings: layoutWarnings(frame),
+    unchangedSincePrevious: unchanged,
   };
 }
 
 export async function exportPngOp(
   filePath: string,
   outPath: string,
-  options: { frameId?: string; nodeIds?: string[]; scale?: number; transparent?: boolean; assetRoots?: string[] } = {},
+  options: { frameId?: string; ids?: string[]; scale?: number; transparent?: boolean; assetRoots?: string[] } = {},
 ) {
   const { frame } = await preparedFrame(filePath, options.frameId, options.assetRoots);
   const scale = options.scale ?? 1;
   const png = exportFramePng(frame, {
-    nodeIds: options.nodeIds,
+    nodeIds: options.ids,
     scale,
     transparent: options.transparent,
   });
-  await writePngFile(resolveDocumentPath(outPath), png);
+  const resolvedOut = resolveDocumentPath(outPath);
+  const unchanged = await unchangedSincePrevious(resolvedOut, png);
+  await writePngFile(resolvedOut, png);
   return {
-    outPath: resolveDocumentPath(outPath),
+    outPath: resolvedOut,
     width: Math.round(frame.width * scale),
     height: Math.round(frame.height * scale),
     scale,
     warnings: layoutWarnings(frame),
+    unchangedSincePrevious: unchanged,
   };
 }
 

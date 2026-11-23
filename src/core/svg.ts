@@ -5,13 +5,13 @@ import { browserImageHref, isDataUrl, isRemoteUrl } from "./image-href.js";
 import { clipElementForNode, clipPathShape, pathDBounds } from "./path-shape.js";
 import { hasPaint, isGradient, linearGradientCoords, normalizeStops } from "./paint.js";
 import {
+  contributesToSeam,
   exteriorRingPathData,
   filledExteriorPathData,
-  isStructuralNode,
   unionCoverPathData,
   unionSilhouettePathData,
 } from "./boolean.js";
-import { nodePivot } from "./transform.js";
+import { localContentBox, nodePivot } from "./transform.js";
 import { floodFromColor } from "./color.js";
 import { isExportTransparent } from "./export-flags.js";
 import type {
@@ -256,17 +256,21 @@ function renderSeamStroke(
   child: DesignNode,
   above: DesignNode[],
 ): string {
-  if (!isStructuralNode(child)) return "";
+  if (!contributesToSeam(child)) return "";
   const join = outline.strokeLineJoin ?? "round";
   const width = seamWidth(outline);
   const stroke = strokePaintAttr(ctx, outline.stroke);
   let xml = "";
   if (child.type === "group") {
-    const sil = unionSilhouettePathData(child.children, Boolean(child.clip));
-    const own =
-      sil && child.clip
+    let own = "";
+    if (child.clip) {
+      const mask = child.children[0];
+      const fills = child.children.slice(1).filter(contributesToSeam);
+      const sil = mask && fills.length > 0 ? unionSilhouettePathData([mask, ...fills], true) : null;
+      own = sil
         ? `<path transform="translate(${sil.x} ${sil.y})" d="${escapeXml(sil.d)}" fill="none" fill-rule="evenodd"${stroke}${attr("stroke-width", width)}${attr("stroke-linejoin", join)}${attr("stroke-linecap", "round")}/>`
         : "";
+    }
     const nested = child.clip
       ? ""
       : child.children
@@ -315,11 +319,12 @@ function renderOuterEffectLayers(
       const geom = filledExteriorPathData(node, silhouettePad, effect.type === "dropShadow");
       if (!geom) return "";
       const id = ctx.uid(effect.type === "dropShadow" ? "sh" : "glow");
+      const box = localContentBox(node);
       const xml = effectsFilterXml(
         id,
         [effect],
-        Math.max(geom.width, node.width),
-        Math.max(geom.height, node.height),
+        Math.max(geom.width, geom.x + geom.width, box.maxX, node.width),
+        Math.max(geom.height, geom.y + geom.height, box.maxY, node.height),
         false,
       );
       if (!xml) return "";

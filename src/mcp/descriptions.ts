@@ -1,0 +1,28 @@
+export const TOOL_DESCRIPTIONS = {
+  create_document:
+    "Create a JSON document. frame sets the first artboard (fill null = transparent). frame:false creates no frames.",
+  open_document: "Load a document from disk.",
+  list_frames: "List frames (artboards).",
+  list_nodes: "List nodes, optionally in one frame.",
+  get_node: "Get one node by id.",
+  add_nodes:
+    'Add nodes to a frame or group. Default response {ids, warnings}; return:"full" for nodes. Coordinates: parent origin top-left; x,y is local origin (default 0,0); path d and line x1..y2 are local. New stroke is null. Omit group/path width/height to size from content. See help topic coordinates, gradients, effects, shine, clip, outline.',
+  update_nodes:
+    'Patch nodes by id. Same coordinates as add_nodes. Unknown keys error with a suggestion. Default {ids, warnings} of patched nodes only; return:"full" for nodes. Cannot change type. Patching d or line endpoints recomputes width/height.',
+  delete_nodes: "Delete nodes by ids. Returns {ids, warnings} including nested children.",
+  group_nodes: "Group sibling nodes. Set outline/clip on the group afterwards.",
+  ungroup_node: "Replace a group with its children. Pass id of the group.",
+  duplicate_nodes: "Deep-copy nodes (new ids) and offset them. Default offset 24,24.",
+  boolean_op:
+    "Combine siblings into one path: union, subtract, intersect, exclude. First id keeps fill and z-index. Optional radius rounds corners in place.",
+  reorder_nodes: "Change z-order: forward, backward, front, back, or index.",
+  add_frame: "Add a frame. Defaults 800x600 and #ffffff.",
+  update_frame: "Patch a frame by id: name, x, y, width, height, fill.",
+  export_png:
+    "Export PNG. warnings are near_edge/off_center objects. unchangedSincePrevious is true when the file hash matches.",
+  export_svg:
+    "Export SVG. warnings are near_edge/off_center objects. unchangedSincePrevious is true when the file hash matches.",
+  export_all:
+    "Batch-export frames. formats default png; scales default [1]. Pattern {name}@{scale}x.{ext}. Each file has unchangedSincePrevious.",
+  help: "Recipes for coordinates, gradients, effects, shine, clip, outline, responses, export. Omit topic for the list.",
+} as const;

@@ -116,9 +116,11 @@ describe("CLI", () => {
     expect(line.x1).not.toBe(line.x2);
 
     const rects = nodes.filter((node) => node.type === "rect");
-    const grouped = JSON.parse((await runCli(["group", file, rects[0].id, rects[1].id])).stdout) as { id: string; type: string };
-    expect(grouped.type).toBe("group");
-    await runCli(["ungroup", file, grouped.id]);
+    const grouped = JSON.parse((await runCli(["group", file, rects[0].id, rects[1].id])).stdout) as {
+      ids: Array<{ id: string }>;
+    };
+    expect(grouped.ids[0].id).toBeTruthy();
+    await runCli(["ungroup", file, grouped.ids[0].id]);
     const afterUngroup = JSON.parse((await runCli(["list-nodes", file])).stdout) as Array<{ type: string }>;
     expect(afterUngroup.filter((node) => node.type === "rect")).toHaveLength(2);
 

@@ -3,11 +3,13 @@ import { pathDBounds, pathNodeFromBoolean } from "./boolean.js";
 import { assertPathD } from "./path-shape.js";
 import { createId } from "./ids.js";
 import { parseDocument } from "./schema.js";
+import { assertAddNodeKeys, assertFramePatchKeys, assertPatchKeys } from "./keys.js";
 import {
   ancestorMatrix,
   apply,
   applyLinear,
   bakeGroupIntoChild,
+  drawnBoxInParent,
   invert,
   multiply,
   nodeLocalMatrix,
@@ -240,22 +242,62 @@ function strokeFromInput(input: AddNodeInput): { stroke: Paint; strokeWidth: num
   };
 }
 
-/** Size the group box from children without shifting group x/y or child coordinates. */
-function childrenExtent(children: DesignNode[]): { width: number; height: number } {
+function boxToOriginExtent(box: { minX: number; minY: number; maxX: number; maxY: number }): {
+  width: number;
+  height: number;
+} {
+  const minX = Math.min(0, box.minX);
+  const minY = Math.min(0, box.minY);
+  return {
+    width: Math.max(1, box.maxX - minX),
+    height: Math.max(1, box.maxY - minY),
+  };
+}
+
+/** Size the group box from drawn content without shifting group x/y or child coordinates. */
+function childrenExtent(children: DesignNode[], clip = false): { width: number; height: number } {
   if (children.length === 0) {
     return { width: DEFAULTS.nodeWidth, height: DEFAULTS.nodeHeight };
   }
-  const minX = Math.min(0, ...children.map((child) => child.x));
-  const minY = Math.min(0, ...children.map((child) => child.y));
-  const maxX = Math.max(...children.map((child) => child.x + child.width));
-  const maxY = Math.max(...children.map((child) => child.y + child.height));
+  if (clip) {
+    const box = drawnBoxInParent(children[0]);
+    if (!box) return { width: DEFAULTS.nodeWidth, height: DEFAULTS.nodeHeight };
+    return boxToOriginExtent(box);
+  }
+  let minX = 0;
+  let minY = 0;
+  let maxX = 0;
+  let maxY = 0;
+  let any = false;
+  for (const child of children) {
+    const box = drawnBoxInParent(child);
+    if (!box) continue;
+    if (!any) {
+      minX = Math.min(0, box.minX);
+      minY = Math.min(0, box.minY);
+      maxX = box.maxX;
+      maxY = box.maxY;
+      any = true;
+      continue;
+    }
+    minX = Math.min(minX, 0, box.minX);
+    minY = Math.min(minY, 0, box.minY);
+    maxX = Math.max(maxX, box.maxX);
+    maxY = Math.max(maxY, box.maxY);
+  }
+  if (!any) return { width: DEFAULTS.nodeWidth, height: DEFAULTS.nodeHeight };
+  return { width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
+}
+
+function lineContentExtent(x1: number, y1: number, x2: number, y2: number): { width: number; height: number } {
   return {
-    width: Math.max(1, maxX - minX),
-    height: Math.max(1, maxY - minY),
+    width: Math.max(1, Math.abs(x2 - x1)),
+    height: Math.max(1, Math.abs(y2 - y1)),
   };
 }
 
 export function createNodeFromInput(input: AddNodeInput): DesignNode {
+  assertAddNodeKeys(input as unknown as Record<string, unknown>);
   const id = createId(input.type);
   const name = input.name ?? defaultName(input.type);
   const x = input.x ?? DEFAULTS.nodeX;
@@ -295,12 +337,12 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
       };
     }
     case "line": {
-      const box = normalizeBox(
-        x,
-        y,
-        input.width ?? Math.max(1, Math.abs(input.x2 ?? DEFAULTS.nodeWidth), Math.abs(input.x1 ?? 0)),
-        input.height ?? Math.max(1, Math.abs(input.y2 ?? DEFAULTS.nodeHeight), Math.abs(input.y1 ?? 0)),
-      );
+      const x1 = input.x1 ?? 0;
+      const y1 = input.y1 ?? 0;
+      const x2 = input.x2 ?? (input.width ?? DEFAULTS.nodeWidth);
+      const y2 = input.y2 ?? (input.height ?? DEFAULTS.nodeHeight);
+      const extent = lineContentExtent(x1, y1, x2, y2);
+      const box = normalizeBox(x, y, input.width ?? extent.width, input.height ?? extent.height);
       return {
         id,
         name,
@@ -312,10 +354,10 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
         type: "line",
         fill: null,
         ...strokeFromInput(input),
-        x1: input.x1 ?? 0,
-        y1: input.y1 ?? 0,
-        x2: input.x2 ?? box.width,
-        y2: input.y2 ?? box.height,
+        x1,
+        y1,
+        x2,
+        y2,
       };
     }
     case "path": {
@@ -328,8 +370,8 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
       if (input.d && (width === undefined || height === undefined)) {
         const bounds = pathDBounds(d);
         if (bounds) {
-          width = width ?? Math.max(1, bounds.x + bounds.width);
-          height = height ?? Math.max(1, bounds.y + bounds.height);
+          width = width ?? Math.max(1, bounds.width);
+          height = height ?? Math.max(1, bounds.height);
         }
       }
       return {
@@ -388,7 +430,7 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
       let gw = input.width;
       let gh = input.height;
       if (gw === undefined || gh === undefined) {
-        const extent = childrenExtent(children);
+        const extent = childrenExtent(children, input.clip ?? false);
         gw = gw ?? extent.width;
         gh = gh ?? extent.height;
       }
@@ -457,13 +499,6 @@ export function updateNodes(
   return commitValid(bumpRevision(next));
 }
 
-function lineExtent(x1: number, y1: number, x2: number, y2: number): { width: number; height: number } {
-  return {
-    width: Math.max(1, Math.max(x1, x2, 0) - Math.min(x1, x2, 0)),
-    height: Math.max(1, Math.max(y1, y2, 0) - Math.min(y1, y2, 0)),
-  };
-}
-
 function applyPatch(node: DesignNode, patch: Record<string, unknown>): DesignNode {
   if (Object.hasOwn(patch, "type")) {
     throw new Error(
@@ -476,6 +511,7 @@ function applyPatch(node: DesignNode, patch: Record<string, unknown>): DesignNod
   if (Object.hasOwn(patch, "children")) {
     throw new Error("Cannot patch children directly. Use add_nodes / delete_nodes / group_nodes.");
   }
+  assertPatchKeys(node.type, patch);
   const next = { ...node } as DesignNode & Record<string, unknown>;
   for (const [key, value] of Object.entries(patch)) {
     if (value !== undefined) next[key] = value;
@@ -488,8 +524,8 @@ function applyPatch(node: DesignNode, patch: Record<string, unknown>): DesignNod
   if (node.type === "path" && typeof patch.d === "string" && (!widthPatched || !heightPatched)) {
     const bounds = pathDBounds(patch.d);
     if (bounds) {
-      if (!widthPatched) next.width = Math.max(1, bounds.x + bounds.width);
-      if (!heightPatched) next.height = Math.max(1, bounds.y + bounds.height);
+      if (!widthPatched) next.width = Math.max(1, bounds.width);
+      if (!heightPatched) next.height = Math.max(1, bounds.height);
     }
   }
   if (
@@ -500,7 +536,7 @@ function applyPatch(node: DesignNode, patch: Record<string, unknown>): DesignNod
     const y1 = Number(next.y1);
     const x2 = Number(next.x2);
     const y2 = Number(next.y2);
-    const extent = lineExtent(x1, y1, x2, y2);
+    const extent = lineContentExtent(x1, y1, x2, y2);
     if (!widthPatched) next.width = extent.width;
     if (!heightPatched) next.height = extent.height;
   }
@@ -598,10 +634,18 @@ export function groupNodes(doc: DesignDocument, ids: string[]): { document: Desi
     .slice()
     .sort((a, b) => a.index - b.index)
     .map((location) => location.node);
-  const minX = Math.min(...selected.map((node) => node.x));
-  const minY = Math.min(...selected.map((node) => node.y));
-  const maxX = Math.max(...selected.map((node) => node.x + node.width));
-  const maxY = Math.max(...selected.map((node) => node.y + node.height));
+  const spans = selected.map((node) => {
+    const drawn = drawnBoxInParent(node);
+    const minX = drawn ? Math.min(node.x, drawn.minX) : node.x;
+    const minY = drawn ? Math.min(node.y, drawn.minY) : node.y;
+    const maxX = drawn ? Math.max(node.x + node.width, drawn.maxX) : node.x + node.width;
+    const maxY = drawn ? Math.max(node.y + node.height, drawn.maxY) : node.y + node.height;
+    return { minX, minY, maxX, maxY };
+  });
+  const minX = Math.min(...spans.map((span) => span.minX));
+  const minY = Math.min(...spans.map((span) => span.minY));
+  const maxX = Math.max(...spans.map((span) => span.maxX));
+  const maxY = Math.max(...spans.map((span) => span.maxY));
   const children = selected.map((node) => ({ ...node, x: node.x - minX, y: node.y - minY }));
   const group: GroupNode = {
     id: createId("group"),
@@ -664,8 +708,6 @@ export function addFrame(
   return { document: commitValid(bumpRevision(next)), frame };
 }
 
-const FRAME_PATCH_KEYS = new Set(["name", "x", "y", "width", "height", "fill"]);
-
 export function updateFrame(
   doc: DesignDocument,
   frameId: string,
@@ -674,8 +716,9 @@ export function updateFrame(
   const next = cloneDocument(doc);
   const frame = findFrame(next, frameId);
   if (!frame) throw new Error(`Frame not found: ${frameId}`);
+  assertFramePatchKeys(patch as Record<string, unknown>);
   for (const [key, value] of Object.entries(patch)) {
-    if (!FRAME_PATCH_KEYS.has(key) || value === undefined) continue;
+    if (value === undefined) continue;
     (frame as unknown as Record<string, unknown>)[key] = value;
   }
   return commitValid(bumpRevision(next));
