@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULTS } from "../constants";
 import {
   addNodes,
+  booleanNodes,
   cloneDocument,
   createEmptyDocument,
   deleteNodes,
@@ -17,13 +18,14 @@ import {
   nodeInFrameSpace,
   renameNode,
   reorderNode,
+  reorderNodes,
   ungroupNode,
   updateFrame,
   updateNodes,
 } from "../core/document";
 import { DocumentHistory } from "../core/history";
 import { frameInnerSvg } from "../core/svg";
-import type { AddNodeInput, DesignDocument, DesignNode, Frame } from "../core/types";
+import type { AddNodeInput, BooleanOp, DesignDocument, DesignNode, Frame } from "../core/types";
 import {
   fetchDocument,
   fileFromLocation,
@@ -33,6 +35,13 @@ import {
   watchDocument,
 } from "./api";
 import { Canvas, type SelectedItem } from "./Canvas";
+import {
+  ContextMenu,
+  contextMenuItems,
+  platformModKey,
+  resolveContextMenuEvent,
+  type ContextMenuActionId,
+} from "./ContextMenu";
 import { ExportDialog } from "./ExportDialog";
 import {
   boxFromPoints,
@@ -95,6 +104,7 @@ export function App() {
   const [pathVertices, setPathVertices] = useState<PathVertex[]>([]);
   const [editingText, setEditingText] = useState<{ id: string; value: string } | null>(null);
   const [conflict, setConflict] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; selectedIds: string[] } | null>(null);
   const interaction = useRef<Interaction | null>(null);
   const frameEl = useRef<HTMLDivElement | null>(null);
   const lastWritten = useRef<string>("");
@@ -235,6 +245,135 @@ export function App() {
     setDirty(true);
   };
 
+  const runContextMenuAction = (id: ContextMenuActionId, ids: string[]) => {
+    const current = docRef.current;
+    const currentHistory = historyRef.current;
+    if (!current) return;
+    const applyBoolean = (op: BooleanOp) => {
+      try {
+        const { document, node } = booleanNodes(current, ids, op);
+        commit(document);
+        setSelectedIds([node.id]);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    };
+    switch (id) {
+      case "undo":
+        if (!currentHistory) return;
+        setDoc(cloneDocument(currentHistory.undo()));
+        setDirty(true);
+        return;
+      case "redo":
+        if (!currentHistory) return;
+        setDoc(cloneDocument(currentHistory.redo()));
+        setDirty(true);
+        return;
+      case "duplicate": {
+        if (ids.length === 0) return;
+        const { document, nodes } = duplicateNodes(current, ids);
+        commit(document);
+        setSelectedIds(nodes.map((node) => node.id));
+        return;
+      }
+      case "group": {
+        if (ids.length === 0) return;
+        const { document, group } = groupNodes(current, ids);
+        commit(document);
+        setSelectedIds([group.id]);
+        return;
+      }
+      case "ungroup": {
+        let next = current;
+        for (const nodeId of ids) {
+          const node = findNode(next, nodeId);
+          if (node?.type === "group") next = ungroupNode(next, nodeId);
+        }
+        if (next !== current) commit(next);
+        return;
+      }
+      case "bringForward":
+        if (ids.length === 0) return;
+        commit(reorderNodes(current, ids, { to: "forward" }));
+        return;
+      case "sendBackward":
+        if (ids.length === 0) return;
+        commit(reorderNodes(current, ids, { to: "backward" }));
+        return;
+      case "flipHorizontal":
+        commit(
+          updateNodes(
+            current,
+            ids.flatMap((nodeId) => {
+              const node = findNode(current, nodeId);
+              if (!node) return [];
+              return [{ id: nodeId, patch: { scaleX: -(node.scaleX ?? 1) } }];
+            }),
+          ),
+        );
+        return;
+      case "flipVertical":
+        commit(
+          updateNodes(
+            current,
+            ids.flatMap((nodeId) => {
+              const node = findNode(current, nodeId);
+              if (!node) return [];
+              return [{ id: nodeId, patch: { scaleY: -(node.scaleY ?? 1) } }];
+            }),
+          ),
+        );
+        return;
+      case "booleanUnion":
+        applyBoolean("union");
+        return;
+      case "booleanSubtract":
+        applyBoolean("subtract");
+        return;
+      case "booleanIntersect":
+        applyBoolean("intersect");
+        return;
+      case "booleanExclude":
+        applyBoolean("exclude");
+        return;
+      case "hide":
+        commit(updateNodes(current, ids.map((nodeId) => ({ id: nodeId, patch: { visible: false } }))));
+        return;
+      case "show":
+        commit(updateNodes(current, ids.map((nodeId) => ({ id: nodeId, patch: { visible: true } }))));
+        return;
+      case "lock":
+        commit(updateNodes(current, ids.map((nodeId) => ({ id: nodeId, patch: { locked: true } }))));
+        return;
+      case "unlock":
+        commit(updateNodes(current, ids.map((nodeId) => ({ id: nodeId, patch: { locked: false } }))));
+        return;
+      case "delete":
+        if (ids.length === 0) return;
+        commit(deleteNodes(current, ids));
+        setSelectedIds([]);
+        return;
+      case "export":
+        setExportOpen(true);
+        return;
+    }
+  };
+
+  const onWorkspaceContextMenu = (event: React.MouseEvent) => {
+    const resolved = resolveContextMenuEvent(event.target);
+    if (resolved.kind === "native") return;
+    event.preventDefault();
+    event.stopPropagation();
+    let nextSelected = selectedRef.current;
+    if (resolved.nodeId) {
+      if (!nextSelected.includes(resolved.nodeId)) nextSelected = [resolved.nodeId];
+    } else {
+      nextSelected = [];
+    }
+    setSelectedIds(nextSelected);
+    setContextMenu({ x: event.clientX, y: event.clientY, selectedIds: nextSelected });
+  };
+
   const finishDrag = (next: DesignDocument) => {
     commit(next);
   };
@@ -329,6 +468,7 @@ export function App() {
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!doc || !frame) return;
+    if (event.button === 2) return;
     (event.currentTarget as HTMLDivElement).setPointerCapture(event.pointerId);
     const point = pointFromEvent(event);
     if (!point) return;
@@ -658,7 +798,7 @@ export function App() {
           onExport={() => setExportOpen(true)}
         />
       )}
-      <div className="workspace">
+      <div className="workspace" onContextMenu={preview ? undefined : onWorkspaceContextMenu}>
         {preview ? null : (
           <LayerPanel
             frame={frame}
@@ -759,6 +899,25 @@ export function App() {
             setStatus(COPY.exported(outPath));
           }}
           onError={setError}
+        />
+      ) : null}
+      {contextMenu && !preview ? (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          items={contextMenuItems({
+            document: doc,
+            selectedIds: contextMenu.selectedIds,
+            canUndo: history.canUndo,
+            canRedo: history.canRedo,
+            modKey: platformModKey(),
+          })}
+          onClose={() => setContextMenu(null)}
+          onAction={(id) => {
+            const ids = contextMenu.selectedIds;
+            setContextMenu(null);
+            runContextMenuAction(id, ids);
+          }}
         />
       ) : null}
       <input ref={imageInput} type="file" accept="image/*" hidden onChange={(event) => void onImageChosen(event)} />

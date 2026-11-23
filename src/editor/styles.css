@@ -905,3 +905,57 @@ button.text-btn {
   overflow: hidden;
   white-space: pre;
 }
+
+.context-menu {
+  position: fixed;
+  z-index: 80;
+  min-width: 220px;
+  padding: 6px 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  user-select: none;
+  outline: none;
+}
+
+.context-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  width: 100%;
+  margin: 0;
+  padding: 6px 12px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  color: var(--text);
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: default;
+}
+
+.context-menu-item:hover:not(:disabled),
+.context-menu-item.active:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: transparent;
+}
+
+.context-menu-item:disabled {
+  color: var(--text-faint);
+  opacity: 1;
+  cursor: default;
+}
+
+.context-menu-shortcut {
+  color: var(--text-faint);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.context-menu-separator {
+  height: 1px;
+  margin: 6px 8px;
+  background: var(--border);
+}
