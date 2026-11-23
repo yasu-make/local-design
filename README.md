@@ -42,6 +42,7 @@ npx tsx src/cli/index.ts add-node ./icon.design.json --type path --json '{"type"
 npx tsx src/cli/index.ts duplicate ./icon.design.json <id> --dx 24 --dy 24
 npx tsx src/cli/index.ts boolean ./icon.design.json union <id> <id> --radius 8
 npx tsx src/cli/index.ts reorder ./icon.design.json <id> --to front
+npx tsx src/cli/index.ts vectorize ./icon.design.json --node <id> --colors 8 --detail 4
 npx tsx src/cli/index.ts export-all ./icon.design.json --out-dir ./out --formats png,svg --sizes 1x,2x --transparent --asset-root ./assets
 npx tsx src/cli/index.ts open ./icon.design.json
 ```
@@ -144,6 +145,18 @@ In the editor, Export shows a live PNG preview and pixel size. There is no free-
 
 Game-style icons (thick outline, radial fill, glow) work well at 512×512 with `fill: null`, `group_nodes` + `outline` + `outerGlow`, and a clipped highlight with `role: "decor"`. Examples: `docs/samples/`.
 
+## Vectorize images
+
+Trace a bitmap `image` node into a group of filled `path` layers (same position, size, and rotation). Options: `--colors` / `--colors=N` (2–32, default 8), `--detail` / `--detail=N` (0.2–20, default 4), and `--smooth` / `--smooth=N` (0–8, default 2). Lower values measurably reduce path count and path-data size.
+
+Tracing uses [VTracer](https://github.com/visioncortex/vtracer) (`@visioncortex/vtracer`, MIT OR Apache-2.0) from Node. Colors maps to `maxColors`, Detail to speckle filtering and curve simplify, Smooth to polygon vs spline (0 = polygon), and Remove bg drops the solid corner fill. Sub-50% alpha (soft outer glow) is treated as empty so it does not become a solid halo. Photographs and smooth gradients still quantize into bands. In the editor, sliders live-preview the trace; Apply writes the paths.
+
+```bash
+npx tsx src/cli/index.ts vectorize ./icon.design.json --node <image-id> --colors 8 --detail 4
+```
+
+MCP: `vectorize_image` with `path`, `id`, optional `colors` (2–32, default 8), `detail` (0.2–20, default 4), and `smooth` (0–8, default 2). In the editor, select an image and drag the sliders for a live preview, then **Apply**. Results that are too large (too many paths) fail instead of writing a huge document — try fewer colors or lower detail.
+
 ## Local server security
 
 The editor HTTP API is loopback-only. It is not safe to expose on a LAN or the public internet.
@@ -158,7 +171,7 @@ The editor HTTP API is loopback-only. It is not safe to expose on a LAN or the p
 
 ## License
 
-MIT. Copyright (c) 2026 yasu-make. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (OFL-1.1 for Inter, MPL-2.0 for `@resvg/resvg-js`).
+MIT. Copyright (c) 2026 yasu-make. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (OFL-1.1 for Inter, MPL-2.0 for `@resvg/resvg-js`, MIT OR Apache-2.0 for `@visioncortex/vtracer`).
 
 ## Tests
 

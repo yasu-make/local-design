@@ -35,6 +35,11 @@ interface Props {
   onFrameEl: (el: HTMLDivElement | null) => void;
   onTextChange: (value: string) => void;
   onTextCommit: () => void;
+  vectorizePreview?: {
+    node: DesignNode;
+    ancestors: DesignNode[];
+    layers: Array<{ fill: string; d: string }>;
+  } | null;
 }
 
 export function Canvas({
@@ -55,6 +60,7 @@ export function Canvas({
   onFrameEl,
   onTextChange,
   onTextCommit,
+  vectorizePreview = null,
 }: Props) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const onWheelRef = useRef(onWheel);
@@ -160,6 +166,29 @@ export function Canvas({
               </g>
             );
           })}
+          {vectorizePreview ? (
+            <g
+              data-testid="vectorize-preview"
+              transform={[
+                ancestorTransformAttr(vectorizePreview.ancestors),
+                nodeTransformAttr(vectorizePreview.node),
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            >
+              <rect
+                x={0}
+                y={0}
+                width={vectorizePreview.node.width}
+                height={vectorizePreview.node.height}
+                fill="var(--bg-canvas)"
+                opacity={0.78}
+              />
+              {vectorizePreview.layers.map((layer, index) => (
+                <path key={`${layer.fill}-${index}`} d={layer.d} fill={layer.fill} fillRule="evenodd" />
+              ))}
+            </g>
+          ) : null}
           {draftBox ? (
             <rect className="draft" x={draftBox.x} y={draftBox.y} width={draftBox.width} height={draftBox.height} />
           ) : null}

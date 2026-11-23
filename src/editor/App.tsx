@@ -28,8 +28,10 @@ import {
   fetchDocument,
   fileFromLocation,
   isNotFoundError,
+  previewVectorizeViaApi,
   putDocument,
   setFileInLocation,
+  vectorizeViaApi,
   watchDocument,
 } from "./api";
 import { Canvas, type SelectedItem } from "./Canvas";
@@ -54,7 +56,7 @@ import {
 } from "./geometry";
 import { COPY } from "./copy";
 import { LayerPanel } from "./LayerPanel";
-import { PropertyPanel } from "./PropertyPanel";
+import { PropertyPanel, type VectorizePanelOptions } from "./PropertyPanel";
 import { Toolbar } from "./Toolbar";
 
 export type Tool = "select" | "rect" | "ellipse" | "line" | "path" | "text" | "image";
@@ -101,6 +103,17 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string>(COPY.ready);
   const [exportOpen, setExportOpen] = useState(false);
+  const [vectorizing, setVectorizing] = useState(false);
+  const [vectorizeOpts, setVectorizeOpts] = useState<VectorizePanelOptions | null>(null);
+  const [vectorizePreviewing, setVectorizePreviewing] = useState(true);
+  const [vectorizeStats, setVectorizeStats] = useState<{ paths: number; subpaths: number; chars: number } | null>(
+    null,
+  );
+  const [vectorizePreview, setVectorizePreview] = useState<{
+    node: DesignNode;
+    ancestors: DesignNode[];
+    layers: Array<{ fill: string; d: string }>;
+  } | null>(null);
   const [spaceDown, setSpaceDown] = useState(false);
   const [pathVertices, setPathVertices] = useState<PathVertex[]>([]);
   const [editingText, setEditingText] = useState<{ id: string; value: string } | null>(null);
@@ -137,6 +150,38 @@ export function App() {
       return [{ node: location.node, ancestors: location.ancestors }];
     });
   }, [doc, selectedIds]);
+
+  const onVectorizeOptions = useCallback((options: VectorizePanelOptions) => {
+    setVectorizePreviewing(true);
+    setVectorizeOpts(options);
+  }, []);
+
+  useEffect(() => {
+    const item = selectedItems[0];
+    if (!filePath || item?.node.type !== "image" || !vectorizeOpts || !vectorizePreviewing) {
+      setVectorizePreview(null);
+      if (item?.node.type !== "image") setVectorizeStats(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void previewVectorizeViaApi({ path: filePath, id: item.node.id, ...vectorizeOpts })
+        .then((result) => {
+          if (cancelled) return;
+          setVectorizeStats(result.stats);
+          setVectorizePreview({ node: item.node, ancestors: item.ancestors, layers: result.layers });
+        })
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          setVectorizePreview(null);
+          setError(err instanceof Error ? err.message : COPY.vectorizeFailed);
+        });
+    }, 160);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [filePath, selectedItems, vectorizeOpts, vectorizePreviewing]);
 
   const fingerprint = (value: DesignDocument) => hashString(JSON.stringify(value));
 
@@ -792,6 +837,7 @@ export function App() {
             commit(updateNodes(doc, [{ id: editingText.id, patch: { content: editingText.value } }]));
             setEditingText(null);
           }}
+          vectorizePreview={vectorizePreviewing ? vectorizePreview : null}
         />
         {preview ? null : (
           <PropertyPanel
@@ -800,12 +846,54 @@ export function App() {
             node={selectedItems[0]?.node ?? null}
             selectedIds={selectedIds}
             zoom={zoom}
+            vectorizing={vectorizing}
+            vectorizeStats={vectorizeStats}
             onChange={(id, patch) => commit(updateNodes(doc, [{ id, patch }]))}
             onFrameChange={(patch) => {
               commit(updateFrame(doc, frame.id, patch));
             }}
             onExported={(outPath) => setStatus(COPY.exported(outPath))}
             onError={setError}
+            onVectorizeOptions={onVectorizeOptions}
+            onVectorizeCancel={() => {
+              setVectorizePreviewing(false);
+              setVectorizePreview(null);
+            }}
+            onVectorize={(options) => {
+              void (async () => {
+                const node = selectedItems[0]?.node;
+                if (!filePath || !doc || node?.type !== "image") return;
+                setVectorizing(true);
+                setError(null);
+                setStatus(COPY.vectorizing);
+                skipWatch.current = true;
+                try {
+                  if (dirty) {
+                    await putDocument(filePath, doc);
+                    lastWritten.current = fingerprint(doc);
+                  }
+                  const result = await vectorizeViaApi({ path: filePath, id: node.id, ...options });
+                  const next = await fetchDocument(filePath);
+                  const currentHistory = historyRef.current;
+                  if (currentHistory) currentHistory.commit(next.document);
+                  setDoc(next.document);
+                  setDirty(true);
+                  lastWritten.current = fingerprint(next.document);
+                  setSelectedIds(result.ids[0] ? [result.ids[0].id] : []);
+                  setVectorizePreviewing(false);
+                  setVectorizePreview(null);
+                  setVectorizeStats(null);
+                  setStatus(COPY.vectorized);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : COPY.vectorizeFailed);
+                } finally {
+                  setVectorizing(false);
+                  setTimeout(() => {
+                    skipWatch.current = false;
+                  }, DEFAULTS.watchDebounceMs + 50);
+                }
+              })();
+            }}
           />
         )}
       </div>

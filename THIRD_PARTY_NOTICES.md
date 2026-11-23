@@ -107,3 +107,9 @@ you must distribute those modified files under MPL-2.0.
 The license text is at https://www.mozilla.org/en-US/MPL/2.0/
 Source for this dependency is published with the npm package and at
 https://github.com/yisibl/resvg-js
+
+## `@visioncortex/vtracer` — MIT OR Apache-2.0
+
+`@visioncortex/vtracer` (WebAssembly build of [VTracer](https://github.com/visioncortex/vtracer)) is dual-licensed MIT OR Apache-2.0. This project uses it under MIT.
+
+Source: https://github.com/visioncortex/vtracer
