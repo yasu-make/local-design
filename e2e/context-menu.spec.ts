@@ -5,6 +5,7 @@ import path from "node:path";
 import { addNodes, createEmptyDocument } from "../src/core/document.js";
 import { saveDocumentFile } from "../src/core/io.js";
 import type { DesignDocument } from "../src/core/types.js";
+import { TINY_RED_PNG } from "../tests/helpers.js";
 
 async function saveDoc(doc: DesignDocument, name: string): Promise<string> {
   const dir = path.join(os.tmpdir(), `ld-e2e-${Date.now()}-${Math.random().toString(16).slice(2)}`);
@@ -214,4 +215,22 @@ test("Export frame opens the new export dialog on the frame target", async ({ pa
   await expect(page.getByTestId("export-dialog")).toBeVisible();
   await expect(page.getByTestId("export-target")).toHaveValue("frame");
   await expect(page.getByTestId("export-dims")).toContainText("400 x 300 px");
+});
+
+test("Vectorize from the menu reopens the vectorize preview for an image", async ({ page }) => {
+  const seeded = addNodes(createEmptyDocument({ name: "Vectorize", frame: { width: 80, height: 80, fill: null } }), [
+    { type: "image", name: "Dot", src: TINY_RED_PNG, x: 8, y: 8, width: 32, height: 32 },
+  ]);
+  const [image] = seeded.nodes;
+  const file = await saveDoc(seeded.document, "context-vectorize.design.json");
+  await page.goto(`/?file=${encodeURIComponent(file)}`);
+  await page.getByTestId(`layer-${image.id}`).click();
+  await expect(page.getByTestId("vectorize-preview")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("vectorize-cancel").click();
+  await expect(page.getByTestId("vectorize-preview")).toHaveCount(0);
+
+  await page.locator(`[data-testid="frame-surface"] [data-node-id="${image.id}"]`).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Vectorize" }).click();
+  await expect(page.getByTestId("vectorize-preview")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("prop-vectorize-colors")).toBeFocused();
 });

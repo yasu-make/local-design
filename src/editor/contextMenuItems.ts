@@ -16,6 +16,7 @@ export type ContextMenuActionId =
   | "sendBackward"
   | "flipHorizontal"
   | "flipVertical"
+  | "vectorize"
   | "booleanUnion"
   | "booleanSubtract"
   | "booleanIntersect"
@@ -175,6 +176,12 @@ const MENU_ITEMS: MenuItemDef[] = [
     section: "transform",
     label: () => COPY.flipVertical,
     visible: (ctx) => ctx.selection,
+  },
+  {
+    id: "vectorize",
+    section: "transform",
+    label: () => COPY.vectorize,
+    visible: (ctx) => ctx.nodes.length === 1 && ctx.nodes[0].type === "image",
   },
   {
     id: "hide",

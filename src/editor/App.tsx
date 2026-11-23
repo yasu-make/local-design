@@ -382,6 +382,10 @@ export function App() {
           ),
         );
         return;
+      case "vectorize":
+        setVectorizePreviewing(true);
+        requestAnimationFrame(() => document.getElementById("prop-vectorize-colors")?.focus());
+        return;
       case "booleanUnion":
         applyBoolean("union");
         return;

@@ -7,6 +7,7 @@ import {
   type ContextMenuState,
 } from "../src/editor/contextMenuItems.js";
 import { COPY } from "../src/editor/copy.js";
+import { TINY_RED_PNG } from "./helpers.js";
 
 function idsOf(entries: ContextMenuEntry[]): string[] {
   return entries.flatMap((entry) => (entry.type === "item" ? [entry.id] : []));
@@ -149,6 +150,19 @@ describe("contextMenuItems", () => {
       selectedIds: seeded.nodes.map((node) => node.id),
     });
     expect(idsOf(entries)).not.toContain("booleanUnion");
+  });
+
+  it("shows Vectorize only for a single image", () => {
+    const seeded = addNodes(createEmptyDocument("Image"), [
+      { type: "image", src: TINY_RED_PNG, x: 0, y: 0, width: 20, height: 20 },
+      { type: "rect", x: 30, y: 0, width: 20, height: 20, fill: "#111111" },
+    ]);
+    const [image, rect] = seeded.nodes;
+    const document = seeded.document;
+    expect(item(menu({ document, selectedIds: [image.id] }), "vectorize").label).toBe(COPY.vectorize);
+    expect(idsOf(menu({ document, selectedIds: [rect.id] }))).not.toContain("vectorize");
+    expect(idsOf(menu({ document, selectedIds: [image.id, rect.id] }))).not.toContain("vectorize");
+    expect(idsOf(menu({ document, selectedIds: [] }))).not.toContain("vectorize");
   });
 });
 
