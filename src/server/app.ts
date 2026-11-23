@@ -2,16 +2,24 @@ import { watch, type FSWatcher } from "chokidar";
 import express from "express";
 import path from "node:path";
 import { DEFAULTS, TOOL_VERSION } from "../constants.js";
+import { ExportPatternError } from "../core/export-batch.js";
+import { ExportSizeError } from "../core/export-size.js";
+import { ExportCollisionError, ExportExistsError, ExportTargetError } from "../core/export-write.js";
 import { AssetPathError, readLocalImage, resolveDocumentAssetPath } from "../core/images.js";
 import { loadDocumentFile, saveDocumentFile, serializeDocument } from "../core/io.js";
-import { exportAllOp, exportPngOp, exportSvgOp } from "../core/ops.js";
+import { exportAllOp, exportPngOp, exportSvgOp, previewPngOp } from "../core/ops.js";
 import { formatValidationError, parseDocument } from "../core/schema.js";
+import {
+  ExportDestinationStore,
+  ExportHandleError,
+  createNativeDialogRunner,
+  nativeDialogSupport,
+} from "./export-destination.js";
 import {
   apiCredentialGuard,
   hostOriginGuard,
   jsonWriteGuard,
   requireDocumentPath,
-  requireWorkspaceOutputPath,
   RequestPathError,
   type LocalServerConfig,
 } from "./security.js";
@@ -23,6 +31,23 @@ export {
   resolveWorkspaceRoot,
 } from "./security.js";
 
+function destinationStore(config: LocalServerConfig): ExportDestinationStore {
+  if (!config.destinations) {
+    config.destinations = new ExportDestinationStore(config.dialogRunner ?? createNativeDialogRunner());
+  }
+  return config.destinations;
+}
+
+function defaultExportDirectory(filePath: string): string {
+  return path.dirname(filePath);
+}
+
+function sanitizeDefaultName(value: unknown, fallback: string): string {
+  if (typeof value !== "string" || !value.trim()) return fallback;
+  const base = path.basename(value.trim());
+  return base && base !== "." && base !== ".." ? base : fallback;
+}
+
 export function createLocalApp(config: LocalServerConfig): express.Express {
   const app = express();
   app.disable("x-powered-by");
@@ -33,6 +58,7 @@ export function createLocalApp(config: LocalServerConfig): express.Express {
 
 export function createApiRouter(config: LocalServerConfig): express.Router {
   const router = express.Router();
+  const destinations = destinationStore(config);
   router.use(apiCredentialGuard(config));
   router.use(jsonWriteGuard());
   router.use(express.json({ limit: "32mb" }));
@@ -62,15 +88,70 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
     }
   });
 
+  router.get("/export/dialog", async (_req, res) => {
+    try {
+      const support = config.dialogSupport ?? (await nativeDialogSupport());
+      res.json(support);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.post("/export/choose-file", async (req, res) => {
+    try {
+      const filePath = requireDocumentPath(req.body?.path, config);
+      const result = await destinations.choose("file", {
+        defaultName: sanitizeDefaultName(req.body?.defaultName, "export.png"),
+        defaultDirectory: defaultExportDirectory(filePath),
+      });
+      res.json(result);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.post("/export/choose-folder", async (req, res) => {
+    try {
+      const filePath = requireDocumentPath(req.body?.path, config);
+      const result = await destinations.choose("directory", {
+        defaultDirectory: defaultExportDirectory(filePath),
+      });
+      res.json(result);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.post("/export/preview", async (req, res) => {
+    try {
+      const filePath = requireDocumentPath(req.body?.path, config);
+      const result = await previewPngOp(filePath, {
+        frameId: req.body.frameId,
+        ids: req.body.ids ?? req.body.nodeIds,
+        size: req.body.size,
+        transparent: req.body.transparent,
+      });
+      res.setHeader("X-Export-Width", String(result.size.width));
+      res.setHeader("X-Export-Height", String(result.size.height));
+      res.setHeader("X-Export-Scale", String(result.size.scale));
+      res.setHeader("X-Export-Size", result.size.spec);
+      res.type("image/png").send(result.png);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
   router.post("/export/png", async (req, res) => {
     try {
       const filePath = requireDocumentPath(req.body.path, config);
-      const outPath = requireWorkspaceOutputPath(req.body.outPath, config);
-      const result = await exportPngOp(filePath, outPath, {
+      const dest = destinations.require(req.body.handle, "file");
+      const overwrite = dest.overwriteConfirmed || req.body.overwrite === true;
+      const result = await exportPngOp(filePath, dest.path, {
         frameId: req.body.frameId,
         ids: req.body.ids ?? req.body.nodeIds,
-        scale: req.body.scale,
+        size: req.body.size,
         transparent: req.body.transparent,
+        overwrite,
       });
       res.json(result);
     } catch (error) {
@@ -81,11 +162,13 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
   router.post("/export/svg", async (req, res) => {
     try {
       const filePath = requireDocumentPath(req.body.path, config);
-      const outPath = requireWorkspaceOutputPath(req.body.outPath, config);
-      const result = await exportSvgOp(filePath, outPath, {
+      const dest = destinations.require(req.body.handle, "file");
+      const overwrite = dest.overwriteConfirmed || req.body.overwrite === true;
+      const result = await exportSvgOp(filePath, dest.path, {
         frameId: req.body.frameId,
         ids: req.body.ids ?? req.body.nodeIds,
         transparent: req.body.transparent,
+        overwrite,
       });
       res.json(result);
     } catch (error) {
@@ -96,14 +179,15 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
   router.post("/export/all", async (req, res) => {
     try {
       const filePath = requireDocumentPath(req.body.path, config);
-      const outDir = requireWorkspaceOutputPath(req.body.outDir, config);
+      const dest = destinations.require(req.body.handle, "directory");
       const result = await exportAllOp(filePath, {
-        outDir,
+        outDir: dest.path,
         formats: req.body.formats,
-        scales: req.body.scales,
+        sizes: req.body.sizes,
         frameIds: req.body.frameIds,
         pattern: req.body.pattern,
         transparent: req.body.transparent,
+        overwrite: req.body.overwrite === true,
       });
       res.json(result);
     } catch (error) {
@@ -161,12 +245,29 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
 }
 
 function sendError(res: express.Response, error: unknown): void {
-  if (error instanceof RequestPathError) {
+  if (error instanceof RequestPathError || error instanceof ExportHandleError) {
     res.status(error.status).json({ error: error.message });
+    return;
+  }
+  if (error instanceof ExportExistsError) {
+    res.status(409).json({
+      error: error.message,
+      code: "exists",
+      files: error.files.map((file) => path.basename(file)),
+    });
     return;
   }
   if (error instanceof AssetPathError) {
     res.status(403).json({ error: error.message });
+    return;
+  }
+  if (
+    error instanceof ExportSizeError ||
+    error instanceof ExportPatternError ||
+    error instanceof ExportCollisionError ||
+    error instanceof ExportTargetError
+  ) {
+    res.status(400).json({ error: error.message });
     return;
   }
   if (error instanceof Error && error.message.startsWith("File not found")) {

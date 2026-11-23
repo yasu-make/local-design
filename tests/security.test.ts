@@ -198,6 +198,78 @@ describe("asset jail", () => {
   });
 });
 
+describe("new export endpoints use the same host, origin, and token guards", () => {
+  const routes = [
+    { method: "GET", path: "/api/export/dialog" },
+    { method: "POST", path: "/api/export/choose-file", body: JSON.stringify({ path: "x.design.json" }) },
+    { method: "POST", path: "/api/export/choose-folder", body: JSON.stringify({ path: "x.design.json" }) },
+    { method: "POST", path: "/api/export/preview", body: JSON.stringify({ path: "x.design.json", size: "1x" }) },
+    { method: "POST", path: "/api/export/png", body: JSON.stringify({ path: "x.design.json", handle: "h" }) },
+    { method: "POST", path: "/api/export/svg", body: JSON.stringify({ path: "x.design.json", handle: "h" }) },
+    { method: "POST", path: "/api/export/all", body: JSON.stringify({ path: "x.design.json", handle: "h" }) },
+  ] as const;
+
+  it("rejects Host: evil.example with 403", async () => {
+    const dir = await tempDir("ld-sec-export-host-");
+    const api = await listenApi(dir);
+    try {
+      for (const route of routes) {
+        const res = await rawRequest({
+          port: api.port,
+          path: route.path,
+          method: route.method,
+          headers: {
+            Host: "evil.example",
+            [API_TOKEN_HEADER]: api.token,
+            ...(route.method === "POST" ? { "Content-Type": "application/json" } : {}),
+          },
+          body: "body" in route ? route.body : undefined,
+        });
+        expect(res.status, route.path).toBe(403);
+      }
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("rejects Origin: http://evil.example with 403", async () => {
+    const dir = await tempDir("ld-sec-export-origin-");
+    const api = await listenApi(dir);
+    try {
+      for (const route of routes) {
+        const res = await apiFetch(`${api.url}${route.path}`, api.token, {
+          method: route.method,
+          headers: {
+            Origin: "http://evil.example",
+            ...(route.method === "POST" ? { "Content-Type": "application/json" } : {}),
+          },
+          body: "body" in route ? route.body : undefined,
+        });
+        expect(res.status, route.path).toBe(403);
+      }
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("rejects a missing token with 401", async () => {
+    const dir = await tempDir("ld-sec-export-token-");
+    const api = await listenApi(dir);
+    try {
+      for (const route of routes) {
+        const res = await apiFetch(`${api.url}${route.path}`, null, {
+          method: route.method,
+          headers: route.method === "POST" ? { "Content-Type": "application/json" } : undefined,
+          body: "body" in route ? route.body : undefined,
+        });
+        expect(res.status, route.path).toBe(401);
+      }
+    } finally {
+      await api.close();
+    }
+  });
+});
+
 describe("export_all pattern jail", () => {
   it("rejects a ../ pattern and writes nothing outside outDir", async () => {
     const dir = await tempDir("ld-sec-pattern-");

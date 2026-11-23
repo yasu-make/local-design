@@ -95,13 +95,13 @@ describe("MCP server", () => {
     const export1 = parseTool<{ width: number; height: number }>(
       await client.callTool({
         name: "export_png",
-        arguments: { path: file, outPath: png1, scale: 1, frameId: frame.id },
+        arguments: { path: file, outPath: png1, size: "1x", frameId: frame.id },
       }),
     );
     const export2 = parseTool<{ width: number; height: number }>(
       await client.callTool({
         name: "export_png",
-        arguments: { path: file, outPath: png2, scale: 2, frameId: frame.id },
+        arguments: { path: file, outPath: png2, size: "2x", frameId: frame.id },
       }),
     );
     await client.callTool({
@@ -353,9 +353,9 @@ describe("MCP server", () => {
           path: file,
           outDir,
           formats: ["png", "svg"],
-          scales: [1, 2],
+          sizes: ["1x", "2x"],
           transparent: true,
-          pattern: "{name}@{scale}x.{ext}",
+          pattern: "{name}@{size}.{ext}",
         },
       }),
     );
@@ -376,6 +376,48 @@ describe("MCP server", () => {
     }
     const gemPixel = pngPixel(png1, 256, 220);
     expect(gemPixel.a).toBeGreaterThan(20);
+  });
+
+  it("exports Figma-style sizes and rejects invalid specs", async () => {
+    const file = await tempFile("mcp-size.design.json");
+    parseTool(
+      await client.callTool({
+        name: "create_document",
+        arguments: { path: file, name: "Size", frame: { name: "coin", width: 128, height: 96, fill: "#ffffff" } },
+      }),
+    );
+    const w = parseTool<{ width: number; height: number; scale: number; size: string }>(
+      await client.callTool({
+        name: "export_png",
+        arguments: { path: file, outPath: path.join(path.dirname(file), "w.png"), size: "64w" },
+      }),
+    );
+    expect(w).toMatchObject({ width: 64, height: 48, scale: 0.5, size: "64w" });
+    expect(readPngSize(await readFile(path.join(path.dirname(file), "w.png")))).toEqual({ width: 64, height: 48 });
+
+    const h = parseTool<{ width: number; height: number; size: string }>(
+      await client.callTool({
+        name: "export_png",
+        arguments: { path: file, outPath: path.join(path.dirname(file), "h.png"), size: "128h" },
+      }),
+    );
+    expect(h).toMatchObject({ width: 171, height: 128, size: "128h" });
+    expect(readPngSize(await readFile(path.join(path.dirname(file), "h.png")))).toEqual({ width: 171, height: 128 });
+
+    const x2 = parseTool<{ width: number; height: number; size: string }>(
+      await client.callTool({
+        name: "export_png",
+        arguments: { path: file, outPath: path.join(path.dirname(file), "x2.png"), size: "2x" },
+      }),
+    );
+    expect(x2).toMatchObject({ width: 256, height: 192, scale: 2, size: "2x" });
+
+    const bad = (await client.callTool({
+      name: "export_png",
+      arguments: { path: file, outPath: path.join(path.dirname(file), "bad.png"), size: "64" },
+    })) as ToolResult;
+    expect(bad.isError).toBe(true);
+    expect(textOf(bad)).toMatch(/Invalid export size/);
   });
 
   it("reorders z-index and keeps boolean style from the first operand", async () => {

@@ -5,7 +5,7 @@ import path from "node:path";
 import { addFrame, addNodes, createEmptyDocument } from "../src/core/document.js";
 import { saveDocumentFile } from "../src/core/io.js";
 import type { DesignDocument, LineNode, PathNode } from "../src/core/types.js";
-import { pngPixel, readPngSize, TINY_RED_PNG } from "../tests/helpers.js";
+import { TINY_RED_PNG } from "../tests/helpers.js";
 
 async function saveDoc(doc: DesignDocument, name: string): Promise<string> {
   const dir = path.join(os.tmpdir(), `ld-e2e-${Date.now()}-${Math.random().toString(16).slice(2)}`);
@@ -68,40 +68,56 @@ test("pen tool drag emits a curve command", async ({ page }) => {
   expect(pathNode.d).toMatch(/[CQ]/);
 });
 
-test("UI SVG export supports scale and transparent PNG", async ({ page }) => {
+test("UI SVG export supports size spec and transparent PNG preview", async ({ page }) => {
   const seeded = addNodes(createEmptyDocument("Export"), [
     { type: "rect", x: 40, y: 40, width: 60, height: 40, fill: "#E03131" },
   ]);
   const file = await saveDoc(seeded.document, "export-ui.design.json");
+  const svgOut = path.join(path.dirname(file), "ui.svg");
+  const pngOut = path.join(path.dirname(file), "ui-2x.png");
+  await page.route("**/api/export/dialog", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ saveFile: true, folder: true }) }),
+  );
+  await page.route("**/api/export/choose-file", async (route) => {
+    const body = route.request().postDataJSON() as { defaultName?: string };
+    const displayPath = body.defaultName?.endsWith(".svg") ? svgOut : pngOut;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ status: "ok", handle: "e2e-file", displayPath }),
+    });
+  });
+  await page.route("**/api/export/svg", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ outPath: svgOut }) }),
+  );
+  await page.route("**/api/export/png", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ outPath: pngOut }) }),
+  );
   await page.goto(`/?file=${encodeURIComponent(file)}`);
   await expect(page.getByTestId("frame-surface")).toBeVisible();
 
-  const svgOut = path.join(path.dirname(file), "ui.svg");
   await page.getByRole("button", { name: "Export" }).click();
   await page.getByTestId("export-kind").selectOption("svg");
-  await page.getByTestId("export-path").fill(svgOut);
+  await expect(page.getByTestId("export-preview-image")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("export-choose").click();
+  await expect(page.getByTestId("export-location")).toContainText("ui.svg");
   await page.getByTestId("export-dialog").getByRole("button", { name: "Export" }).click();
   await expect(page.getByTestId("export-dialog")).toHaveCount(0);
   await expect(page.getByTestId("status-text")).toHaveText(/ui\.svg/);
-  const svg = await readFile(svgOut, "utf8");
-  expect(svg).toContain("<svg");
-  expect(svg).toContain("<rect");
 
-  const pngOut = path.join(path.dirname(file), "ui-2x.png");
   await page.getByRole("button", { name: "Export" }).click();
   await page.getByTestId("export-kind").selectOption("png");
-  await page.getByTestId("export-scale").selectOption("2");
+  await page.getByTestId("export-size").fill("2x");
   await page.getByTestId("export-transparent").check();
-  await page.getByTestId("export-path").fill(pngOut);
+  await expect(page.getByTestId("export-dims")).toContainText(
+    `${seeded.document.pages[0].frames[0].width * 2} x ${seeded.document.pages[0].frames[0].height * 2} px`,
+  );
+  await expect(page.getByTestId("export-preview-image")).toBeVisible();
+  await page.getByTestId("export-choose").click();
+  await expect(page.getByTestId("export-location")).toContainText("ui-2x.png");
   await page.getByTestId("export-dialog").getByRole("button", { name: "Export" }).click();
   await expect(page.getByTestId("export-dialog")).toHaveCount(0);
   await expect(page.getByTestId("status-text")).toHaveText(/ui-2x\.png/);
-  const png = await readFile(pngOut);
-  expect(readPngSize(png)).toEqual({
-    width: seeded.document.pages[0].frames[0].width * 2,
-    height: seeded.document.pages[0].frames[0].height * 2,
-  });
-  expect(pngPixel(png, 0, 0).a).toBe(0);
 });
 
 test("layer rename, hide, lock, and reorder", async ({ page }) => {
@@ -214,15 +230,32 @@ test("selecting a second frame is used for export", async ({ page }) => {
   await expect(page.getByTestId(`layer-name-${doc.pages[0].frames[1].children[0].id}`)).toHaveValue("Second");
 
   const svgOut = path.join(path.dirname(file), "frame2.svg");
+  await page.route("**/api/export/dialog", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ saveFile: true, folder: true }) }),
+  );
+  await page.route("**/api/export/choose-file", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ status: "ok", handle: "e2e-file", displayPath: svgOut }),
+    }),
+  );
+  await page.route("**/api/export/svg", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ outPath: svgOut }) }),
+  );
+  const previewBodies: string[] = [];
+  page.on("request", (req) => {
+    if (req.url().includes("/api/export/preview")) previewBodies.push(req.postData() ?? "");
+  });
   await page.getByRole("button", { name: "Export" }).click();
   await page.getByTestId("export-kind").selectOption("svg");
-  await page.getByTestId("export-path").fill(svgOut);
+  await expect(page.getByTestId("export-preview-image")).toBeVisible({ timeout: 10_000 });
+  expect(previewBodies.some((body) => body.includes(framed.frame.id))).toBe(true);
+  await page.getByTestId("export-choose").click();
+  await expect(page.getByTestId("export-location")).toContainText("frame2.svg");
   await page.getByTestId("export-dialog").getByRole("button", { name: "Export" }).click();
   await expect(page.getByTestId("export-dialog")).toHaveCount(0);
   await expect(page.getByTestId("status-text")).toHaveText(/frame2\.svg/);
-  const svg = await readFile(svgOut, "utf8");
-  expect(svg).toContain("<ellipse");
-  expect(svg).not.toContain("First");
 });
 
 test("image node can be added with a file picker", async ({ page }) => {

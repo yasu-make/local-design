@@ -335,8 +335,8 @@ describe("feature: batch export", () => {
     const result = await exportAllFrames(doc, {
       outDir: dir,
       formats: ["png", "svg"],
-      scales: [1, 2],
-      pattern: "{name}@{scale}x.{ext}",
+      sizes: ["1x", "2x"],
+      pattern: "{name}@{size}.{ext}",
     });
     const names = result.files.map((file) => path.basename(file.outPath)).sort();
     expect(names).toEqual(["A@1x.png", "A@1x.svg", "A@2x.png", "B@1x.png", "B@1x.svg", "B@2x.png"].sort());

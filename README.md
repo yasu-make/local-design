@@ -42,7 +42,7 @@ npx tsx src/cli/index.ts add-node ./icon.design.json --type path --json '{"type"
 npx tsx src/cli/index.ts duplicate ./icon.design.json <id> --dx 24 --dy 24
 npx tsx src/cli/index.ts boolean ./icon.design.json union <id> <id> --radius 8
 npx tsx src/cli/index.ts reorder ./icon.design.json <id> --to front
-npx tsx src/cli/index.ts export-all ./icon.design.json --out-dir ./out --formats png,svg --scales 1,2 --transparent --asset-root ./assets
+npx tsx src/cli/index.ts export-all ./icon.design.json --out-dir ./out --formats png,svg --sizes 1x,2x --transparent --asset-root ./assets
 npx tsx src/cli/index.ts open ./icon.design.json
 ```
 
@@ -125,13 +125,18 @@ Origin is the parent (frame or group) top-left. Node `x`,`y` default to **0,0**.
 
 ## Export PNG / SVG
 
+Size specs are Figma-style and case-insensitive: `2x`, `0.5x`, `64w`, `128h` (whitespace allowed). PNG uses one uniform scale on both axes (`64w` on a 100-wide frame is scale `0.64`, not a stretch). The specified side is exact PNG pixels; the other side is rounded to an integer (minimum 1). Scale is limited to 0.01–16; pixel sizes to 1–8192. SVG ignores size (one file per frame). Default pattern: `{name}@{size}.{ext}` (`{scale}` is still the numeric scale). Duplicate output names error.
+
 ```bash
-npx tsx src/cli/index.ts export-png ./icon.design.json --out ./icon.png --scale 2 --transparent
+npx tsx src/cli/index.ts export-png ./icon.design.json --out ./icon.png --size 2x --transparent
+npx tsx src/cli/index.ts export-png ./icon.design.json --out ./icon.png --size 64w
 npx tsx src/cli/index.ts export-svg ./icon.design.json --out ./icon.svg --transparent
-npx tsx src/cli/index.ts export-all ./icon.design.json --out-dir ./out --formats png,svg --scales 1,2 --pattern '{name}@{scale}x.{ext}'
+npx tsx src/cli/index.ts export-all ./icon.design.json --out-dir ./out --formats png,svg --sizes 1x,2x --pattern '{name}@{size}.{ext}'
 ```
 
-PNG is rasterized with resvg. Frame `fill: null` exports transparent by default. The `{name}` `{id}` `{scale}` `{ext}` `{index}` pattern must be a relative path without `..`; output stays inside `--out-dir`.
+PNG is rasterized with resvg. Frame `fill: null` exports transparent by default. The `{name}` `{id}` `{size}` `{scale}` `{ext}` `{index}` pattern must be a relative path without `..`; output stays inside `--out-dir`.
+
+In the editor, Export shows a live PNG preview and pixel size. There is no free-text output path. Single export uses the system Save dialog; batch export uses a folder dialog. Export stays disabled until a location is chosen. If a system dialog is not available, the editor says so and CLI/MCP still work. The HTTP API writes only to destinations chosen through that dialog in the same process (opaque handle). It does not accept a client-supplied output path.
 
 Game-style icons (thick outline, radial fill, glow) work well at 512×512 with `fill: null`, `group_nodes` + `outline` + `outerGlow`, and a clipped highlight with `role: "decor"`. Examples: `docs/samples/`.
 

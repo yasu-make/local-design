@@ -3,12 +3,16 @@ import type { NextFunction, Request, Response } from "express";
 import path from "node:path";
 import { API_TOKEN_GLOBAL, API_TOKEN_HEADER, API_TOKEN_QUERY, FILE_EXTENSION } from "../constants.js";
 import { PathJailError, assertPathInside, resolveRealPath } from "../core/paths.js";
+import type { ExportDestinationStore, NativeDialogRunner } from "./export-destination.js";
 
 export interface LocalServerConfig {
   token: string;
   workspaceRoot: string;
   host: string;
   port: number;
+  dialogRunner?: NativeDialogRunner;
+  dialogSupport?: { saveFile: boolean; folder: boolean };
+  destinations?: ExportDestinationStore;
 }
 
 export function createServerToken(): string {

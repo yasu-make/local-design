@@ -4,7 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import { createEmptyDocument } from "../src/core/document.js";
 import { saveDocumentFile } from "../src/core/io.js";
-import { readPngSize } from "../tests/helpers.js";
 
 async function newDoc(): Promise<string> {
   const dir = path.join(os.tmpdir(), `ld-e2e-${Date.now()}-${Math.random().toString(16).slice(2)}`);
@@ -70,14 +69,25 @@ test("draw a rect, move, change fill, undo, save, reload, export", async ({ page
   await expect(page.getByTestId("prop-fill")).toHaveValue("#ff0000");
 
   const out = path.join(path.dirname(file), "ui.png");
+  await page.route("**/api/export/dialog", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ saveFile: true, folder: true }) }),
+  );
+  await page.route("**/api/export/choose-file", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ status: "ok", handle: "e2e-file", displayPath: out }),
+    }),
+  );
+  await page.route("**/api/export/png", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ outPath: out }) }),
+  );
   await page.getByRole("button", { name: "Export" }).click();
-  await page.getByTestId("export-path").fill(out);
+  await page.getByTestId("export-choose").click();
+  await expect(page.getByTestId("export-location")).toContainText("ui.png");
   await page.getByTestId("export-dialog").getByRole("button", { name: "Export" }).click();
   await expect(page.getByTestId("export-dialog")).toHaveCount(0);
   await expect(page.getByTestId("status-text")).toHaveText(/Exported/);
-  const png = await readFile(out);
-  expect(readPngSize(png).width).toBeGreaterThan(0);
-  expect(readPngSize(png).height).toBeGreaterThan(0);
 });
 
 test("start screen can open a path", async ({ page }) => {

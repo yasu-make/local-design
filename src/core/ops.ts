@@ -23,10 +23,12 @@ import {
 import { collectEditIds, parentIdOf, summarizeEdit, type EditResult } from "./edit-response.js";
 import { exportAllFrames } from "./export-batch.js";
 import { unchangedSincePrevious } from "./export-hash.js";
+import { DEFAULT_EXPORT_SIZE, resolveExportSize } from "./export-size.js";
+import { assertWritableFiles } from "./export-write.js";
 import { embedFrameImages } from "./images.js";
 import { loadDocumentFile, resolveDocumentPath, saveDocumentFile } from "./io.js";
 import { hasPaint } from "./paint.js";
-import { exportFramePng, writePngFile } from "./png.js";
+import { exportFramePngResult, writePngFile } from "./png.js";
 import { parseDocument } from "./schema.js";
 import { frameToSvg } from "./svg.js";
 import { collectNodeWarnings, layoutWarnings, seamNoEffectWarning } from "./warnings.js";
@@ -284,7 +286,13 @@ async function preparedFrame(filePath: string, frameId?: string, extraRoots: str
 export async function exportSvgOp(
   filePath: string,
   outPath: string,
-  options: { frameId?: string; ids?: string[]; transparent?: boolean; assetRoots?: string[] } = {},
+  options: {
+    frameId?: string;
+    ids?: string[];
+    transparent?: boolean;
+    assetRoots?: string[];
+    overwrite?: boolean;
+  } = {},
 ) {
   const { frame } = await preparedFrame(filePath, options.frameId, options.assetRoots);
   const svg = frameToSvg(frame, {
@@ -292,6 +300,7 @@ export async function exportSvgOp(
     transparent: options.transparent,
   });
   const resolvedOut = resolveDocumentPath(outPath);
+  await assertWritableFiles([resolvedOut], options.overwrite !== false);
   const unchanged = await unchangedSincePrevious(resolvedOut, svg);
   await writeFile(resolvedOut, svg, "utf8");
   return {
@@ -302,26 +311,46 @@ export async function exportSvgOp(
   };
 }
 
+export async function previewPngOp(
+  filePath: string,
+  options: { frameId?: string; ids?: string[]; size?: string; transparent?: boolean } = {},
+) {
+  const { frame } = await preparedFrame(filePath, options.frameId);
+  return exportFramePngResult(frame, {
+    nodeIds: options.ids,
+    size: options.size ?? DEFAULT_EXPORT_SIZE,
+    transparent: options.transparent,
+  });
+}
+
 export async function exportPngOp(
   filePath: string,
   outPath: string,
-  options: { frameId?: string; ids?: string[]; scale?: number; transparent?: boolean; assetRoots?: string[] } = {},
+  options: {
+    frameId?: string;
+    ids?: string[];
+    size?: string;
+    transparent?: boolean;
+    assetRoots?: string[];
+    overwrite?: boolean;
+  } = {},
 ) {
   const { frame } = await preparedFrame(filePath, options.frameId, options.assetRoots);
-  const scale = options.scale ?? 1;
-  const png = exportFramePng(frame, {
+  const result = exportFramePngResult(frame, {
     nodeIds: options.ids,
-    scale,
+    size: options.size ?? DEFAULT_EXPORT_SIZE,
     transparent: options.transparent,
   });
   const resolvedOut = resolveDocumentPath(outPath);
-  const unchanged = await unchangedSincePrevious(resolvedOut, png);
-  await writePngFile(resolvedOut, png);
+  await assertWritableFiles([resolvedOut], options.overwrite !== false);
+  const unchanged = await unchangedSincePrevious(resolvedOut, result.png);
+  await writePngFile(resolvedOut, result.png);
   return {
     outPath: resolvedOut,
-    width: Math.round(frame.width * scale),
-    height: Math.round(frame.height * scale),
-    scale,
+    width: result.size.width,
+    height: result.size.height,
+    scale: result.size.scale,
+    size: result.size.spec,
     warnings: layoutWarnings(frame),
     unchangedSincePrevious: unchanged,
   };
@@ -333,10 +362,13 @@ export async function exportAllOp(filePath: string, options: BatchExportOptions)
   return exportAllFrames(doc, { ...options, documentPath: resolved });
 }
 
-export function getDefaultExportSize(frame: Frame, scale = 1) {
+export function getDefaultExportSize(frame: Frame, size = DEFAULT_EXPORT_SIZE) {
+  const resolved = resolveExportSize(size, frame.width, frame.height);
   return {
-    width: Math.round(frame.width * scale),
-    height: Math.round(frame.height * scale),
+    width: resolved.width,
+    height: resolved.height,
+    scale: resolved.scale,
+    size: resolved.spec,
   };
 }
 

@@ -25,8 +25,6 @@ import { DocumentHistory } from "../core/history";
 import { frameInnerSvg } from "../core/svg";
 import type { AddNodeInput, DesignDocument, DesignNode, Frame } from "../core/types";
 import {
-  exportAllViaApi,
-  exportViaApi,
   fetchDocument,
   fileFromLocation,
   isNotFoundError,
@@ -745,42 +743,18 @@ export function App() {
           ) : null}
         </footer>
       )}
-      {exportOpen ? (
+      {exportOpen && frame ? (
         <ExportDialog
-          defaultOut={filePath.replace(/\.design\.json$/i, ".png")}
-          defaultOutDir={filePath.replace(/[/\\][^/\\]+$/, "") || "."}
-          hasSelection={selectedIds.length > 0}
+          filePath={filePath}
+          frame={frame}
+          frames={frames}
+          selectedIds={selectedIds}
           onClose={() => setExportOpen(false)}
-          onExport={async (opts) => {
-            try {
-              if (opts.target === "all") {
-                const result = await exportAllViaApi({
-                  path: filePath,
-                  outDir: opts.outDir,
-                  formats: opts.formats,
-                  scales: opts.scales,
-                  pattern: opts.pattern,
-                  transparent: opts.transparent,
-                });
-                setExportOpen(false);
-                setStatus(COPY.exported(result.files[0]?.outPath ?? opts.outDir));
-                return;
-              }
-              const outPath = opts.outPath;
-              await exportViaApi(opts.kind, {
-                path: filePath,
-                outPath,
-                frameId: frame.id,
-                nodeIds: opts.target === "selection" ? selectedIds : undefined,
-                scale: opts.scale,
-                transparent: opts.transparent,
-              });
-              setExportOpen(false);
-              setStatus(COPY.exported(outPath));
-            } catch (err) {
-              setError(err instanceof Error ? err.message : COPY.exportFailed);
-            }
+          onExported={(outPath) => {
+            setExportOpen(false);
+            setStatus(COPY.exported(outPath));
           }}
+          onError={setError}
         />
       ) : null}
       <input ref={imageInput} type="file" accept="image/*" hidden onChange={(event) => void onImageChosen(event)} />

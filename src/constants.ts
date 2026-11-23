@@ -32,7 +32,7 @@ export const DEFAULTS = {
   textFill: "#222222",
   textContent: "Text",
   duplicateOffset: 24,
-  exportPattern: "{name}@{scale}x.{ext}",
+  exportPattern: "{name}@{size}.{ext}",
   nodeNames: {
     rect: "Rectangle",
     ellipse: "Ellipse",

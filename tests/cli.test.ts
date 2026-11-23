@@ -32,11 +32,11 @@ describe("CLI", () => {
     const png1 = path.join(path.dirname(file), "out-1.png");
     const png2 = path.join(path.dirname(file), "out-2.png");
     const svgPath = path.join(path.dirname(file), "out.svg");
-    const r1 = JSON.parse((await runCli(["export-png", file, "--out", png1, "--scale", "1"])).stdout) as {
+    const r1 = JSON.parse((await runCli(["export-png", file, "--out", png1, "--size", "1x"])).stdout) as {
       width: number;
       height: number;
     };
-    const r2 = JSON.parse((await runCli(["export-png", file, "--out", png2, "--scale", "2"])).stdout) as {
+    const r2 = JSON.parse((await runCli(["export-png", file, "--out", png2, "--size", "2x"])).stdout) as {
       width: number;
       height: number;
     };
@@ -153,7 +153,7 @@ describe("CLI", () => {
     await runCli(["add-node", file, "--type", "ellipse", "--x", "80", "--y", "80", "--width", "352", "--height", "352", "--fill", "#3b82f6"]);
     const outDir = path.join(path.dirname(file), "batch");
     const batch = JSON.parse(
-      (await runCli(["export-all", file, "--out-dir", outDir, "--formats", "png,svg", "--scales", "1,2", "--transparent"])).stdout,
+      (await runCli(["export-all", file, "--out-dir", outDir, "--formats", "png,svg", "--sizes", "1x,2x", "--transparent"])).stdout,
     ) as { files: Array<{ outPath: string }> };
     expect(batch.files).toHaveLength(3);
   });
