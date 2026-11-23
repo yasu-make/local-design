@@ -138,7 +138,7 @@ test("replace confirmation and missing system dialog", async ({ page }) => {
   await expect(page.getByTestId("export-confirm")).toBeDisabled();
 });
 
-test("sidebar export crops a selected icon and reports its size", async ({ page }) => {
+test("sidebar export crops a selected icon and reports its size", async ({ page }, testInfo) => {
   const seeded = addNodes(
     createEmptyDocument({ name: "Poster", frame: { name: "Board", width: 512, height: 512, fill: "#eeeeee" } }),
     [{ type: "rect", name: "Icon", x: 80, y: 120, width: 100, height: 80, fill: "#111111" }],
@@ -175,6 +175,5 @@ test("sidebar export crops a selected icon and reports its size", async ({ page 
   await page.getByTestId("export-sidebar-export").click();
   await expect(page.getByTestId("status-text")).toHaveText(/Exported/);
 
-  await mkdir("/opt/cursor/artifacts", { recursive: true });
-  await page.getByTestId("property-panel").screenshot({ path: "/opt/cursor/artifacts/sidebar_export.png" });
+  await page.getByTestId("property-panel").screenshot({ path: testInfo.outputPath("sidebar_export.png") });
 });
