@@ -101,7 +101,7 @@ npx tsx src/cli/index.ts open ./icon.design.json
 - `strokeAlign`: `inside` | `center`（既定）| `outside`
 - `strokeLineJoin`: `miter` | `round` | `bevel`、`strokeLineCap`: `butt` | `round` | `square`
 - `effects`（`blur` は SVG の `stdDeviation`）:
-  - `{ "type": "dropShadow", "x": 0, "y": 6, "blur": 8, "spread": 0, "color": "#000000", "opacity": 0.45 }`
+  - `{ "type": "dropShadow", "x": 0, "y": 6, "blur": 8, "spread": 0, "color": "#000000", "opacity": 0.45 }`（クリップグループでも付く。親にアウトラインがあるときはリングの外側に落ちる）
   - `{ "type": "outerGlow", "blur": 10, "spread": 2, "color": "#6EC8FF", "opacity": 0.85 }`
   - `{ "type": "innerShadow", "x": 0, "y": 4, "blur": 6, "color": "#000000", "opacity": 0.35 }`
   - `{ "type": "innerGlow", "blur": 8, "color": "#FFFFFF", "opacity": 0.55 }`
@@ -111,7 +111,7 @@ npx tsx src/cli/index.ts open ./icon.design.json
   - 幅・高さを省略したグループは中身から箱のサイズだけ決める。**グループの x/y や子の座標はずらさない**
   - `outline`: `{ "stroke": "#222222", "strokeWidth": 10, "strokeLineJoin": "round", "detail": false }` で各パーツの **外側リング**（穴は塗りつぶさない）。`detail: true` で接線のシーム（上に重なったパーツに隠れた辺は描かない）。`detailWidth` はシーム幅（省略時はアウトラインより細い）
   - `seam: false` は **シームだけ** 消す（外側アウトラインには残る）。`role: "decor"` はアウトラインもシームもシルエットも付かない。ハイライトだけ decor にする
-  - `clip: true` で **先頭の子が残りをクリップ**（先頭は描画しない）。クリップの外には一切描かない。アウトラインとシームはクリップした中身の上に描く。SVG の `clipPath` には図形だけを入れ、`<g>` は使わない
+  - `clip: true` で **先頭の子が残りをクリップ**（先頭は描画しない）。クリップの外には一切描かない。外側アウトラインは子の後ろ（重なったパーツのリングが前面に出ない）。シームは隠れていない辺だけ子の前。SVG の `clipPath` には図形だけを入れ、`<g>` は使わない
 - `add_nodes` で幅・高さを省略した group / path は **中身からサイズを決める**（既定の 120×80 で切らない）
 - `update_nodes` で path の `d` だけ変えると幅・高さを描画箱からやり直す。線の `x1..y2` も同様。`type` の変更はエラー
 - `boolean_op` の `radius` は各頂点を丸め、**元の外接箱に合わせる**（ギアの歯が一つの塊になったり、全体が縮んだりしない）

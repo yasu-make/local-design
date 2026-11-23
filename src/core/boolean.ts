@@ -439,14 +439,24 @@ function fillHoles(item: paper.PathItem): paper.PathItem {
   }
 }
 
-/** Exterior fill in the node's local space (no holes). Used for outer glow. */
+/** Exterior fill in the node's local space. `keepHoles` leaves subtractive loops (stars, rings). */
 export function filledExteriorPathData(
   node: DesignNode,
+  dilate = 0,
+  keepHoles = false,
 ): { d: string; x: number; y: number; width: number; height: number } | null {
   const item = pathItemFromNode(node, false, true);
   if (!item) return null;
   try {
-    return itemToGeometry(fillHoles(item));
+    let filled = keepHoles ? item : fillHoles(item);
+    if (dilate > 0) {
+      const ring = filled.outline({ width: dilate * 2, join: "round", cap: "round", insert: false });
+      const grown = filled.unite(ring);
+      filled.remove();
+      ring.remove();
+      filled = grown;
+    }
+    return itemToGeometry(filled);
   } catch {
     item.remove();
     return null;

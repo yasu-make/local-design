@@ -77,7 +77,13 @@ function innerShadowXml(
 }
 
 /** One filter: each effect reads SourceAlpha/SourceGraphic, outers behind, inners on top. */
-export function effectsFilterXml(id: string, effects: Effect[], width: number, height: number): string | null {
+export function effectsFilterXml(
+  id: string,
+  effects: Effect[],
+  width: number,
+  height: number,
+  paintSource = true,
+): string | null {
   if (!effects.length) return null;
   const pad = effectPad(effects);
   const region = filterRegion(width, height, pad);
@@ -107,7 +113,8 @@ export function effectsFilterXml(id: string, effects: Effect[], width: number, h
       inner.push(result);
     }
   }
-  const merge = [...outer, "SourceGraphic", ...inner]
+  const graphic = paintSource ? ["SourceGraphic"] : [];
+  const merge = [...outer, ...graphic, ...inner]
     .map((name) => `<feMergeNode in="${name}"/>`)
     .join("");
   if (layerBlur > 0) {

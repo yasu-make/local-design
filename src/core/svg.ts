@@ -5,6 +5,7 @@ import { browserImageHref, isDataUrl, isRemoteUrl } from "./image-href.js";
 import { clipElementForNode, clipPathShape, pathDBounds } from "./path-shape.js";
 import { hasPaint, isGradient, linearGradientCoords, normalizeStops } from "./paint.js";
 import {
+  contributesToOutline,
   exteriorRingPathData,
   filledExteriorPathData,
   isStructuralNode,
@@ -292,28 +293,54 @@ function clipPathXml(maskNode: DesignNode): string {
   return clipPathShape(maskNode, nodeTransformAttr(maskNode));
 }
 
-function renderOuterEffectLayers(ctx: SvgRenderContext, node: DesignNode, effects: Effect[]): string {
+function outlinePad(node: DesignNode): number {
+  if (node.type !== "group" || !node.outline || !hasPaint(node.outline.stroke) || node.outline.strokeWidth <= 0) {
+    return 0;
+  }
+  return node.outline.strokeWidth;
+}
+
+function renderOuterEffectLayers(
+  ctx: SvgRenderContext,
+  node: DesignNode,
+  effects: Effect[],
+  silhouettePad: number,
+): string {
   const outers = effects.filter(
     (effect): effect is Extract<Effect, { type: "outerGlow" | "dropShadow" }> =>
       effect.type === "outerGlow" || effect.type === "dropShadow",
   );
   if (outers.length === 0) return "";
-  const geom = filledExteriorPathData(node);
-  if (!geom) return "";
   return outers
     .map((effect) => {
+      const geom = filledExteriorPathData(node, silhouettePad, effect.type === "dropShadow");
+      if (!geom) return "";
       const id = ctx.uid(effect.type === "dropShadow" ? "sh" : "glow");
-      const xml = effectsFilterXml(id, [effect], Math.max(geom.width, node.width), Math.max(geom.height, node.height));
+      const xml = effectsFilterXml(
+        id,
+        [effect],
+        Math.max(geom.width, node.width),
+        Math.max(geom.height, node.height),
+        false,
+      );
       if (!xml) return "";
       ctx.defs.push(xml);
-      return `<g filter="url(#${id})"><path transform="translate(${geom.x} ${geom.y})" d="${escapeXml(geom.d)}" fill="#ffffff" fill-rule="nonzero"/></g>`;
+      const rule = effect.type === "dropShadow" ? "evenodd" : "nonzero";
+      return `<g filter="url(#${id})"><path transform="translate(${geom.x} ${geom.y})" d="${escapeXml(geom.d)}" fill="#ffffff" fill-rule="${rule}"/></g>`;
     })
     .join("");
 }
 
-function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolean): string {
+function renderNode(
+  ctx: SvgRenderContext,
+  node: DesignNode,
+  interactive: boolean,
+  ancestorOutlinePad = 0,
+): string {
   if (!node.visible) return "";
   const open = nodeGroupOpen(node, interactive);
+  const ownOutlinePad = outlinePad(node);
+  const effectPad = ancestorOutlinePad + ownOutlinePad;
   let body = "";
   switch (node.type) {
     case "rect":
@@ -348,10 +375,16 @@ function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolea
         ctx.defs.push(
           `<clipPath id="${clipId}" clipPathUnits="userSpaceOnUse">${clipPathXml(maskNode)}</clipPath>`,
         );
-        const clipped = rest.map((child) => renderNode(ctx, child, interactive)).join("");
-        body = `<g clip-path="url(#${clipId})">${clipped}</g>${ring}${detail}`;
+        const clipped = rest.map((child) => renderNode(ctx, child, interactive, 0)).join("");
+        // Outer ring stays behind children so covered sibling rings cannot show through.
+        // Clip the painted children (and inner seams) to the clip shape so nothing spills.
+        body = `${ring}<g clip-path="url(#${clipId})">${clipped}${detail}</g>`;
       } else {
-        body = `${node.children.map((child) => renderNode(ctx, child, interactive)).join("")}${ring}${detail}`;
+        body = `${ring}${node.children
+          .map((child) =>
+            renderNode(ctx, child, interactive, contributesToOutline(child) ? effectPad : 0),
+          )
+          .join("")}${detail}`;
       }
       break;
     }
@@ -362,7 +395,7 @@ function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolea
   }
   const extent = filterExtent(node);
   const effects = node.effects ?? [];
-  const outerXml = renderOuterEffectLayers(ctx, node, effects);
+  const outerXml = renderOuterEffectLayers(ctx, node, effects, effectPad);
   const restEffects = outerXml
     ? effects.filter((effect) => effect.type !== "outerGlow" && effect.type !== "dropShadow")
     : effects;
