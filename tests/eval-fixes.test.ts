@@ -1,7 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { PNG } from "pngjs";
-import { addNodes, createEmptyDocument, createNodeFromInput } from "../src/core/document.js";
+import {
+  addNodes,
+  booleanNodes,
+  createEmptyDocument,
+  createNodeFromInput,
+  groupNodes,
+  updateNodes,
+} from "../src/core/document.js";
 import { suggestKey } from "../src/core/keys.js";
 import {
   addNodesOp,
@@ -11,6 +18,7 @@ import {
 } from "../src/core/ops.js";
 import { exportDocumentPng } from "../src/core/png.js";
 import { compactValue, toMcpJson } from "../src/core/serialize.js";
+import { nodePivot } from "../src/core/transform.js";
 import { TOOL_DESCRIPTIONS } from "../src/mcp/descriptions.js";
 import { helpTopic } from "../src/mcp/help.js";
 import { diffPng, pngPixel, tempFile } from "./helpers.js";
@@ -112,6 +120,21 @@ describe("1: minimal editing responses", () => {
     expect(updated.nodes).toBeUndefined();
     expect(json.length).toBeLessThan(250);
     expect(JSON.parse(json).ids[0].id).toBe(added.ids[0].id);
+  });
+
+  it("returns only the patched node ids, not descendants", async () => {
+    const file = await tempFile("patch-ids.design.json");
+    await createDocumentFile(file, "P", { width: 80, height: 80, fill: "#ffffff" });
+    const added = await addNodesOp(file, [
+      {
+        type: "group",
+        children: [{ type: "rect", x: 4, y: 4, width: 10, height: 10, fill: "#ff0000" }],
+      },
+    ]);
+    const groupId = added.ids[0].id;
+    const updated = await updateNodesOp(file, [{ id: groupId, patch: { name: "Body" } }]);
+    expect(updated.ids).toEqual([{ id: groupId, parent: updated.ids[0].parent }]);
+    expect(updated.ids).toHaveLength(1);
   });
 });
 
@@ -237,6 +260,63 @@ describe("6-7: glass silhouette and seam:false", () => {
     expect(diffPng(giftSeams, giftPathOff).mismatch).toBeGreaterThan(0);
   });
 
+  it("draws a thick outline ring around a true hole in the union", () => {
+    const holeDoc = (outer: { x: number; y: number; width: number; height: number }, inner: { x: number; y: number; width: number; height: number }) => {
+      const added = addNodes(createEmptyDocument({ frame: { width: 160, height: 180, fill: "#ffffff" } }), [
+        { type: "ellipse", ...outer, fill: "#4A90D9" },
+        { type: "ellipse", ...inner, fill: "#00ff00" },
+      ]);
+      const loop = booleanNodes(added.document, [added.nodes[0].id, added.nodes[1].id], "subtract");
+      const grouped = groupNodes(loop.document, [loop.node.id]);
+      return updateNodes(grouped.document, [
+        {
+          id: grouped.group.id,
+          patch: { outline: { stroke: "#111111", strokeWidth: 12, strokeLineJoin: "round", detail: false } },
+        },
+      ]);
+    };
+    const samples = [
+      { name: "lock", outer: { x: 40, y: 12, width: 80, height: 90 }, inner: { x: 55, y: 28, width: 50, height: 58 }, hole: [80, 50] as const, ring: [62, 50] as const },
+      { name: "trophy", outer: { x: 8, y: 20, width: 56, height: 80 }, inner: { x: 22, y: 36, width: 28, height: 48 }, hole: [36, 60] as const, ring: [28, 60] as const },
+      { name: "bag", outer: { x: 40, y: 8, width: 80, height: 56 }, inner: { x: 55, y: 20, width: 50, height: 32 }, hole: [80, 36] as const, ring: [62, 36] as const },
+    ];
+    for (const sample of samples) {
+      const png = exportDocumentPng(holeDoc(sample.outer, sample.inner));
+      const hole = pngPixel(png, sample.hole[0], sample.hole[1]);
+      expect(hole.r + hole.g + hole.b, sample.name).toBeGreaterThan(600);
+      const ring = pngPixel(png, sample.ring[0], sample.ring[1]);
+      expect(ring.r, sample.name).toBeLessThan(50);
+      expect(ring.g, sample.name).toBeLessThan(50);
+      expect(ring.b, sample.name).toBeLessThan(50);
+    }
+  });
+
+  it("rotates a clip group around the unclipped content center", () => {
+    const doc = addNodes(createEmptyDocument({ frame: { width: 200, height: 200, fill: "#ffffff" } }), [
+      {
+        type: "group",
+        x: 20,
+        y: 20,
+        rotation: 90,
+        children: [
+          {
+            type: "group",
+            clip: true,
+            children: [
+              { type: "ellipse", x: 0, y: 0, width: 80, height: 80, fill: "#ffffff" },
+              { type: "rect", x: 0, y: 0, width: 80, height: 200, fill: "#111111" },
+            ],
+          },
+        ],
+      },
+    ]).document;
+    const png = exportDocumentPng(doc);
+    const moved = pngPixel(png, 120, 120);
+    expect(moved.r + moved.g + moved.b).toBeLessThan(80);
+    const unmoved = pngPixel(png, 60, 60);
+    expect(unmoved.r + unmoved.g + unmoved.b).toBeGreaterThan(600);
+  });
+
   it("warns when seam is patched but outline.detail is off", async () => {
     const file = await tempFile("seam-warn.design.json");
     await createDocumentFile(file, "S", { width: 200, height: 240, fill: "#ffffff" });
@@ -284,6 +364,29 @@ describe("8: content bounds after clip", () => {
     });
     expect(node.width).toBe(360);
     expect(node.height).toBe(360);
+  });
+
+  it("keeps rotation pivot on the unclipped content center", () => {
+    const node = createNodeFromInput({
+      type: "group",
+      rotation: 20,
+      scaleX: 1.1,
+      children: [
+        {
+          type: "group",
+          clip: true,
+          children: [
+            { type: "ellipse", x: 0, y: 0, width: 360, height: 360, fill: "#ffffff" },
+            { type: "rect", x: 0, y: 0, width: 460, height: 530, fill: "#111111" },
+          ],
+        },
+      ],
+    });
+    expect(node.width).toBe(360);
+    expect(node.height).toBe(360);
+    const pivot = nodePivot(node);
+    expect(pivot.x).toBeCloseTo(230);
+    expect(pivot.y).toBeCloseTo(265);
   });
 
   it("does not warn that a small decor highlight is the largest child", async () => {

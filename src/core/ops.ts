@@ -162,7 +162,7 @@ export async function updateNodesOp(
     const nodes = updates
       .map((item) => findNode(document, item.id))
       .filter((node): node is DesignNode => Boolean(node));
-    const ids = nodes.flatMap((node) => collectEditIds([node], locationParentId(document, node.id)));
+    const ids = nodes.map((node) => ({ id: node.id, parent: locationParentId(document, node.id) }));
     const warnings = [...collectNodeWarnings(nodes), ...seamPatchWarnings(document, updates)];
     const result: EditResult = returnMode === "full" ? { ids, warnings, nodes } : { ids, warnings };
     return { document, result };

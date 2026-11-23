@@ -117,9 +117,9 @@ npx tsx src/cli/index.ts open ./icon.design.json
   - `{ "type": "innerGlow", "blur": 8, "color": "#FFFFFF", "opacity": 0.55 }`
   - `{ "type": "layerBlur", "blur": 4 }`
 - グループ:
-  - `rotation` / `scaleX` / `scaleY` は子全体の変換。回転・拡縮の中心は **中身の中心**（パス `d` の箱、子の座標を含む。`pivotX` `pivotY` で明示可）
+  - `rotation` / `scaleX` / `scaleY` は子全体の変換。回転・拡縮の中心は **中身の中心**（パス `d` の箱、クリップを無視した子の座標を含む。`pivotX` `pivotY` で明示可）。`get_node` / `list_nodes` とレイアウト警告の箱だけクリップ後
   - 幅・高さを省略したグループは中身から箱のサイズだけ決める。**グループの x/y や子の座標はずらさない**
-  - `outline`: `{ "stroke": "#222222", "strokeWidth": 10, "strokeLineJoin": "round", "detail": false }` で、見える本体の **合成シルエットの外側リングだけ**（内側のパーツ境界は塗らない。半透明のガラス越しに内側リングが出ない）。穴は塗りつぶさない。`detail: true` で接線のシーム（上に重なったパーツに隠れた辺は描かない）。`detailWidth` はシーム幅（省略時はアウトラインより細い）
+  - `outline`: `{ "stroke": "#222222", "strokeWidth": 10, "strokeLineJoin": "round", "detail": false }` で、見える本体の **合成シルエットの外側リング**（子同士の重なりでできた内部境界は塗らない。半透明のガラス越しに内側の本体リングが出ない）。合成シルエットの **本当の穴**（錠前のツル、取っ手）の周りには太いリングを残す。`detail: true` で接線のシーム（上に重なったパーツに隠れた辺は描かない）。`detailWidth` はシーム幅（省略時はアウトラインより細い）
   - `seam: false` はグループでもパスでも **そのパーツのシームだけ** 消す（外側アウトラインには残る）。親の `outline.detail` がオフならシームはもともと出ないので、`update_nodes` は `seam_no_effect` を返す。`role: "decor"` はアウトラインもシームもシルエットも付かない。ハイライトだけ decor にする
   - `clip: true` で **先頭の子が残りをクリップ**（先頭は描画しない）。クリップの外には一切描かない。外側アウトラインは子の後ろ（重なったパーツのリングが前面に出ない）。シームは隠れていない辺だけ子の前。SVG の `clipPath` には図形だけを入れ、`<g>` は使わない
 - `add_nodes` で幅・高さを省略した group / path は **中身の描画箱からサイズを決める**（原点からの最大座標ではない。クリップグループはマスク後の箱）。既定の 120×80 で切らない

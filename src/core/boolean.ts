@@ -523,10 +523,39 @@ function geometryFromRing(ring: paper.PathItem | null): {
   }
 }
 
+function holeItems(sil: paper.PathItem): paper.PathItem[] {
+  const s = getScope();
+  if (!(sil instanceof s.CompoundPath) || sil.children.length < 2) return [];
+  const parts = [...sil.children] as paper.Path[];
+  parts.sort((a, b) => Math.abs(b.area) - Math.abs(a.area));
+  return parts.slice(1).map((part) => part.clone({ insert: false }) as paper.PathItem);
+}
+
+function subtractItems(base: paper.PathItem, cutters: paper.PathItem[]): paper.PathItem {
+  let result = base;
+  for (const cutter of cutters) {
+    try {
+      const next = result.subtract(cutter);
+      result.remove();
+      cutter.remove();
+      result = next;
+    } catch {
+      cutter.remove();
+    }
+  }
+  return result;
+}
+
+function cloneItem(item: paper.PathItem): paper.PathItem {
+  return item.clone({ insert: false }) as paper.PathItem;
+}
+
 /**
- * Filled ring just outside the union silhouette of outline contributors.
- * Holes are filled first so the ring cannot paint inside the silhouette
- * (including through translucent parts). Inner part edges use outline.detail.
+ * Filled ring just outside each outline contributor, including around that
+ * child's holes (lock shackle, trophy handle, overlapping loops).
+ * Other children's filled interiors are subtracted so overlapping siblings
+ * (translucent glass over an inner body) do not show an interior ring.
+ * Other children's holes are punched so one loop cannot paint into another.
  */
 export function exteriorRingPathData(
   nodes: DesignNode[],
@@ -536,11 +565,40 @@ export function exteriorRingPathData(
   clip = false,
 ): Array<{ d: string; x: number; y: number; width: number; height: number }> {
   if (strokeWidth <= 0) return [];
-  const sil = silhouetteItem(nodes, clip);
-  if (!sil) return [];
-  const source = fillHoles(sil);
-  const geom = geometryFromRing(ringAroundItem(source, strokeWidth, join, cap));
-  return geom ? [geom] : [];
+  if (clip) {
+    const sil = silhouetteItem(nodes, true);
+    if (!sil) return [];
+    const geom = geometryFromRing(ringAroundItem(sil, strokeWidth, join, cap));
+    return geom ? [geom] : [];
+  }
+  const kids = nodes.filter(contributesToOutline);
+  const sils = kids
+    .map((kid) => pathItemFromNode(kid, true))
+    .filter((item): item is paper.PathItem => Boolean(item));
+  const holeSets = sils.map((sil) => holeItems(sil));
+  const filled = sils.map((sil) => fillHoles(cloneItem(sil)));
+  const rings: Array<{ d: string; x: number; y: number; width: number; height: number }> = [];
+  for (let index = 0; index < sils.length; index += 1) {
+    const otherFilled = filled.flatMap((item, filledIndex) => (filledIndex === index ? [] : [cloneItem(item)]));
+    const othersHoles = holeSets.flatMap((holes, holeIndex) =>
+      holeIndex === index ? [] : holes.map((hole) => cloneItem(hole)),
+    );
+    let ring = ringAroundItem(sils[index], strokeWidth, join, cap);
+    if (!ring) {
+      for (const item of otherFilled) item.remove();
+      for (const hole of othersHoles) hole.remove();
+      continue;
+    }
+    if (otherFilled.length > 0) ring = subtractItems(ring, otherFilled);
+    if (othersHoles.length > 0) ring = subtractItems(ring, othersHoles);
+    const geom = geometryFromRing(ring);
+    if (geom) rings.push(geom);
+  }
+  for (const item of filled) item.remove();
+  for (const holes of holeSets) {
+    for (const hole of holes) hole.remove();
+  }
+  return rings;
 }
 
 export { pathDBounds } from "./path-shape.js";

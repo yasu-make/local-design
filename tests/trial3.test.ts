@@ -203,7 +203,7 @@ describe("trial3 7: response quirks, zero arcs, clip stroke", () => {
     const groupId = added.ids[0].id;
     const updated = await updateNodesOp(file, [{ id: groupId, patch: { name: "Body" } }]);
     expect(updated.nodes).toBeUndefined();
-    expect(updated.ids[0].id).toBe(groupId);
+    expect(updated.ids.map((item) => item.id)).toEqual([groupId]);
     const full = await updateNodesOp(file, [{ id: groupId, patch: { name: "Body" } }], "full");
     const node = full.nodes?.[0];
     expect(node && "children" in node ? node.children : undefined).toHaveLength(2);
