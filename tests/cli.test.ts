@@ -210,7 +210,8 @@ describe("CLI", () => {
     expect(few.nodes[0]?.type).toBe("group");
     const fewPalette = new Set(few.nodes[0].children.map((child) => child.fill));
     expect(fewPalette.size).toBe(3);
-    expect(few.nodes[0].children.length).toBe(3);
+    // Stacked VTracer may emit more than one path per fill; Colors caps unique fills.
+    expect(few.nodes[0].children.length).toBeGreaterThanOrEqual(fewPalette.size);
 
     const fileMany = await tempFile("cli-colors-many.design.json");
     await runCli(["create", fileMany, "--name", "Stripes", "--width", "64", "--height", "16", "--fill", "none"]);

@@ -41,6 +41,7 @@
     "@fontsource/inter": "^5.3.0",
     "@modelcontextprotocol/sdk": "^1.22.0",
     "@resvg/resvg-js": "^2.6.2",
+    "@visioncortex/vtracer": "^1.0.0-alpha.4",
     "chokidar": "^4.0.3",
     "express": "^5.1.0",
     "fast-xml-parser": "^5.2.5",

@@ -302,14 +302,14 @@ export function cropPng(png: Buffer, x: number, y: number, cropWidth: number, cr
   return PNG.sync.write(dst);
 }
 
-export function sideBySide(left: Buffer, right: Buffer): Buffer {
-  const a = PNG.sync.read(left);
-  const b = PNG.sync.read(right);
-  const width = a.width + b.width;
-  const height = Math.max(a.height, b.height);
+export function sideBySide(...pngs: Buffer[]): Buffer {
+  const images = pngs.map((png) => PNG.sync.read(png));
+  const width = images.reduce((sum, img) => sum + img.width, 0);
+  const height = Math.max(...images.map((img) => img.height));
   const dst = new PNG({ width, height, colorType: 6 });
   dst.data.fill(0);
-  const blit = (src: PNG, dx: number) => {
+  let dx = 0;
+  for (const src of images) {
     for (let y = 0; y < src.height; y += 1) {
       for (let x = 0; x < src.width; x += 1) {
         const si = (y * src.width + x) * 4;
@@ -320,9 +320,8 @@ export function sideBySide(left: Buffer, right: Buffer): Buffer {
         dst.data[di + 3] = src.data[si + 3];
       }
     }
-  };
-  blit(a, 0);
-  blit(b, a.width);
+    dx += src.width;
+  }
   return PNG.sync.write(dst);
 }
 
