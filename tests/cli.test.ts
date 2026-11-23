@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { XMLParser } from "fast-xml-parser";
 import { describe, expect, it } from "vitest";
-import { pngPixel, readPngSize, runCli, tempFile, TINY_RED_PNG } from "./helpers.js";
+import { pngDataUrl, pngPixel, readPngSize, runCli, stripePng, tempFile, TINY_RED_PNG } from "./helpers.js";
 
 describe("CLI", () => {
   it("creates a document, adds shapes and text, and exports PNG/SVG", async () => {
@@ -193,6 +193,39 @@ describe("CLI", () => {
     expect(after.name).toMatch(/\(vector\)/);
     expect(after.children.length).toBeGreaterThanOrEqual(1);
     expect(after.children.every((child) => child.type === "path")).toBe(true);
+  });
+
+  it("honors --colors by changing the palette size", async () => {
+    const src = pngDataUrl(stripePng(8));
+    const file = await tempFile("cli-colors.design.json");
+    await runCli(["create", file, "--name", "Stripes", "--width", "64", "--height", "16", "--fill", "none"]);
+    await runCli(["add-node", file, "--type", "image", "--src", src, "--width", "64", "--height", "16"]);
+    const nodes = JSON.parse((await runCli(["list-nodes", file])).stdout) as Array<{ id: string; type: string }>;
+    const image = nodes.find((node) => node.type === "image");
+    if (!image) throw new Error("image missing");
+
+    const few = JSON.parse(
+      (await runCli(["vectorize", file, "--node", image.id, "--colors", "3", "--detail", "8", "--return", "full"])).stdout,
+    ) as { nodes: Array<{ type: string; children: Array<{ fill: string }> }> };
+    expect(few.nodes[0]?.type).toBe("group");
+    const fewPalette = new Set(few.nodes[0].children.map((child) => child.fill));
+    expect(fewPalette.size).toBe(3);
+    expect(few.nodes[0].children.length).toBe(3);
+
+    const fileMany = await tempFile("cli-colors-many.design.json");
+    await runCli(["create", fileMany, "--name", "Stripes", "--width", "64", "--height", "16", "--fill", "none"]);
+    await runCli(["add-node", fileMany, "--type", "image", "--src", src, "--width", "64", "--height", "16"]);
+    const nodesMany = JSON.parse((await runCli(["list-nodes", fileMany])).stdout) as Array<{ id: string; type: string }>;
+    const imageMany = nodesMany.find((node) => node.type === "image");
+    if (!imageMany) throw new Error("image missing");
+    const many = JSON.parse(
+      (
+        await runCli(["vectorize", fileMany, "--node", imageMany.id, "--colors=8", "--detail=8", "--return", "full"])
+      ).stdout,
+    ) as { nodes: Array<{ type: string; children: Array<{ fill: string }> }> };
+    const manyPalette = new Set(many.nodes[0].children.map((child) => child.fill));
+    expect(manyPalette.size).toBeGreaterThan(fewPalette.size);
+    expect(manyPalette.size).toBe(8);
   });
 
   it("reorders nodes via CLI", async () => {

@@ -20,12 +20,57 @@ interface Rgba {
   a: number;
 }
 
+interface Lab {
+  L: number;
+  a: number;
+  b: number;
+}
+
 interface Point {
   x: number;
   y: number;
 }
 
-const ALPHA_CUTOFF = 1;
+interface ColorBin {
+  r: number;
+  g: number;
+  b: number;
+  L: number;
+  a: number;
+  bLab: number;
+  n: number;
+}
+
+interface BinBox {
+  bins: ColorBin[];
+  n: number;
+  min: Lab;
+  max: Lab;
+}
+
+/** Below this alpha the pixel is treated as empty. */
+const ALPHA_CLEAR = 28;
+/** At/above this alpha the pixel votes for the palette. */
+const ALPHA_SOLID = 176;
+const EDGE_LABEL = -2;
+const EMPTY_LABEL = -1;
+const MAX_TRACE_SIDE = 640;
+const NEIGHBOR4: Array<[number, number]> = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
+const NEIGHBOR8: Array<[number, number]> = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [1, 1],
+  [1, -1],
+  [-1, 1],
+  [-1, -1],
+];
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -41,8 +86,30 @@ export function rgbaToHex(color: Rgba): string {
   return `${rgb}${hexByte(color.a)}`;
 }
 
-function colorKey(color: Rgba): number {
-  return ((color.r & 255) << 24) | ((color.g & 255) << 16) | ((color.b & 255) << 8) | (color.a & 255);
+function srgbToLinear(channel: number): number {
+  const s = channel / 255;
+  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+}
+
+function rgbToLab(r: number, g: number, b: number): Lab {
+  const R = srgbToLinear(r);
+  const G = srgbToLinear(g);
+  const B = srgbToLinear(b);
+  const x = R * 0.4124564 + G * 0.3575761 + B * 0.1804375;
+  const y = R * 0.2126729 + G * 0.7151522 + B * 0.072175;
+  const z = R * 0.0193339 + G * 0.119192 + B * 0.9503041;
+  const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  const fx = f(x / 0.95047);
+  const fy = f(y);
+  const fz = f(z / 1.08883);
+  return { L: 116 * fy - 16, a: 500 * (fx - fy), b: 200 * (fy - fz) };
+}
+
+function labDistance(a: Lab, b: Lab): number {
+  const dL = a.L - b.L;
+  const da = a.a - b.a;
+  const db = a.b - b.b;
+  return dL * dL + da * da + db * db;
 }
 
 function pixelAt(image: RgbaImage, x: number, y: number): Rgba {
@@ -50,120 +117,149 @@ function pixelAt(image: RgbaImage, x: number, y: number): Rgba {
   return { r: image.data[i], g: image.data[i + 1], b: image.data[i + 2], a: image.data[i + 3] };
 }
 
-function colorDistance(a: Rgba, b: Rgba): number {
-  const dr = a.r - b.r;
-  const dg = a.g - b.g;
-  const db = a.b - b.b;
-  const da = a.a - b.a;
-  return dr * dr + dg * dg + db * db + da * da;
+function packedRgb(r: number, g: number, b: number): number {
+  return ((r & 255) << 16) | ((g & 255) << 8) | (b & 255);
 }
 
-function collectOpaque(image: RgbaImage): Rgba[] {
-  const pixels: Rgba[] = [];
+function uniqueSolidColors(image: RgbaImage, minAlpha: number): Rgba[] {
+  const seen = new Set<number>();
+  const palette: Rgba[] = [];
   for (let y = 0; y < image.height; y += 1) {
     for (let x = 0; x < image.width; x += 1) {
       const color = pixelAt(image, x, y);
-      if (color.a < ALPHA_CUTOFF) continue;
-      pixels.push(color);
+      if (color.a < minAlpha) continue;
+      const key = packedRgb(color.r, color.g, color.b);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      palette.push({ r: color.r, g: color.g, b: color.b, a: 255 });
     }
-  }
-  return pixels;
-}
-
-function uniquePalette(pixels: Rgba[]): Rgba[] {
-  const seen = new Set<number>();
-  const palette: Rgba[] = [];
-  for (const color of pixels) {
-    const key = colorKey(color);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    palette.push(color);
   }
   return palette;
 }
 
-interface Box {
-  pixels: Rgba[];
-  min: Rgba;
-  max: Rgba;
-}
-
-function boundsOf(pixels: Rgba[]): { min: Rgba; max: Rgba } {
-  const min = { r: 255, g: 255, b: 255, a: 255 };
-  const max = { r: 0, g: 0, b: 0, a: 0 };
-  for (const color of pixels) {
-    min.r = Math.min(min.r, color.r);
-    min.g = Math.min(min.g, color.g);
-    min.b = Math.min(min.b, color.b);
-    max.r = Math.max(max.r, color.r);
-    max.g = Math.max(max.g, color.g);
-    max.b = Math.max(max.b, color.b);
+function collectBins(image: RgbaImage, minAlpha: number): ColorBin[] {
+  const bins = new Map<number, ColorBin>();
+  for (let y = 0; y < image.height; y += 1) {
+    for (let x = 0; x < image.width; x += 1) {
+      const color = pixelAt(image, x, y);
+      if (color.a < minAlpha) continue;
+      const key = ((color.r >> 3) << 10) | ((color.g >> 3) << 5) | (color.b >> 3);
+      const existing = bins.get(key);
+      if (existing) {
+        existing.r += color.r;
+        existing.g += color.g;
+        existing.b += color.b;
+        existing.n += 1;
+      } else {
+        bins.set(key, { r: color.r, g: color.g, b: color.b, L: 0, a: 0, bLab: 0, n: 1 });
+      }
+    }
   }
-  return { min, max };
+  const out: ColorBin[] = [];
+  for (const bin of bins.values()) {
+    const r = bin.r / bin.n;
+    const g = bin.g / bin.n;
+    const b = bin.b / bin.n;
+    const lab = rgbToLab(r, g, b);
+    out.push({ r, g, b, L: lab.L, a: lab.a, bLab: lab.b, n: bin.n });
+  }
+  return out;
 }
 
-function splitChannel(box: Box): "r" | "g" | "b" {
-  const dr = box.max.r - box.min.r;
-  const dg = box.max.g - box.min.g;
+function labOfBin(bin: ColorBin): Lab {
+  return { L: bin.L, a: bin.a, b: bin.bLab };
+}
+
+function boundsOfBins(bins: ColorBin[]): { min: Lab; max: Lab; n: number } {
+  const min = { L: Infinity, a: Infinity, b: Infinity };
+  const max = { L: -Infinity, a: -Infinity, b: -Infinity };
+  let n = 0;
+  for (const bin of bins) {
+    n += bin.n;
+    min.L = Math.min(min.L, bin.L);
+    min.a = Math.min(min.a, bin.a);
+    min.b = Math.min(min.b, bin.bLab);
+    max.L = Math.max(max.L, bin.L);
+    max.a = Math.max(max.a, bin.a);
+    max.b = Math.max(max.b, bin.bLab);
+  }
+  return { min, max, n };
+}
+
+function splitLabChannel(box: BinBox): keyof Lab {
+  const dL = box.max.L - box.min.L;
+  const da = box.max.a - box.min.a;
   const db = box.max.b - box.min.b;
-  if (dr >= dg && dr >= db) return "r";
-  if (dg >= db) return "g";
+  if (dL >= da && dL >= db) return "L";
+  if (da >= db) return "a";
   return "b";
 }
 
-function averageColor(pixels: Rgba[]): Rgba {
-  if (pixels.length === 0) return { r: 0, g: 0, b: 0, a: 255 };
+function binChannel(bin: ColorBin, channel: keyof Lab): number {
+  if (channel === "L") return bin.L;
+  if (channel === "a") return bin.a;
+  return bin.bLab;
+}
+
+function averageBinColor(bins: ColorBin[]): Rgba {
   let r = 0;
   let g = 0;
   let b = 0;
-  for (const color of pixels) {
-    r += color.r;
-    g += color.g;
-    b += color.b;
+  let n = 0;
+  for (const bin of bins) {
+    r += bin.r * bin.n;
+    g += bin.g * bin.n;
+    b += bin.b * bin.n;
+    n += bin.n;
   }
-  const n = pixels.length;
+  if (n === 0) return { r: 0, g: 0, b: 0, a: 255 };
   return { r: Math.round(r / n), g: Math.round(g / n), b: Math.round(b / n), a: 255 };
 }
 
-function medianCut(pixels: Rgba[], count: number): Rgba[] {
-  if (pixels.length === 0) return [];
-  const unique = uniquePalette(pixels);
-  if (unique.length <= count) return unique;
-  const boxes: Box[] = [{ pixels, ...boundsOf(pixels) }];
+function medianCutBins(bins: ColorBin[], count: number): Rgba[] {
+  if (bins.length === 0) return [];
+  if (bins.length <= count) return bins.map((bin) => averageBinColor([bin]));
+  const boxes: BinBox[] = [{ bins, ...boundsOfBins(bins) }];
   while (boxes.length < count) {
     let widest = 0;
     let widestRange = -1;
     for (let i = 0; i < boxes.length; i += 1) {
       const box = boxes[i];
-      const range = Math.max(box.max.r - box.min.r, box.max.g - box.min.g, box.max.b - box.min.b);
-      if (range > widestRange && box.pixels.length > 1) {
+      const range = Math.max(box.max.L - box.min.L, box.max.a - box.min.a, box.max.b - box.min.b);
+      if (range > widestRange && box.bins.length > 1) {
         widestRange = range;
         widest = i;
       }
     }
-    if (widestRange <= 0) break;
+    if (widestRange <= 0.5) break;
     const box = boxes[widest];
-    const channel = splitChannel(box);
-    const sorted = box.pixels.slice().sort((a, b) => a[channel] - b[channel]);
-    const mid = Math.max(1, Math.floor(sorted.length / 2));
-    const leftPixels = sorted.slice(0, mid);
-    const rightPixels = sorted.slice(mid);
-    if (rightPixels.length === 0) break;
-    boxes.splice(
-      widest,
-      1,
-      { pixels: leftPixels, ...boundsOf(leftPixels) },
-      { pixels: rightPixels, ...boundsOf(rightPixels) },
-    );
+    const channel = splitLabChannel(box);
+    const sorted = box.bins.slice().sort((a, b) => binChannel(a, channel) - binChannel(b, channel));
+    const half = box.n / 2;
+    let running = 0;
+    let mid = 1;
+    for (let i = 0; i < sorted.length - 1; i += 1) {
+      running += sorted[i].n;
+      mid = i + 1;
+      if (running >= half) break;
+    }
+    const leftBins = sorted.slice(0, mid);
+    const rightBins = sorted.slice(mid);
+    if (leftBins.length === 0 || rightBins.length === 0) break;
+    boxes.splice(widest, 1, { bins: leftBins, ...boundsOfBins(leftBins) }, { bins: rightBins, ...boundsOfBins(rightBins) });
   }
-  return boxes.map((box) => averageColor(box.pixels));
+  return boxes.map((box) => averageBinColor(box.bins));
 }
 
-function nearestIndex(palette: Rgba[], color: Rgba): number {
+function paletteLabs(palette: Rgba[]): Lab[] {
+  return palette.map((color) => rgbToLab(color.r, color.g, color.b));
+}
+
+function nearestPaletteIndex(labs: Lab[], lab: Lab): number {
   let best = 0;
   let bestDist = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < palette.length; i += 1) {
-    const dist = colorDistance(palette[i], color);
+  for (let i = 0; i < labs.length; i += 1) {
+    const dist = labDistance(labs[i], lab);
     if (dist < bestDist) {
       bestDist = dist;
       best = i;
@@ -172,18 +268,101 @@ function nearestIndex(palette: Rgba[], color: Rgba): number {
   return best;
 }
 
+function refinePalette(image: RgbaImage, palette: Rgba[], minAlpha: number, iterations: number): Rgba[] {
+  if (palette.length === 0) return palette;
+  let current = palette.map((color) => ({ ...color }));
+  for (let iter = 0; iter < iterations; iter += 1) {
+    const labs = paletteLabs(current);
+    const sums = current.map(() => ({ r: 0, g: 0, b: 0, n: 0 }));
+    for (let y = 0; y < image.height; y += 1) {
+      for (let x = 0; x < image.width; x += 1) {
+        const color = pixelAt(image, x, y);
+        if (color.a < minAlpha) continue;
+        const index = nearestPaletteIndex(labs, rgbToLab(color.r, color.g, color.b));
+        sums[index].r += color.r;
+        sums[index].g += color.g;
+        sums[index].b += color.b;
+        sums[index].n += 1;
+      }
+    }
+    current = current.map((color, index) => {
+      const sum = sums[index];
+      if (sum.n === 0) return color;
+      return {
+        r: Math.round(sum.r / sum.n),
+        g: Math.round(sum.g / sum.n),
+        b: Math.round(sum.b / sum.n),
+        a: 255,
+      };
+    });
+  }
+  return current;
+}
+
+function mergeCloseColors(palette: Rgba[], maxDeltaE: number): Rgba[] {
+  if (palette.length <= 1) return palette;
+  const colors = palette.map((color) => ({ ...color }));
+  let labs = paletteLabs(colors);
+  let merged = true;
+  while (merged && colors.length > 2) {
+    merged = false;
+    let bestI = 0;
+    let bestJ = 1;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < colors.length; i += 1) {
+      for (let j = i + 1; j < colors.length; j += 1) {
+        const dist = Math.sqrt(labDistance(labs[i], labs[j]));
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestI = i;
+          bestJ = j;
+        }
+      }
+    }
+    if (bestDist > maxDeltaE) break;
+    const a = colors[bestI];
+    const b = colors[bestJ];
+    colors[bestI] = {
+      r: Math.round((a.r + b.r) / 2),
+      g: Math.round((a.g + b.g) / 2),
+      b: Math.round((a.b + b.b) / 2),
+      a: 255,
+    };
+    colors.splice(bestJ, 1);
+    labs = paletteLabs(colors);
+    merged = true;
+  }
+  return colors;
+}
+
+function buildPalette(image: RgbaImage, colors: number): Rgba[] {
+  let solid = uniqueSolidColors(image, ALPHA_SOLID);
+  let sampleAlpha = ALPHA_SOLID;
+  if (solid.length === 0) {
+    solid = uniqueSolidColors(image, ALPHA_CLEAR);
+    sampleAlpha = ALPHA_CLEAR;
+  }
+  if (solid.length === 0) return [];
+  if (solid.length <= colors) return solid;
+  const bins = collectBins(image, sampleAlpha);
+  const cut = medianCutBins(bins, colors);
+  const refined = refinePalette(image, cut, sampleAlpha, 2);
+  return mergeCloseColors(refined, 4);
+}
+
 function cornerBackground(image: RgbaImage, palette: Rgba[]): number | null {
+  const labs = paletteLabs(palette);
   const samples = [
     pixelAt(image, 0, 0),
     pixelAt(image, image.width - 1, 0),
     pixelAt(image, 0, image.height - 1),
     pixelAt(image, image.width - 1, image.height - 1),
   ];
-  const opaque = samples.filter((color) => color.a >= ALPHA_CUTOFF);
+  const opaque = samples.filter((color) => color.a >= ALPHA_CLEAR);
   if (opaque.length === 0) return null;
   const votes = new Map<number, number>();
   for (const color of opaque) {
-    const index = nearestIndex(palette, color);
+    const index = nearestPaletteIndex(labs, rgbToLab(color.r, color.g, color.b));
     votes.set(index, (votes.get(index) ?? 0) + 1);
   }
   let winner = 0;
@@ -204,19 +383,192 @@ function downsample(image: RgbaImage, maxSide: number): RgbaImage {
   const width = Math.max(1, Math.round(image.width * scale));
   const height = Math.max(1, Math.round(image.height * scale));
   const data = new Uint8ClampedArray(width * height * 4);
+  const scaleX = image.width / width;
+  const scaleY = image.height / height;
   for (let y = 0; y < height; y += 1) {
-    const srcY = Math.min(image.height - 1, Math.round((y + 0.5) * (image.height / height) - 0.5));
+    const srcY0 = Math.floor(y * scaleY);
+    const srcY1 = Math.max(srcY0 + 1, Math.min(image.height, Math.round((y + 1) * scaleY)));
     for (let x = 0; x < width; x += 1) {
-      const srcX = Math.min(image.width - 1, Math.round((x + 0.5) * (image.width / width) - 0.5));
-      const src = (srcY * image.width + srcX) * 4;
+      const srcX0 = Math.floor(x * scaleX);
+      const srcX1 = Math.max(srcX0 + 1, Math.min(image.width, Math.round((x + 1) * scaleX)));
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let a = 0;
+      let n = 0;
+      for (let sy = srcY0; sy < srcY1; sy += 1) {
+        for (let sx = srcX0; sx < srcX1; sx += 1) {
+          const src = (sy * image.width + sx) * 4;
+          const pa = image.data[src + 3];
+          r += image.data[src] * pa;
+          g += image.data[src + 1] * pa;
+          b += image.data[src + 2] * pa;
+          a += pa;
+          n += 1;
+        }
+      }
       const dst = (y * width + x) * 4;
-      data[dst] = image.data[src];
-      data[dst + 1] = image.data[src + 1];
-      data[dst + 2] = image.data[src + 2];
-      data[dst + 3] = image.data[src + 3];
+      if (a <= 0) {
+        data[dst + 3] = 0;
+        continue;
+      }
+      data[dst] = Math.round(r / a);
+      data[dst + 1] = Math.round(g / a);
+      data[dst + 2] = Math.round(b / a);
+      data[dst + 3] = Math.round(a / n);
     }
   }
   return { width, height, data };
+}
+
+function classifyPixels(image: RgbaImage, palette: Rgba[], skip: number | null): Int16Array {
+  const labs = paletteLabs(palette);
+  const labels = new Int16Array(image.width * image.height);
+  for (let y = 0; y < image.height; y += 1) {
+    for (let x = 0; x < image.width; x += 1) {
+      const i = y * image.width + x;
+      const color = pixelAt(image, x, y);
+      if (color.a < ALPHA_CLEAR) {
+        labels[i] = EMPTY_LABEL;
+        continue;
+      }
+      if (color.a < ALPHA_SOLID) {
+        labels[i] = EDGE_LABEL;
+        continue;
+      }
+      const index = nearestPaletteIndex(labs, rgbToLab(color.r, color.g, color.b));
+      labels[i] = skip !== null && index === skip ? EMPTY_LABEL : index;
+    }
+  }
+  return labels;
+}
+
+function assignEdgePixels(image: RgbaImage, labels: Int16Array, palette: Rgba[], skip: number | null): void {
+  const labs = paletteLabs(palette);
+  const { width, height } = image;
+  for (let pass = 0; pass < 10; pass += 1) {
+    const next = labels.slice();
+    let changed = 0;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = y * width + x;
+        if (labels[i] !== EDGE_LABEL) continue;
+        const color = pixelAt(image, x, y);
+        const lab = rgbToLab(color.r, color.g, color.b);
+        let best = EDGE_LABEL;
+        let bestDist = Number.POSITIVE_INFINITY;
+        for (const [dx, dy] of NEIGHBOR8) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const neighbor = labels[ny * width + nx];
+          if (neighbor < 0) continue;
+          const dist = labDistance(lab, labs[neighbor]);
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = neighbor;
+          }
+        }
+        if (best >= 0) {
+          next[i] = best;
+          changed += 1;
+        }
+      }
+    }
+    labels.set(next);
+    if (changed === 0) break;
+  }
+  for (let i = 0; i < labels.length; i += 1) {
+    if (labels[i] !== EDGE_LABEL) continue;
+    const color = pixelAt(image, i % width, (i / width) | 0);
+    if (color.a < 96) {
+      labels[i] = EMPTY_LABEL;
+      continue;
+    }
+    const index = nearestPaletteIndex(labs, rgbToLab(color.r, color.g, color.b));
+    labels[i] = skip !== null && index === skip ? EMPTY_LABEL : index;
+  }
+}
+
+function majorityNeighbor(
+  labels: Int16Array,
+  width: number,
+  height: number,
+  pixels: number[],
+  self: number,
+): number {
+  const votes = new Map<number, number>();
+  for (const index of pixels) {
+    const x = index % width;
+    const y = (index / width) | 0;
+    for (const [dx, dy] of NEIGHBOR4) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      const neighbor = labels[ny * width + nx];
+      if (neighbor === self) continue;
+      votes.set(neighbor, (votes.get(neighbor) ?? 0) + 1);
+    }
+  }
+  let best = EMPTY_LABEL;
+  let bestCount = 0;
+  for (const [label, count] of votes) {
+    const opaqueBias = label >= 0 ? 2 : 0;
+    const score = count + opaqueBias;
+    if (score > bestCount || (score === bestCount && label > best)) {
+      best = label;
+      bestCount = score;
+    }
+  }
+  return bestCount > 0 ? best : EMPTY_LABEL;
+}
+
+function removeSpeckles(labels: Int16Array, width: number, height: number, minArea: number): void {
+  for (let pass = 0; pass < 4; pass += 1) {
+    const seen = new Uint8Array(labels.length);
+    const qx = new Int32Array(labels.length);
+    const qy = new Int32Array(labels.length);
+    let changed = 0;
+    for (let start = 0; start < labels.length; start += 1) {
+      if (seen[start]) continue;
+      const self = labels[start];
+      let head = 0;
+      let tail = 1;
+      qx[0] = start % width;
+      qy[0] = (start / width) | 0;
+      seen[start] = 1;
+      const pixels: number[] = [];
+      let touchesBorder = false;
+      while (head < tail) {
+        const x = qx[head];
+        const y = qy[head];
+        head += 1;
+        const index = y * width + x;
+        pixels.push(index);
+        if (x === 0 || y === 0 || x === width - 1 || y === height - 1) touchesBorder = true;
+        for (const [dx, dy] of NEIGHBOR4) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const ni = ny * width + nx;
+          if (seen[ni] || labels[ni] !== self) continue;
+          seen[ni] = 1;
+          qx[tail] = nx;
+          qy[tail] = ny;
+          tail += 1;
+        }
+      }
+      const isHole = self === EMPTY_LABEL && !touchesBorder;
+      const isSpeck = self >= 0 && pixels.length < minArea;
+      const isInteriorDust = isHole && pixels.length < minArea;
+      if (!isSpeck && !isInteriorDust) continue;
+      const next = majorityNeighbor(labels, width, height, pixels, self);
+      if (next === self) continue;
+      for (const index of pixels) labels[index] = next;
+      changed += 1;
+    }
+    if (changed === 0) break;
+  }
 }
 
 function pointKey(x: number, y: number): number {
@@ -284,23 +636,6 @@ function stitchLoops(mask: Uint8Array, width: number, height: number): Point[][]
   return loops;
 }
 
-function collinear(a: Point, b: Point, c: Point): boolean {
-  return (b.x - a.x) * (c.y - a.y) === (b.y - a.y) * (c.x - a.x);
-}
-
-function collapseColinear(loop: Point[]): Point[] {
-  if (loop.length < 4) return loop;
-  const out: Point[] = [];
-  for (let i = 0; i < loop.length; i += 1) {
-    const prev = out.length === 0 ? loop[loop.length - 1] : out[out.length - 1];
-    const curr = loop[i];
-    const next = loop[(i + 1) % loop.length];
-    if (collinear(prev, curr, next)) continue;
-    out.push(curr);
-  }
-  return out.length >= 3 ? out : loop;
-}
-
 function perpendicularDistance(point: Point, start: Point, end: Point): number {
   const dx = end.x - start.x;
   const dy = end.y - start.y;
@@ -309,6 +644,19 @@ function perpendicularDistance(point: Point, start: Point, end: Point): number {
   const px = start.x + t * dx;
   const py = start.y + t * dy;
   return Math.hypot(point.x - px, point.y - py);
+}
+
+function collapseColinear(loop: Point[], tolerance: number): Point[] {
+  if (loop.length < 4) return loop;
+  const out: Point[] = [];
+  for (let i = 0; i < loop.length; i += 1) {
+    const prev = out.length === 0 ? loop[loop.length - 1] : out[out.length - 1];
+    const curr = loop[i];
+    const next = loop[(i + 1) % loop.length];
+    if (perpendicularDistance(curr, prev, next) <= tolerance) continue;
+    out.push(curr);
+  }
+  return out.length >= 3 ? out : loop;
 }
 
 function rdp(points: Point[], epsilon: number): Point[] {
@@ -329,15 +677,29 @@ function rdp(points: Point[], epsilon: number): Point[] {
   return [...left.slice(0, -1), ...right];
 }
 
+function loopArea(loop: Point[]): number {
+  let area = 0;
+  for (let i = 0; i < loop.length; i += 1) {
+    const curr = loop[i];
+    const next = loop[(i + 1) % loop.length];
+    area += curr.x * next.y - next.x * curr.y;
+  }
+  return Math.abs(area) / 2;
+}
+
 function simplifyLoop(loop: Point[], epsilon: number): Point[] {
-  const collapsed = collapseColinear(loop);
-  if (epsilon <= 0 || collapsed.length <= 4) return collapsed;
+  const collapsed = collapseColinear(loop, Math.max(0.35, epsilon * 0.25));
+  if (collapsed.length <= 3) return collapsed;
   const open = [...collapsed, collapsed[0]];
   const simplified = rdp(open, epsilon);
-  if (simplified.length >= 2 && simplified[0].x === simplified[simplified.length - 1].x && simplified[0].y === simplified[simplified.length - 1].y) {
+  if (
+    simplified.length >= 2 &&
+    simplified[0].x === simplified[simplified.length - 1].x &&
+    simplified[0].y === simplified[simplified.length - 1].y
+  ) {
     simplified.pop();
   }
-  const next = collapseColinear(simplified);
+  const next = collapseColinear(simplified, Math.max(0.35, epsilon * 0.25));
   return next.length >= 3 ? next : collapsed;
 }
 
@@ -359,8 +721,6 @@ function loopToPath(loop: Point[], scaleX: number, scaleY: number): string {
   return `${d} Z`;
 }
 
-const MAX_TRACE_SIDE = 1024;
-
 export function normalizeTraceOptions(options: TraceOptions = {}): {
   colors: number;
   detail: number;
@@ -380,31 +740,39 @@ export function normalizeTraceOptions(options: TraceOptions = {}): {
     colors,
     detail,
     removeBackground: Boolean(options.removeBackground),
-    epsilon: Math.max(0, 4 / detail - 0.5),
+    epsilon: Math.max(0.45, 5 / detail),
   };
 }
 
+function minSpeckleArea(width: number, height: number, detail: number, opaqueCount: number): number {
+  const scaled = Math.max(4, Math.round(width * height * 0.00022 * (5 / Math.max(detail, 0.2))));
+  const cap = Math.max(1, Math.floor(opaqueCount * 0.04));
+  return Math.max(1, Math.min(scaled, cap));
+}
+
 export function traceRgbaImage(image: RgbaImage, options: TraceOptions = {}): TraceLayer[] {
-  const { colors, removeBackground, epsilon } = normalizeTraceOptions(options);
+  const { colors, detail, removeBackground, epsilon } = normalizeTraceOptions(options);
   const source = downsample(image, MAX_TRACE_SIDE);
-  const opaque = collectOpaque(source);
-  if (opaque.length === 0) return [];
-  const palette = medianCut(opaque, colors);
+  const palette = buildPalette(source, colors);
+  if (palette.length === 0) return [];
   const skip = removeBackground ? cornerBackground(source, palette) : null;
+  const labels = classifyPixels(source, palette, skip);
+  assignEdgePixels(source, labels, palette, skip);
+  let opaqueCount = 0;
+  for (let i = 0; i < labels.length; i += 1) {
+    if (labels[i] >= 0) opaqueCount += 1;
+  }
+  if (opaqueCount === 0) return [];
+  removeSpeckles(labels, source.width, source.height, minSpeckleArea(source.width, source.height, detail, opaqueCount));
+
   const counts = new Array<number>(palette.length).fill(0);
-  const indices = new Int16Array(source.width * source.height);
-  indices.fill(-1);
-  for (let y = 0; y < source.height; y += 1) {
-    for (let x = 0; x < source.width; x += 1) {
-      const color = pixelAt(source, x, y);
-      if (color.a < ALPHA_CUTOFF) continue;
-      const index = nearestIndex(palette, color);
-      if (skip !== null && index === skip) continue;
-      indices[y * source.width + x] = index;
-      counts[index] += 1;
-    }
+  for (let i = 0; i < labels.length; i += 1) {
+    const index = labels[i];
+    if (index >= 0) counts[index] += 1;
   }
 
+  const scaleX = image.width / source.width;
+  const scaleY = image.height / source.height;
   const layers: TraceLayer[] = [];
   const order = palette
     .map((_, index) => index)
@@ -413,14 +781,14 @@ export function traceRgbaImage(image: RgbaImage, options: TraceOptions = {}): Tr
 
   for (const index of order) {
     const mask = new Uint8Array(source.width * source.height);
-    for (let i = 0; i < indices.length; i += 1) {
-      if (indices[i] === index) mask[i] = 1;
+    for (let i = 0; i < labels.length; i += 1) {
+      if (labels[i] === index) mask[i] = 1;
     }
     const loops = stitchLoops(mask, source.width, source.height)
       .map((loop) => simplifyLoop(loop, epsilon))
-      .filter((loop) => loop.length >= 3);
+      .filter((loop) => loop.length >= 3 && loopArea(loop) >= 0.5);
     if (loops.length === 0) continue;
-    const d = loops.map((loop) => loopToPath(loop, 1, 1)).join(" ");
+    const d = loops.map((loop) => loopToPath(loop, scaleX, scaleY)).join(" ");
     layers.push({ fill: rgbaToHex(palette[index]), d, pixels: counts[index] });
   }
   return layers;

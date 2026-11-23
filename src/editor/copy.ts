@@ -16,7 +16,7 @@ export const COPY = {
   vectorizing: "Vectorizing…",
   vectorized: "Vectorized",
   vectorizeFailed: "Vectorize failed. Try fewer colors or lower detail.",
-  vectorizeHelp: "Trace this bitmap into editable paths.",
+  vectorizeHelp: "Trace this bitmap into editable paths. Anti-aliased icons work; lower colors or detail for a simpler result.",
   vectorizeColors: "Colors",
   vectorizeDetail: "Detail",
   vectorizeRemoveBackground: "Remove background",

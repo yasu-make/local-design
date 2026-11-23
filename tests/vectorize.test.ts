@@ -1,26 +1,39 @@
-import { writeFile } from "node:fs/promises";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { API_TOKEN_HEADER } from "../src/constants.js";
 import { firstFrame } from "../src/core/document.js";
 import { AssetPathError } from "../src/core/images.js";
-import { addNodesOp, createDocumentFile, exportPngOp, openDocumentFile, vectorizeImageOp } from "../src/core/ops.js";
+import {
+  addNodesOp,
+  createDocumentFile,
+  exportPngOp,
+  openDocumentFile,
+  VECTORIZE_MAX_PATH_CHARS,
+  VECTORIZE_MAX_PATHS,
+  VECTORIZE_MAX_SUBPATHS,
+  vectorizeImageOp,
+  vectorizeLayerStats,
+} from "../src/core/ops.js";
 import { decodeImageBytes } from "../src/core/raster.js";
 import { VectorizeSizeError } from "../src/core/vectorize.js";
 import type { GroupNode, PathNode } from "../src/core/types.js";
 import {
   apiFetch,
-  checkerboardPng,
   diffPng,
   flatIconPng,
   listenApi,
   pngDataUrl,
   pngPixel,
+  ROOT,
   rgbaPng,
   tempDir,
   tempFile,
+  tiledCheckerPng,
   TINY_RED_PNG,
 } from "./helpers.js";
+
+const SAMPLE_ICONS = ["coin", "effects", "energy", "gem", "gradients", "heart", "shine", "star"] as const;
 
 async function iconDoc(src: string, extra?: { x?: number; y?: number; width?: number; height?: number; rotation?: number }) {
   const file = await tempFile("vectorize.design.json");
@@ -77,7 +90,6 @@ describe("vectorizeImageOp", () => {
     expect(Math.abs(node.height - image.height)).toBeLessThanOrEqual(1);
 
     await exportPngOp(file, afterPath, { transparent: true });
-    const { readFile } = await import("node:fs/promises");
     const diff = diffPng(await readFile(beforePath), await readFile(afterPath));
     // pixelmatch threshold 0.1; anti-aliased path edges are ignored by default
     expect(
@@ -124,8 +136,8 @@ describe("vectorizeImageOp", () => {
   });
 
   it("fails cleanly when the result is too large", async () => {
-    const bytes = checkerboardPng(40);
-    const { file, image } = await iconDoc(pngDataUrl(bytes), { x: 0, y: 0, width: 40, height: 40 });
+    const bytes = tiledCheckerPng(30, 3);
+    const { file, image } = await iconDoc(pngDataUrl(bytes), { x: 0, y: 0, width: 90, height: 90 });
     await expect(vectorizeImageOp(file, image.id, { colors: 2, detail: 20 })).rejects.toThrow(VectorizeSizeError);
     await expect(vectorizeImageOp(file, image.id, { colors: 2, detail: 20 })).rejects.toThrow(
       /too large|fewer colors or lower detail/i,
@@ -157,6 +169,112 @@ describe("vectorizeImageOp", () => {
     const fills = group.children.map((child) => (child as PathNode).fill);
     expect(fills).not.toContain("#ffffff");
     expect(fills.some((fill) => fill === "#e03131")).toBe(true);
+  });
+});
+
+function groupPathStats(group: GroupNode): { paths: number; subpaths: number; chars: number } {
+  return vectorizeLayerStats(
+    group.children.map((child) => ({ d: child.type === "path" ? child.d : "" })),
+  );
+}
+
+async function sampleIconDoc(name: string) {
+  const srcFile = path.join(ROOT, "docs/samples", `${name}@2x.png`);
+  const bytes = await readFile(srcFile);
+  const raster = decodeImageBytes(bytes);
+  const file = await tempFile(`${name}.design.json`);
+  await copyFile(srcFile, path.join(path.dirname(file), `${name}@2x.png`));
+  await createDocumentFile(file, name, { width: raster.width, height: raster.height, fill: null });
+  const added = await addNodesOp(
+    file,
+    [
+      {
+        type: "image",
+        name: name,
+        src: `${name}@2x.png`,
+        x: 0,
+        y: 0,
+        width: raster.width,
+        height: raster.height,
+      },
+    ],
+    undefined,
+    "full",
+  );
+  const image = added.nodes?.[0];
+  if (!image || image.type !== "image") throw new Error("expected image node");
+  return { file, image, width: raster.width, height: raster.height };
+}
+
+describe("vectorize sample icons", () => {
+  it("vectorizes every docs/samples *@2x.png under the size limit", { timeout: 120_000 }, async () => {
+    const rows: Array<{
+      name: string;
+      paths: number;
+      subpaths: number;
+      chars: number;
+      mismatchPct: string;
+    }> = [];
+    for (const name of SAMPLE_ICONS) {
+      const { file, image } = await sampleIconDoc(name);
+      const beforePath = path.join(path.dirname(file), `${name}-before.png`);
+      const afterPath = path.join(path.dirname(file), `${name}-after.png`);
+      await exportPngOp(file, beforePath, { transparent: true });
+      const result = await vectorizeImageOp(file, image.id, {}, "full");
+      const group = result.nodes?.[0] as GroupNode;
+      expect(group?.type).toBe("group");
+      const stats = groupPathStats(group);
+      expect(stats.paths, `${name} paths`).toBeLessThanOrEqual(VECTORIZE_MAX_PATHS);
+      expect(stats.subpaths, `${name} subpaths`).toBeLessThanOrEqual(VECTORIZE_MAX_SUBPATHS);
+      expect(stats.chars, `${name} chars`).toBeLessThanOrEqual(VECTORIZE_MAX_PATH_CHARS);
+      await exportPngOp(file, afterPath, { transparent: true });
+      const diff = diffPng(await readFile(beforePath), await readFile(afterPath));
+      rows.push({
+        name,
+        paths: stats.paths,
+        subpaths: stats.subpaths,
+        chars: stats.chars,
+        mismatchPct: (diff.ratio * 100).toFixed(2),
+      });
+      if (name === "coin") {
+        expect(stats.paths).toBeLessThanOrEqual(16);
+        expect(stats.subpaths).toBeLessThanOrEqual(48);
+        expect(stats.chars).toBeLessThanOrEqual(20_000);
+        expect(diff.ratio, `coin mismatch ${rows[rows.length - 1].mismatchPct}%`).toBeLessThan(0.12);
+      }
+      if (name === "heart") {
+        expect(stats.paths).toBeLessThanOrEqual(16);
+        expect(stats.subpaths).toBeLessThanOrEqual(32);
+        expect(stats.chars).toBeLessThanOrEqual(12_000);
+        expect(diff.ratio, `heart mismatch ${rows[rows.length - 1].mismatchPct}%`).toBeLessThan(0.08);
+      }
+    }
+    console.log("vectorize sample icons", rows);
+  });
+
+  it("lowers size when colors or detail is reduced", { timeout: 60_000 }, async () => {
+    const highDoc = await sampleIconDoc("coin");
+    const fewerColorsDoc = await sampleIconDoc("coin");
+    const lowerDetailDoc = await sampleIconDoc("coin");
+    const high = await vectorizeImageOp(highDoc.file, highDoc.image.id, { colors: 8, detail: 4 }, "full");
+    const fewer = await vectorizeImageOp(
+      fewerColorsDoc.file,
+      fewerColorsDoc.image.id,
+      { colors: 4, detail: 4 },
+      "full",
+    );
+    const simpler = await vectorizeImageOp(
+      lowerDetailDoc.file,
+      lowerDetailDoc.image.id,
+      { colors: 8, detail: 1 },
+      "full",
+    );
+    const highStats = groupPathStats(high.nodes?.[0] as GroupNode);
+    const fewerStats = groupPathStats(fewer.nodes?.[0] as GroupNode);
+    const simplerStats = groupPathStats(simpler.nodes?.[0] as GroupNode);
+    expect(fewerStats.paths).toBeLessThan(highStats.paths);
+    expect(fewerStats.chars).toBeLessThan(highStats.chars);
+    expect(simplerStats.chars).toBeLessThan(highStats.chars);
   });
 });
 

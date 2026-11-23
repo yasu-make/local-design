@@ -205,8 +205,8 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
         return;
       }
       const result = await vectorizeImageOp(filePath, nodeId, {
-        colors: typeof req.body.colors === "number" ? req.body.colors : undefined,
-        detail: typeof req.body.detail === "number" ? req.body.detail : undefined,
+        colors: optionalFiniteNumber(req.body.colors),
+        detail: optionalFiniteNumber(req.body.detail),
         removeBackground: Boolean(req.body.removeBackground),
       });
       res.json(result);
@@ -262,6 +262,15 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
   });
 
   return router;
+}
+
+function optionalFiniteNumber(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return undefined;
 }
 
 function sendError(res: express.Response, error: unknown): void {

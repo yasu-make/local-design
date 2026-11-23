@@ -374,7 +374,13 @@ export async function exportAllOp(filePath: string, options: BatchExportOptions)
 }
 
 export type { VectorizeOptions } from "./vectorize.js";
-export { VECTORIZE_MAX_PATHS, VECTORIZE_MAX_SUBPATHS, VECTORIZE_MAX_PATH_CHARS, VectorizeSizeError } from "./vectorize.js";
+export {
+  VECTORIZE_MAX_PATHS,
+  VECTORIZE_MAX_SUBPATHS,
+  VECTORIZE_MAX_PATH_CHARS,
+  VectorizeSizeError,
+  vectorizeLayerStats,
+} from "./vectorize.js";
 
 export function getDefaultExportSize(frame: Frame, size = DEFAULT_EXPORT_SIZE, nodeIds?: string[]) {
   const canvas = exportCanvasBox(frame, nodeIds);

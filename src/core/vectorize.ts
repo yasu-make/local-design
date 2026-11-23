@@ -56,11 +56,16 @@ function subpathCount(d: string): number {
   return (d.match(/[Mm]/g) ?? []).length;
 }
 
-function assertSizeGuard(layers: Array<{ d: string }>): void {
+export function vectorizeLayerStats(layers: Array<{ d: string }>): { paths: number; subpaths: number; chars: number } {
   const chars = layers.reduce((sum, layer) => sum + layer.d.length, 0);
   const subpaths = layers.reduce((sum, layer) => sum + subpathCount(layer.d), 0);
-  if (layers.length > VECTORIZE_MAX_PATHS || subpaths > VECTORIZE_MAX_SUBPATHS || chars > VECTORIZE_MAX_PATH_CHARS) {
-    throw new VectorizeSizeError(layers.length, subpaths, chars);
+  return { paths: layers.length, subpaths, chars };
+}
+
+function assertSizeGuard(layers: Array<{ d: string }>): void {
+  const { paths, subpaths, chars } = vectorizeLayerStats(layers);
+  if (paths > VECTORIZE_MAX_PATHS || subpaths > VECTORIZE_MAX_SUBPATHS || chars > VECTORIZE_MAX_PATH_CHARS) {
+    throw new VectorizeSizeError(paths, subpaths, chars);
   }
 }
 

@@ -88,6 +88,37 @@ export function checkerboardPng(size: number): Buffer {
   return rgbaPng(size, size, (x, y) => ((x + y) % 2 === 0 ? [0, 0, 0, 255] : [255, 255, 255, 255]));
 }
 
+/** Grid of solid black/white squares. Each tile is large enough to survive speckle cleanup. */
+export function tiledCheckerPng(tiles: number, tileSize: number): Buffer {
+  const size = tiles * tileSize;
+  return rgbaPng(size, size, (x, y) => {
+    const tx = Math.floor(x / tileSize);
+    const ty = Math.floor(y / tileSize);
+    return (tx + ty) % 2 === 0 ? [0, 0, 0, 255] : [255, 255, 255, 255];
+  });
+}
+
+const STRIPE_COLORS: Array<[number, number, number]> = [
+  [224, 49, 49],
+  [47, 158, 68],
+  [25, 113, 194],
+  [245, 159, 0],
+  [174, 62, 201],
+  [12, 133, 153],
+  [73, 80, 87],
+  [253, 126, 20],
+];
+
+/** Distinct vertical color stripes for palette-size tests. */
+export function stripePng(stripes: number, width = 64, height = 16): Buffer {
+  const count = Math.max(1, Math.min(stripes, STRIPE_COLORS.length));
+  return rgbaPng(width, height, (x) => {
+    const index = Math.min(count - 1, Math.floor((x * count) / width));
+    const [r, g, b] = STRIPE_COLORS[index];
+    return [r, g, b, 255];
+  });
+}
+
 export async function listenApi(
   workspaceRoot: string,
   options?: Pick<LocalServerConfig, "dialogRunner" | "dialogSupport">,
