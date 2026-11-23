@@ -25,8 +25,8 @@ export function createServerToken(): string {
 }
 
 export function resolveWorkspaceRoot(file?: string, workspace?: string): string {
-  if (workspace) return resolveRealPath(path.resolve(workspace));
-  if (file) return resolveRealPath(path.dirname(path.resolve(file)));
+  if (workspace) return resolveRealPath(workspace);
+  if (file) return resolveRealPath(path.dirname(file));
   return resolveRealPath(process.cwd());
 }
 
@@ -111,7 +111,7 @@ export function isDesignDocumentPath(filePath: string): boolean {
 
 export function parseRequestPath(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
-  return path.resolve(value);
+  return resolveRealPath(value);
 }
 
 export function requireDocumentPath(value: unknown, config: LocalServerConfig): string {

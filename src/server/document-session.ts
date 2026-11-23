@@ -25,7 +25,7 @@ export type DocumentDialogResult =
   | { status: "unsupported" };
 
 export function ensureDesignJsonPath(filePath: string): string {
-  const resolved = path.resolve(filePath);
+  const resolved = resolveRealPath(filePath);
   if (resolved.endsWith(FILE_EXTENSION)) return resolved;
   if (resolved.toLowerCase().endsWith(".json")) {
     return `${resolved.slice(0, -".json".length)}${FILE_EXTENSION}`;

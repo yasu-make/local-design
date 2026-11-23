@@ -54,11 +54,21 @@ function appleScriptString(value: string): string {
 function existingDirectory(dir?: string): string | undefined {
   if (!dir) return undefined;
   try {
-    const resolved = path.resolve(dir);
+    const resolved = resolveRealPath(dir);
     return lstatSync(resolved).isDirectory() ? resolved : path.dirname(resolved);
   } catch {
     return undefined;
   }
+}
+
+function nativeChosenResult(chosen: string): NativeDialogResult {
+  const trimmed = chosen.replace(/\/$/, "");
+  if (!trimmed) return { status: "cancel" };
+  return {
+    status: "ok",
+    path: resolveRealPath(trimmed),
+    existed: pathExisted(trimmed),
+  };
 }
 
 function pathExisted(filePath: string): boolean {
@@ -74,7 +84,7 @@ async function runOsascript(script: string): Promise<NativeDialogResult> {
     const { stdout } = await execFileAsync("osascript", ["-e", script], { encoding: "utf8" });
     const chosen = stdout.trim();
     if (!chosen) return { status: "cancel" };
-    return { status: "ok", path: chosen.replace(/\/$/, ""), existed: pathExisted(chosen) };
+    return nativeChosenResult(chosen);
   } catch (error) {
     const err = error as NodeJS.ErrnoException & { stderr?: string };
     if (err.code === "ENOENT") return { status: "unsupported" };
@@ -91,7 +101,7 @@ async function runPowerShell(script: string, env: NodeJS.ProcessEnv): Promise<Na
     );
     const chosen = stdout.trim();
     if (!chosen) return { status: "cancel" };
-    return { status: "ok", path: chosen, existed: pathExisted(chosen) };
+    return nativeChosenResult(chosen);
   } catch (error) {
     const err = error as NodeJS.ErrnoException;
     if (err.code === "ENOENT") return { status: "unsupported" };
@@ -104,7 +114,7 @@ async function runZenity(args: string[]): Promise<NativeDialogResult> {
     const { stdout } = await execFileAsync("zenity", args, { encoding: "utf8" });
     const chosen = stdout.trim();
     if (!chosen) return { status: "cancel" };
-    return { status: "ok", path: chosen.replace(/\/$/, ""), existed: pathExisted(chosen) };
+    return nativeChosenResult(chosen);
   } catch (error) {
     const err = error as NodeJS.ErrnoException;
     if (err.code === "ENOENT") return { status: "unsupported" };

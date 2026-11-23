@@ -93,7 +93,13 @@ export class RecentFilesStore {
     } catch {
       return false;
     }
-    return this.readSync().includes(resolved);
+    return this.readSync().some((item) => {
+      try {
+        return resolveRealPath(item) === resolved;
+      } catch {
+        return false;
+      }
+    });
   }
 
   private readSync(): string[] {

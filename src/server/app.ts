@@ -8,6 +8,7 @@ import { ExportSizeError } from "../core/export-size.js";
 import { ExportCollisionError, ExportExistsError, ExportTargetError } from "../core/export-write.js";
 import { AssetPathError, readLocalImage, resolveDocumentAssetPath } from "../core/images.js";
 import { loadDocumentFile, saveDocumentFile, serializeDocument } from "../core/io.js";
+import { resolveRealPath } from "../core/paths.js";
 import { exportAllOp, exportPngOp, exportSvgOp, previewPngOp } from "../core/ops.js";
 import { formatValidationError, parseDocument } from "../core/schema.js";
 import { DocumentSessionStore } from "./document-session.js";
@@ -71,6 +72,7 @@ function sanitizeDefaultName(value: unknown, fallback: string): string {
 }
 
 export function createLocalApp(config: LocalServerConfig): express.Express {
+  config.workspaceRoot = resolveRealPath(config.workspaceRoot);
   const app = express();
   app.disable("x-powered-by");
   app.use(hostOriginGuard(config));

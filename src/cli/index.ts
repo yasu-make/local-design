@@ -3,7 +3,6 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULTS, FILE_EXTENSION, TOOL_NAME } from "../constants.js";
-import type { ReturnMode } from "../core/types.js";
 import {
   addFrameOp,
   addNodesOp,
@@ -24,7 +23,8 @@ import {
   updateFrameOp,
   updateNodesOp,
 } from "../core/ops.js";
-import type { AddNodeInput, BooleanOp, FrameInput, NodeType, Paint, ReorderAction } from "../core/types.js";
+import { resolveRealPath } from "../core/paths.js";
+import type { AddNodeInput, BooleanOp, FrameInput, NodeType, Paint, ReorderAction, ReturnMode } from "../core/types.js";
 
 function printJson(value: unknown): void {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
@@ -217,7 +217,7 @@ async function main(): Promise<void> {
         const frame = flag(rest, "--no-frame") ? false : frameInputFromFlags(rest.slice(1));
         const doc = await createDocumentFile(file, argValue(rest, "--name"), frame);
         printJson({
-          path: path.resolve(file),
+          path: resolveRealPath(file),
           id: doc.name,
           revision: doc.revision,
           frames: doc.pages[0]?.frames.map((item) => ({
@@ -233,7 +233,7 @@ async function main(): Promise<void> {
         const file = rest[0];
         if (!file) fail("open requires a file path");
         await createIfMissing(file);
-        await openEditor(path.resolve(file), rest.slice(1));
+        await openEditor(resolveRealPath(file), rest.slice(1));
         break;
       }
       case "list-frames": {

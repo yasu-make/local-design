@@ -1,13 +1,18 @@
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, symlink, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { addNodes, createEmptyDocument, firstFrame } from "../src/core/document.js";
 import { saveDocumentFile } from "../src/core/io.js";
+import { resolveRealPath } from "../src/core/paths.js";
 import { ensureDesignJsonPath } from "../src/server/document-session.js";
 import type { NativeDialogResult, NativeDialogRunner } from "../src/server/export-destination.js";
 import { RecentFilesStore } from "../src/server/recent-files.js";
 import { apiFetch, listenApi, tempDir } from "./helpers.js";
+
+function expectedPath(filePath: string): string {
+  return resolveRealPath(filePath);
+}
 
 function stubDialog(result: NativeDialogResult): NativeDialogRunner {
   return async () => result;
@@ -19,9 +24,9 @@ function emptyDoc(name = "Untitled") {
 
 describe("ensureDesignJsonPath", () => {
   it("appends or replaces so the path ends with .design.json", () => {
-    expect(ensureDesignJsonPath("/tmp/Untitled")).toBe("/tmp/Untitled.design.json");
-    expect(ensureDesignJsonPath("/tmp/Untitled.json")).toBe("/tmp/Untitled.design.json");
-    expect(ensureDesignJsonPath("/tmp/Untitled.design.json")).toBe("/tmp/Untitled.design.json");
+    expect(ensureDesignJsonPath("/tmp/Untitled")).toBe(expectedPath("/tmp/Untitled.design.json"));
+    expect(ensureDesignJsonPath("/tmp/Untitled.json")).toBe(expectedPath("/tmp/Untitled.design.json"));
+    expect(ensureDesignJsonPath("/tmp/Untitled.design.json")).toBe(expectedPath("/tmp/Untitled.design.json"));
   });
 });
 
@@ -57,7 +62,7 @@ describe("document new/open dialogs", () => {
       };
       expect(body.status).toBe("ok");
       expect(body.handle).toBeTruthy();
-      expect(body.path).toBe(created);
+      expect(body.path).toBe(expectedPath(created));
       expect(body.document.pages).toHaveLength(1);
       expect(existsSync(created)).toBe(true);
 
@@ -90,7 +95,7 @@ describe("document new/open dialogs", () => {
       expect(opened.status).toBe(200);
       const body = (await opened.json()) as { handle: string; path: string; document: typeof seeded.document };
       expect(body.handle).toBeTruthy();
-      expect(body.path).toBe(file);
+      expect(body.path).toBe(expectedPath(file));
       expect(firstFrame(body.document).children[0]?.name).toBe("Box");
     } finally {
       await api.close();
@@ -111,7 +116,7 @@ describe("document new/open dialogs", () => {
         body: JSON.stringify({}),
       });
       const body = (await created.json()) as { path: string };
-      expect(body.path).toBe(`${bare}.design.json`);
+      expect(body.path).toBe(expectedPath(`${bare}.design.json`));
       expect(existsSync(`${bare}.design.json`)).toBe(true);
     } finally {
       await api.close();
@@ -205,14 +210,13 @@ describe("recent files", () => {
     }
     let listed = await store.list();
     expect(listed).toHaveLength(8);
-    expect(listed[0]).toBe(files[8]);
-    expect(listed).not.toContain(files[0]);
+    expect(listed[0]).toBe(expectedPath(files[8]));
+    expect(listed).not.toContain(expectedPath(files[0]));
 
-    const { unlink } = await import("node:fs/promises");
     await unlink(files[8]);
     listed = await store.list();
     expect(listed).toHaveLength(7);
-    expect(listed).not.toContain(files[8]);
+    expect(listed).not.toContain(expectedPath(files[8]));
     const written = JSON.parse(await readFile(storePath, "utf8")) as { files: string[] };
     expect(written.files).toEqual(listed);
   });
@@ -242,8 +246,69 @@ describe("recent files", () => {
       expect(opened.status).toBe(200);
       const listed = await apiFetch(`${api.url}/api/recent`, api.token);
       const body = (await listed.json()) as { files: Array<{ path: string; name: string }> };
-      expect(body.files[0]?.path).toBe(recentFile);
+      expect(body.files[0]?.path).toBe(expectedPath(recentFile));
       expect(body.files[0]?.name).toBe("recent.design.json");
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("matches a recent file through a directory symlink and rejects a sibling that is not recent", async () => {
+    const workspace = await tempDir("ld-sym-ws-");
+    const realRoot = await tempDir("ld-sym-real-");
+    const linkRoot = await tempDir("ld-sym-link-");
+    const linkedDir = path.join(linkRoot, "via-link");
+    await symlink(realRoot, linkedDir, "dir");
+
+    const recentLinked = path.join(linkedDir, "keep.design.json");
+    const otherLinked = path.join(linkedDir, "skip.design.json");
+    await saveDocumentFile(recentLinked, emptyDoc("Keep"));
+    await saveDocumentFile(otherLinked, emptyDoc("Skip"));
+
+    const recentReal = expectedPath(recentLinked);
+    const otherReal = expectedPath(otherLinked);
+    expect(recentLinked).not.toBe(recentReal);
+    expect(otherLinked).not.toBe(otherReal);
+
+    const recentPath = path.join(workspace, "recent.json");
+    const store = new RecentFilesStore(recentPath);
+    await store.record(recentLinked);
+    expect(await store.list()).toEqual([recentReal]);
+
+    const api = await listenApi(workspace, { recentPath });
+    try {
+      const viaLink = await apiFetch(
+        `${api.url}/api/document?file=${encodeURIComponent(recentLinked)}`,
+        api.token,
+      );
+      expect(viaLink.status).toBe(200);
+      expect(((await viaLink.json()) as { path: string }).path).toBe(recentReal);
+
+      const viaReal = await apiFetch(
+        `${api.url}/api/document?file=${encodeURIComponent(recentReal)}`,
+        api.token,
+      );
+      expect(viaReal.status).toBe(200);
+
+      const deniedLink = await apiFetch(
+        `${api.url}/api/document?file=${encodeURIComponent(otherLinked)}`,
+        api.token,
+      );
+      expect(deniedLink.status).toBe(403);
+
+      const deniedReal = await apiFetch(
+        `${api.url}/api/document?file=${encodeURIComponent(otherReal)}`,
+        api.token,
+      );
+      expect(deniedReal.status).toBe(403);
+
+      const opened = await apiFetch(`${api.url}/api/document/open-recent`, api.token, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: recentLinked }),
+      });
+      expect(opened.status).toBe(200);
+      expect(((await opened.json()) as { path: string }).path).toBe(recentReal);
     } finally {
       await api.close();
     }
