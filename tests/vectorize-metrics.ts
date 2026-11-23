@@ -142,6 +142,190 @@ export function edgeRoughness(png: Buffer): number {
   return count === 0 ? 0 : sum / count;
 }
 
+/** Transparent pixels not reachable from the image border (holes between color regions). */
+export function interiorTransparentCount(png: Buffer, maxAlpha = 40): { interior: number; opaque: number } {
+  const img = PNG.sync.read(png);
+  const { width, height, data } = img;
+  const clear = new Uint8Array(width * height);
+  let opaque = 0;
+  for (let i = 0; i < width * height; i += 1) {
+    if (data[i * 4 + 3] < maxAlpha) clear[i] = 1;
+    else opaque += 1;
+  }
+  const seen = new Uint8Array(width * height);
+  const qx = new Int32Array(width * height);
+  const qy = new Int32Array(width * height);
+  let head = 0;
+  let tail = 0;
+  const push = (x: number, y: number) => {
+    const i = y * width + x;
+    if (!clear[i] || seen[i]) return;
+    seen[i] = 1;
+    qx[tail] = x;
+    qy[tail] = y;
+    tail += 1;
+  };
+  for (let x = 0; x < width; x += 1) {
+    push(x, 0);
+    push(x, height - 1);
+  }
+  for (let y = 0; y < height; y += 1) {
+    push(0, y);
+    push(width - 1, y);
+  }
+  while (head < tail) {
+    const x = qx[head];
+    const y = qy[head];
+    head += 1;
+    if (x > 0) push(x - 1, y);
+    if (x + 1 < width) push(x + 1, y);
+    if (y > 0) push(x, y - 1);
+    if (y + 1 < height) push(x, y + 1);
+  }
+  let interior = 0;
+  for (let i = 0; i < clear.length; i += 1) {
+    if (clear[i] && !seen[i]) interior += 1;
+  }
+  return { interior, opaque };
+}
+
+function darkRunFrom(data: Buffer | Uint8Array, width: number, height: number, x: number, y: number, dx: number, dy: number): number {
+  let run = 0;
+  let cx = x;
+  let cy = y;
+  while (cx >= 0 && cy >= 0 && cx < width && cy < height && isDark(data, width, cx, cy, 160)) {
+    run += 1;
+    cx += dx;
+    cy += dy;
+  }
+  return run;
+}
+
+/**
+ * Dark-outline width along the inward normal at the top / right / bottom / left extrema.
+ * Captures star tips, not just mid-edge ring averages.
+ */
+export function outlineWidthAtExtrema(png: Buffer): { top: number; right: number; bottom: number; left: number } {
+  const img = PNG.sync.read(png);
+  const { width, height, data } = img;
+  let minY = height;
+  let maxY = -1;
+  let minX = width;
+  let maxX = -1;
+  const topXs: number[] = [];
+  const bottomXs: number[] = [];
+  const leftYs: number[] = [];
+  const rightYs: number[] = [];
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (!isDark(data, width, x, y, 160)) continue;
+      if (y < minY) {
+        minY = y;
+        topXs.length = 0;
+      }
+      if (y === minY) topXs.push(x);
+      if (y > maxY) {
+        maxY = y;
+        bottomXs.length = 0;
+      }
+      if (y === maxY) bottomXs.push(x);
+      if (x < minX) {
+        minX = x;
+        leftYs.length = 0;
+      }
+      if (x === minX) leftYs.push(y);
+      if (x > maxX) {
+        maxX = x;
+        rightYs.length = 0;
+      }
+      if (x === maxX) rightYs.push(y);
+    }
+  }
+  const mid = (values: number[]) => values[Math.floor(values.length / 2)] ?? 0;
+  return {
+    top: topXs.length ? darkRunFrom(data, width, height, mid(topXs), minY, 0, 1) : 0,
+    bottom: bottomXs.length ? darkRunFrom(data, width, height, mid(bottomXs), maxY, 0, -1) : 0,
+    left: leftYs.length ? darkRunFrom(data, width, height, minX, mid(leftYs), 1, 0) : 0,
+    right: rightYs.length ? darkRunFrom(data, width, height, maxX, mid(rightYs), -1, 0) : 0,
+  };
+}
+
+/** Bounding box of solid-dark pixels (outline), used to crop star tips / coin rims. */
+export function darkBounds(
+  png: Buffer,
+): { minX: number; minY: number; maxX: number; maxY: number; topX: number } {
+  const img = PNG.sync.read(png);
+  const { width, height, data } = img;
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  const topXs: number[] = [];
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (!isDark(data, width, x, y, 160)) continue;
+      if (y < minY) {
+        minY = y;
+        topXs.length = 0;
+      }
+      if (y === minY) topXs.push(x);
+      if (y > maxY) maxY = y;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+    }
+  }
+  return {
+    minX,
+    minY,
+    maxX,
+    maxY,
+    topX: topXs[Math.floor(topXs.length / 2)] ?? Math.floor(width / 2),
+  };
+}
+
+export function cropPng(png: Buffer, x: number, y: number, cropWidth: number, cropHeight: number): Buffer {
+  const src = PNG.sync.read(png);
+  const dst = new PNG({ width: cropWidth, height: cropHeight, colorType: 6 });
+  dst.data.fill(0);
+  for (let row = 0; row < cropHeight; row += 1) {
+    const sy = Math.min(src.height - 1, Math.max(0, y + row));
+    for (let col = 0; col < cropWidth; col += 1) {
+      const sx = Math.min(src.width - 1, Math.max(0, x + col));
+      const si = (sy * src.width + sx) * 4;
+      const di = (row * cropWidth + col) * 4;
+      dst.data[di] = src.data[si];
+      dst.data[di + 1] = src.data[si + 1];
+      dst.data[di + 2] = src.data[si + 2];
+      dst.data[di + 3] = src.data[si + 3];
+    }
+  }
+  return PNG.sync.write(dst);
+}
+
+export function sideBySide(left: Buffer, right: Buffer): Buffer {
+  const a = PNG.sync.read(left);
+  const b = PNG.sync.read(right);
+  const width = a.width + b.width;
+  const height = Math.max(a.height, b.height);
+  const dst = new PNG({ width, height, colorType: 6 });
+  dst.data.fill(0);
+  const blit = (src: PNG, dx: number) => {
+    for (let y = 0; y < src.height; y += 1) {
+      for (let x = 0; x < src.width; x += 1) {
+        const si = (y * src.width + x) * 4;
+        const di = (y * width + (dx + x)) * 4;
+        dst.data[di] = src.data[si];
+        dst.data[di + 1] = src.data[si + 1];
+        dst.data[di + 2] = src.data[si + 2];
+        dst.data[di + 3] = src.data[si + 3];
+      }
+    }
+  };
+  blit(a, 0);
+  blit(b, a.width);
+  return PNG.sync.write(dst);
+}
+
 export function contactSheet(rows: Array<{ orig: Buffer; vec: Buffer }>, thumb = 160): Buffer {
   const sheet = new PNG({ width: thumb * 2, height: thumb * rows.length, colorType: 6 });
   sheet.data.fill(0);

@@ -149,7 +149,7 @@ Game-style icons (thick outline, radial fill, glow) work well at 512×512 with `
 
 Trace a bitmap `image` node into a group of filled `path` layers (same position, size, and rotation). Options: `--colors` / `--colors=N` (2–32, default 8), `--detail` / `--detail=N` (0.2–20, default 4), and `--smooth` / `--smooth=N` (0–8, default 2). Lower values measurably reduce path count and path-data size.
 
-Anti-aliased game icons (soft edges, a few flat fills) are supported: similar colors are merged in Lab, region boundaries sit on the 50% coverage transition so outlines do not pick up glow, speckles are dropped, and contours are curve-fitted. Photographs and smooth gradients still quantize into bands and will not match the source closely. In the editor, sliders live-preview the trace; Apply writes the paths.
+Anti-aliased game icons (soft edges, a few flat fills) are supported: similar colors are merged in Lab, dark anti-aliased pixels stay on the outline, and lighter fills underlap the outline so shared edges do not leave transparent gaps. Soft outer glow is dropped on purpose (it is not merged into the outline). Speckles are removed and contours are curve-fitted. Defaults still quantize fills (posterized gold, lost coin-center star) and can leave a visible polygon on large circular rims at 4x. Photographs and smooth gradients still quantize into bands and will not match the source closely. In the editor, sliders live-preview the trace; Apply writes the paths.
 
 ```bash
 npx tsx src/cli/index.ts vectorize ./icon.design.json --node <image-id> --colors 8 --detail 4

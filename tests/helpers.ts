@@ -88,6 +88,18 @@ export function checkerboardPng(size: number): Buffer {
   return rgbaPng(size, size, (x, y) => ((x + y) % 2 === 0 ? [0, 0, 0, 255] : [255, 255, 255, 255]));
 }
 
+/** Isolated squares that stay separate after 1px underlap, used to trip the size guard. */
+export function isolatedSquaresPng(grid = 28, cell = 5, dot = 1): Buffer {
+  const size = grid * cell;
+  return rgbaPng(size, size, (x, y) => {
+    const lx = x % cell;
+    const ly = y % cell;
+    const inset = Math.floor((cell - dot) / 2);
+    if (lx >= inset && lx < inset + dot && ly >= inset && ly < inset + dot) return [16, 16, 16, 255];
+    return [0, 0, 0, 0];
+  });
+}
+
 /** Grid of solid black/white squares. Each tile is large enough to survive speckle cleanup. */
 export function tiledCheckerPng(tiles: number, tileSize: number): Buffer {
   const size = tiles * tileSize;

@@ -55,6 +55,8 @@ const ALPHA_CLEAR = 28;
 const ALPHA_COVER = 128;
 /** At/above this alpha the pixel votes for the palette (ignores glow). */
 const ALPHA_SOLID = 208;
+/** Dark-AA pixels at or below this luma join the outline, not glow. */
+const OUTLINE_LUMA = 80;
 const EMPTY_LABEL = -1;
 const MAX_TRACE_SIDE = 640;
 const NEIGHBOR4: Array<[number, number]> = [
@@ -107,6 +109,23 @@ function labDistance(a: Lab, b: Lab): number {
 function pixelAt(image: RgbaImage, x: number, y: number): Rgba {
   const i = (y * image.width + x) * 4;
   return { r: image.data[i], g: image.data[i + 1], b: image.data[i + 2], a: image.data[i + 3] };
+}
+
+function lumaOf(color: Rgba): number {
+  return 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
+}
+
+function darkestPaletteIndex(palette: Rgba[]): number | null {
+  let best: number | null = null;
+  let bestLuma = OUTLINE_LUMA;
+  for (let i = 0; i < palette.length; i += 1) {
+    const value = lumaOf(palette[i]);
+    if (value <= bestLuma) {
+      bestLuma = value;
+      best = i;
+    }
+  }
+  return best;
 }
 
 function packedRgb(r: number, g: number, b: number): number {
@@ -428,11 +447,152 @@ function classifyPixels(image: RgbaImage, palette: Rgba[], skip: number | null, 
 }
 
 function classifyCovered(image: RgbaImage, palette: Rgba[], skip: number | null): Int16Array {
-  const covered = classifyPixels(image, palette, skip, ALPHA_COVER);
-  for (let i = 0; i < covered.length; i += 1) {
-    if (covered[i] >= 0) return covered;
+  const labs = paletteLabs(palette);
+  const darkIndex = darkestPaletteIndex(palette);
+  const labels = new Int16Array(image.width * image.height);
+  let covered = 0;
+  for (let y = 0; y < image.height; y += 1) {
+    for (let x = 0; x < image.width; x += 1) {
+      const i = y * image.width + x;
+      const color = pixelAt(image, x, y);
+      if (color.a < ALPHA_CLEAR) {
+        labels[i] = EMPTY_LABEL;
+        continue;
+      }
+      const luma = lumaOf(color);
+      if (
+        darkIndex !== null &&
+        skip !== darkIndex &&
+        luma <= OUTLINE_LUMA &&
+        color.a >= 48
+      ) {
+        labels[i] = darkIndex;
+        covered += 1;
+        continue;
+      }
+      if (color.a < ALPHA_COVER) {
+        labels[i] = EMPTY_LABEL;
+        continue;
+      }
+      const index = nearestPaletteIndex(labs, rgbToLab(color.r, color.g, color.b));
+      labels[i] = skip !== null && index === skip ? EMPTY_LABEL : index;
+      if (labels[i] >= 0) covered += 1;
+    }
   }
+  if (covered > 0) return labels;
   return classifyPixels(image, palette, skip, ALPHA_CLEAR);
+}
+
+function majoritySmooth(mask: Uint8Array, width: number, height: number, passes: number): Uint8Array {
+  let current = new Uint8Array(mask);
+  for (let pass = 0; pass < passes; pass += 1) {
+    const next = new Uint8Array(current);
+    for (let y = 1; y < height - 1; y += 1) {
+      for (let x = 1; x < width - 1; x += 1) {
+        let n = 0;
+        for (let dy = -1; dy <= 1; dy += 1) {
+          for (let dx = -1; dx <= 1; dx += 1) {
+            n += current[(y + dy) * width + (x + dx)];
+          }
+        }
+        next[y * width + x] = n >= 5 ? 1 : 0;
+      }
+    }
+    current = next;
+  }
+  return current;
+}
+
+function dilateIntoLabeled(
+  mask: Uint8Array,
+  labels: Int16Array,
+  width: number,
+  height: number,
+  passes: number,
+): Uint8Array {
+  let current = new Uint8Array(mask);
+  for (let pass = 0; pass < passes; pass += 1) {
+    const next = new Uint8Array(current);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = y * width + x;
+        if (current[i] || labels[i] < 0) continue;
+        for (const [dx, dy] of NEIGHBOR4) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          if (current[ny * width + nx]) {
+            next[i] = 1;
+            break;
+          }
+        }
+      }
+    }
+    current = next;
+  }
+  return current;
+}
+
+/** Seal transparent tears between two color regions without filling true exterior holes. */
+function fillSharedBoundaryGaps(
+  labels: Int16Array,
+  width: number,
+  height: number,
+  palette: Rgba[],
+): void {
+  const seen = new Uint8Array(labels.length);
+  const qx = new Int32Array(labels.length);
+  const qy = new Int32Array(labels.length);
+  for (let start = 0; start < labels.length; start += 1) {
+    if (seen[start] || labels[start] !== EMPTY_LABEL) continue;
+    let head = 0;
+    let tail = 1;
+    qx[0] = start % width;
+    qy[0] = (start / width) | 0;
+    seen[start] = 1;
+    const pixels: number[] = [];
+    let touchesBorder = false;
+    const neighborCounts = new Map<number, number>();
+    while (head < tail) {
+      const x = qx[head];
+      const y = qy[head];
+      head += 1;
+      const index = y * width + x;
+      pixels.push(index);
+      if (x === 0 || y === 0 || x === width - 1 || y === height - 1) touchesBorder = true;
+      for (const [dx, dy] of NEIGHBOR4) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        const ni = ny * width + nx;
+        const neighbor = labels[ni];
+        if (neighbor === EMPTY_LABEL) {
+          if (seen[ni]) continue;
+          seen[ni] = 1;
+          qx[tail] = nx;
+          qy[tail] = ny;
+          tail += 1;
+          continue;
+        }
+        if (neighbor >= 0) neighborCounts.set(neighbor, (neighborCounts.get(neighbor) ?? 0) + 1);
+      }
+    }
+    if (touchesBorder) continue;
+    if (neighborCounts.size < 2 && pixels.length >= 24) continue;
+    let best = EMPTY_LABEL;
+    let bestLuma = -1;
+    let bestCount = 0;
+    for (const [label, count] of neighborCounts) {
+      const luma = lumaOf(palette[label]);
+      if (luma > bestLuma || (luma === bestLuma && count > bestCount)) {
+        best = label;
+        bestLuma = luma;
+        bestCount = count;
+      }
+    }
+    if (best < 0) continue;
+    for (const index of pixels) labels[index] = best;
+  }
 }
 
 function majorityNeighbor(
@@ -622,14 +782,18 @@ function rdp(points: Point[], epsilon: number): Point[] {
   return [...left.slice(0, -1), ...right];
 }
 
-function loopArea(loop: Point[]): number {
+function signedLoopArea(loop: Point[]): number {
   let area = 0;
   for (let i = 0; i < loop.length; i += 1) {
     const curr = loop[i];
     const next = loop[(i + 1) % loop.length];
     area += curr.x * next.y - next.x * curr.y;
   }
-  return Math.abs(area) / 2;
+  return area / 2;
+}
+
+function loopArea(loop: Point[]): number {
+  return Math.abs(signedLoopArea(loop));
 }
 
 function simplifyLoop(loop: Point[], epsilon: number): Point[] {
@@ -646,6 +810,16 @@ function simplifyLoop(loop: Point[], epsilon: number): Point[] {
   }
   const next = collapseColinear(simplified, Math.max(0.35, epsilon * 0.25));
   return next.length >= 3 ? next : collapsed;
+}
+
+function simplifyToBudget(loop: Point[], epsilon: number, maxPoints: number): Point[] {
+  let eps = epsilon;
+  let simplified = simplifyLoop(loop, eps);
+  while (simplified.length > maxPoints && eps < 12) {
+    eps *= 1.3;
+    simplified = simplifyLoop(loop, eps);
+  }
+  return simplified;
 }
 
 function formatCoord(value: number): string {
@@ -666,44 +840,18 @@ function loopToPath(loop: Point[], scaleX: number, scaleY: number): string {
   return `${d} Z`;
 }
 
-function laplacianStep(loop: Point[], factor: number): Point[] {
-  const n = loop.length;
-  if (n < 3) return loop;
-  const next: Point[] = [];
+function closedCubicPath(points: Point[]): string {
+  let d = `M ${formatCoord(points[0].x)} ${formatCoord(points[0].y)}`;
+  const n = points.length;
   for (let i = 0; i < n; i += 1) {
-    const prev = loop[(i - 1 + n) % n];
-    const curr = loop[i];
-    const following = loop[(i + 1) % n];
-    const lx = (prev.x + following.x) * 0.5 - curr.x;
-    const ly = (prev.y + following.y) * 0.5 - curr.y;
-    next.push({ x: curr.x + factor * lx, y: curr.y + factor * ly });
-  }
-  return next;
-}
-
-/** Smooth pixel stairs without shrinking the region (Taubin). */
-function taubinClosed(loop: Point[], iterations: number): Point[] {
-  let pts = loop.map((point) => ({ x: point.x, y: point.y }));
-  for (let pass = 0; pass < iterations; pass += 1) {
-    pts = laplacianStep(pts, 0.5);
-    pts = laplacianStep(pts, -0.53);
-  }
-  return pts;
-}
-
-function catmullRomToBezier(loop: Point[]): string {
-  const n = loop.length;
-  if (n < 3) return loopToPath(loop, 1, 1);
-  let d = `M ${formatCoord(loop[0].x)} ${formatCoord(loop[0].y)}`;
-  for (let i = 0; i < n; i += 1) {
-    const p0 = loop[(i - 1 + n) % n];
-    const p1 = loop[i];
-    const p2 = loop[(i + 1) % n];
-    const p3 = loop[(i + 2) % n];
-    const c1x = p1.x + (p2.x - p0.x) / 6;
-    const c1y = p1.y + (p2.y - p0.y) / 6;
-    const c2x = p2.x - (p3.x - p1.x) / 6;
-    const c2y = p2.y - (p3.y - p1.y) / 6;
+    const p0 = points[(i - 1 + n) % n];
+    const p1 = points[i];
+    const p2 = points[(i + 1) % n];
+    const p3 = points[(i + 2) % n];
+    const c1x = p1.x + (p2.x - p0.x) / 10;
+    const c1y = p1.y + (p2.y - p0.y) / 10;
+    const c2x = p2.x - (p3.x - p1.x) / 10;
+    const c2y = p2.y - (p3.y - p1.y) / 10;
     d += ` C ${formatCoord(c1x)} ${formatCoord(c1y)} ${formatCoord(c2x)} ${formatCoord(c2y)} ${formatCoord(p2.x)} ${formatCoord(p2.y)}`;
   }
   return `${d} Z`;
@@ -718,10 +866,12 @@ function loopToFittedPath(
 ): string {
   const scaled = loop.map((point) => ({ x: point.x * scaleX, y: point.y * scaleY }));
   if (smoothPasses <= 0 || scaled.length <= 4) return loopToPath(loop, scaleX, scaleY);
-  const rounded = taubinClosed(scaled, smoothPasses);
-  const fitted = simplifyLoop(rounded, Math.max(0.4, epsilon * 0.65));
-  if (fitted.length < 3) return loopToPath(loop, scaleX, scaleY);
-  return catmullRomToBezier(fitted);
+  const hole = signedLoopArea(loop) < 0;
+  const adaptive = Math.min(hole ? 1.3 : 1.7, Math.max(0.7, scaled.length / 450));
+  const fitEpsilon = Math.max(epsilon, adaptive);
+  const simplified = simplifyToBudget(scaled, fitEpsilon, hole ? 52 : 64);
+  if (simplified.length < 3) return loopToPath(loop, scaleX, scaleY);
+  return closedCubicPath(simplified);
 }
 
 export function normalizeTraceOptions(options: TraceOptions = {}): {
@@ -771,6 +921,7 @@ export function traceRgbaImage(image: RgbaImage, options: TraceOptions = {}): Tr
   }
   if (opaqueCount === 0) return [];
   removeSpeckles(labels, source.width, source.height, minSpeckleArea(source.width, source.height, detail, opaqueCount));
+  fillSharedBoundaryGaps(labels, source.width, source.height, palette);
 
   const counts = new Array<number>(palette.length).fill(0);
   for (let i = 0; i < labels.length; i += 1) {
@@ -784,16 +935,30 @@ export function traceRgbaImage(image: RgbaImage, options: TraceOptions = {}): Tr
   const order = palette
     .map((_, index) => index)
     .filter((index) => counts[index] > 0)
-    .sort((a, b) => counts[b] - counts[a]);
+    .sort((a, b) => {
+      const darkA = lumaOf(palette[a]) <= OUTLINE_LUMA ? 1 : 0;
+      const darkB = lumaOf(palette[b]) <= OUTLINE_LUMA ? 1 : 0;
+      if (darkA !== darkB) return darkA - darkB;
+      return counts[b] - counts[a];
+    });
 
-  for (const index of order) {
+  for (let layer = 0; layer < order.length; layer += 1) {
+    const index = order[layer];
     const mask = new Uint8Array(source.width * source.height);
     for (let i = 0; i < labels.length; i += 1) {
       if (labels[i] === index) mask[i] = 1;
     }
-    const loops = stitchLoops(mask, source.width, source.height)
-      .map((loop) => simplifyLoop(loop, epsilon))
-      .filter((loop) => loop.length >= 3 && loopArea(loop) >= 0.5);
+    const isOutline = lumaOf(palette[index]) <= OUTLINE_LUMA;
+    const prepared = !isOutline
+      ? dilateIntoLabeled(mask, labels, source.width, source.height, 1)
+      : majoritySmooth(mask, source.width, source.height, 1);
+    let loops = stitchLoops(prepared, source.width, source.height).filter(
+      (loop) => loop.length >= 3 && loopArea(loop) >= 0.5,
+    );
+    if (!isOutline) {
+      const outers = loops.filter((loop) => signedLoopArea(loop) > 0);
+      if (outers.length > 0) loops = outers;
+    }
     if (loops.length === 0) continue;
     const d = loops.map((loop) => loopToFittedPath(loop, scaleX, scaleY, smoothPasses, epsilon)).join(" ");
     layers.push({ fill: rgbaToHex(palette[index]), d, pixels: counts[index] });
