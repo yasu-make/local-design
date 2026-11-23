@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { ancestorTransformAttr, nodeTransformAttr } from "../core/document";
 import type { DesignNode, Frame } from "../core/types";
 import { frameInnerSvg } from "../core/svg";
@@ -31,7 +31,7 @@ interface Props {
   onViewportPointerDown: (event: React.PointerEvent<HTMLDivElement>) => void;
   onViewportPointerMove: (event: React.PointerEvent<HTMLDivElement>) => void;
   onViewportPointerUp: (event: React.PointerEvent<HTMLDivElement>) => void;
-  onWheel: (event: React.WheelEvent<HTMLDivElement>) => void;
+  onWheel: (event: WheelEvent) => void;
   onFrameEl: (el: HTMLDivElement | null) => void;
   onTextChange: (value: string) => void;
   onTextCommit: () => void;
@@ -57,6 +57,18 @@ export function Canvas({
   onTextCommit,
 }: Props) {
   const viewportRef = useRef<HTMLDivElement>(null);
+  const onWheelRef = useRef(onWheel);
+  onWheelRef.current = onWheel;
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const handleWheel = (event: WheelEvent) => {
+      onWheelRef.current(event);
+    };
+    viewport.addEventListener("wheel", handleWheel, { passive: false });
+    return () => viewport.removeEventListener("wheel", handleWheel);
+  }, []);
 
   return (
     <div
@@ -66,7 +78,6 @@ export function Canvas({
       onPointerDown={onViewportPointerDown}
       onPointerMove={onViewportPointerMove}
       onPointerUp={onViewportPointerUp}
-      onWheel={onWheel}
     >
       <div
         className="world"

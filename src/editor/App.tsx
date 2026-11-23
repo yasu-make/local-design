@@ -86,8 +86,8 @@ export function App() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>("select");
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState<Point>({ x: 80, y: 80 });
+  const [view, setView] = useState({ zoom: 1, pan: { x: 80, y: 80 } });
+  const { zoom, pan } = view;
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -429,10 +429,13 @@ export function App() {
       return;
     }
     if (current.type === "pan") {
-      setPan({
-        x: current.pan.x + (event.clientX - current.start.x),
-        y: current.pan.y + (event.clientY - current.start.y),
-      });
+      setView((prev) => ({
+        ...prev,
+        pan: {
+          x: current.pan.x + (event.clientX - current.start.x),
+          y: current.pan.y + (event.clientY - current.start.y),
+        },
+      }));
       return;
     }
     const point = pointFromEvent(event);
@@ -536,15 +539,32 @@ export function App() {
     }
   };
 
-  const onWheel = (event: React.WheelEvent<HTMLDivElement>) => {
+  const onWheel = useCallback((event: WheelEvent) => {
     if (event.ctrlKey || event.metaKey) {
       event.preventDefault();
-      const next = Math.min(8, Math.max(0.1, zoom * (event.deltaY > 0 ? 0.9 : 1.1)));
-      setZoom(next);
-    } else {
-      setPan((prev) => ({ x: prev.x - event.deltaX, y: prev.y - event.deltaY }));
+      const viewport = event.currentTarget as HTMLElement | null;
+      if (!viewport) return;
+      const rect = viewport.getBoundingClientRect();
+      const pointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      setView((prev) => {
+        const nextZoom = Math.min(8, Math.max(0.1, prev.zoom * (event.deltaY > 0 ? 0.9 : 1.1)));
+        if (nextZoom === prev.zoom) return prev;
+        const ratio = nextZoom / prev.zoom;
+        return {
+          zoom: nextZoom,
+          pan: {
+            x: pointer.x - (pointer.x - prev.pan.x) * ratio,
+            y: pointer.y - (pointer.y - prev.pan.y) * ratio,
+          },
+        };
+      });
+      return;
     }
-  };
+    setView((prev) => ({
+      ...prev,
+      pan: { x: prev.pan.x - event.deltaX, y: prev.pan.y - event.deltaY },
+    }));
+  }, []);
 
   const draftBox =
     interaction.current?.type === "draw" && interaction.current.tool !== "line"
