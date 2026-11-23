@@ -166,10 +166,6 @@ function collectBins(image: RgbaImage, minAlpha: number): ColorBin[] {
   return out;
 }
 
-function labOfBin(bin: ColorBin): Lab {
-  return { L: bin.L, a: bin.a, b: bin.bLab };
-}
-
 function boundsOfBins(bins: ColorBin[]): { min: Lab; max: Lab; n: number } {
   const min = { L: Infinity, a: Infinity, b: Infinity };
   const max = { L: -Infinity, a: -Infinity, b: -Infinity };
