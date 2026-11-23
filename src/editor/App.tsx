@@ -100,6 +100,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string>(COPY.ready);
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportTarget, setExportTarget] = useState<"frame" | "selection">("frame");
   const [spaceDown, setSpaceDown] = useState(false);
   const [pathVertices, setPathVertices] = useState<PathVertex[]>([]);
   const [editingText, setEditingText] = useState<{ id: string; value: string } | null>(null);
@@ -354,6 +355,7 @@ export function App() {
         setSelectedIds([]);
         return;
       case "export":
+        setExportTarget(ids.length > 0 ? "selection" : "frame");
         setExportOpen(true);
         return;
     }
@@ -795,7 +797,10 @@ export function App() {
             commit(document);
             setSelectedIds(nodes.map((node) => node.id));
           }}
-          onExport={() => setExportOpen(true)}
+          onExport={() => {
+            setExportTarget("frame");
+            setExportOpen(true);
+          }}
         />
       )}
       <div className="workspace" onContextMenu={preview ? undefined : onWorkspaceContextMenu}>
@@ -893,6 +898,7 @@ export function App() {
           frame={frame}
           frames={frames}
           selectedIds={selectedIds}
+          initialTarget={exportTarget}
           onClose={() => setExportOpen(false)}
           onExported={(outPath) => {
             setExportOpen(false);

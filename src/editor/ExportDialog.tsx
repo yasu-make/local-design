@@ -22,20 +22,38 @@ import { COPY } from "./copy";
 import { ExportReplacePrompt } from "./ExportReplacePrompt";
 import { runSingleExport } from "./run-export";
 
+type Target = "frame" | "selection" | "all";
+
 interface Props {
   filePath: string;
   frame: Frame;
   frames: Frame[];
   selectedIds: string[];
+  initialTarget?: Target;
   onClose: () => void;
   onExported: (outPath: string) => void;
   onError: (message: string) => void;
 }
 
-type Target = "frame" | "selection" | "all";
+function resolveInitialTarget(initial: Target | undefined, hasSelection: boolean): Target {
+  if (initial === "selection") return hasSelection ? "selection" : "frame";
+  if (initial === "all") return "all";
+  return "frame";
+}
 
-export function ExportDialog({ filePath, frame, frames, selectedIds, onClose, onExported, onError }: Props) {
-  const [target, setTarget] = useState<Target>("frame");
+export function ExportDialog({
+  filePath,
+  frame,
+  frames,
+  selectedIds,
+  initialTarget = "frame",
+  onClose,
+  onExported,
+  onError,
+}: Props) {
+  const [target, setTarget] = useState<Target>(() =>
+    resolveInitialTarget(initialTarget, selectedIds.length > 0),
+  );
   const [kind, setKind] = useState<"png" | "svg">("png");
   const [size, setSize] = useState(DEFAULT_EXPORT_SIZE);
   const [sizesText, setSizesText] = useState(DEFAULT_EXPORT_SIZES_TEXT);

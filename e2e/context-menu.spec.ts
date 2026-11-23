@@ -170,3 +170,48 @@ test("menu flips near the right and bottom edge of the window", async ({ page })
   expect(box.x).toBeLessThan(clickX);
   expect(box.y).toBeLessThan(clickY);
 });
+
+test("Export selection opens the new export dialog on the selection target", async ({ page }) => {
+  const seeded = addNodes(
+    createEmptyDocument({ name: "Export", frame: { width: 400, height: 300, fill: "#ffffff" } }),
+    [{ type: "rect", name: "Box", x: 40, y: 40, width: 80, height: 50, fill: "#E03131" }],
+  );
+  const [rect] = seeded.nodes;
+  const file = await saveDoc(seeded.document, "context-export-sel.design.json");
+  await page.route("**/api/export/dialog", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ saveFile: true, folder: true }) }),
+  );
+  await page.goto(`/?file=${encodeURIComponent(file)}`);
+  await page.locator(`[data-testid="frame-surface"] [data-node-id="${rect.id}"]`).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Export selection" }).click();
+  await expect(page.getByTestId("export-dialog")).toBeVisible();
+  await expect(page.getByTestId("export-target")).toHaveValue("selection");
+  await expect(page.getByTestId("export-dims")).toContainText("80 x 50 px");
+});
+
+test("Export frame opens the new export dialog on the frame target", async ({ page }) => {
+  const seeded = addNodes(
+    createEmptyDocument({ name: "Export", frame: { width: 400, height: 300, fill: "#ffffff" } }),
+    [{ type: "rect", name: "Box", x: 40, y: 40, width: 80, height: 50, fill: "#E03131" }],
+  );
+  const file = await saveDoc(seeded.document, "context-export-frame.design.json");
+  await page.route("**/api/export/dialog", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ saveFile: true, folder: true }) }),
+  );
+  await page.goto(`/?file=${encodeURIComponent(file)}`);
+  await page.getByTestId("canvas-viewport").evaluate((el) => {
+    el.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+        clientX: 24,
+        clientY: 24,
+      }),
+    );
+  });
+  await page.getByRole("menuitem", { name: "Export frame" }).click();
+  await expect(page.getByTestId("export-dialog")).toBeVisible();
+  await expect(page.getByTestId("export-target")).toHaveValue("frame");
+  await expect(page.getByTestId("export-dims")).toContainText("400 x 300 px");
+});
