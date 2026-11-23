@@ -5,11 +5,23 @@ import { nodeLocalPathD } from "./path-shape.js";
 import type { BooleanOp, DesignNode, PathNode, StrokeLineCap, StrokeLineJoin } from "./types.js";
 import { nodePivot } from "./transform.js";
 
-export function isStructuralNode(node: DesignNode): boolean {
+/** Visible body that belongs in the outer outline. `seam: false` still counts. */
+export function contributesToOutline(node: DesignNode): boolean {
   if (!node.visible) return false;
-  if (node.seam === false) return false;
   if (node.role === "decor") return false;
   return true;
+}
+
+/** Outline contributor that also gets a seam stroke. */
+export function contributesToSeam(node: DesignNode): boolean {
+  if (!contributesToOutline(node)) return false;
+  if (node.seam === false) return false;
+  return true;
+}
+
+/** @deprecated use contributesToSeam — kept for seam drawing call sites */
+export function isStructuralNode(node: DesignNode): boolean {
+  return contributesToSeam(node);
 }
 
 let scope: paper.PaperScope | null = null;
@@ -34,12 +46,12 @@ function pathItemFromNode(node: DesignNode, forSilhouette = false, local = false
   const s = getScope();
   if (node.type === "group") {
     const kids = node.children.filter((child) =>
-      forSilhouette && !node.clip ? isStructuralNode(child) : child.visible,
+      forSilhouette && !node.clip ? contributesToOutline(child) : child.visible,
     );
     if (kids.length === 0) return null;
     if (node.clip && kids.length > 0) {
       const mask = pathItemFromNode(kids[0], forSilhouette);
-      const rest = (forSilhouette ? kids.slice(1).filter(isStructuralNode) : kids.slice(1))
+      const rest = (forSilhouette ? kids.slice(1).filter(contributesToOutline) : kids.slice(1))
         .map((child) => pathItemFromNode(child, forSilhouette))
         .filter((item): item is paper.PathItem => Boolean(item));
       if (!mask || rest.length === 0) {
@@ -167,20 +179,111 @@ function itemToGeometry(result: paper.PathItem): { d: string; x: number; y: numb
   };
 }
 
-function morph(item: paper.PathItem, radius: number, op: "dilate" | "erode"): paper.PathItem {
-  const ring = item.outline({ width: radius * 2, join: "round", cap: "round", insert: false });
-  const next = op === "dilate" ? item.unite(ring) : item.subtract(ring);
-  item.remove();
-  ring.remove();
-  return next;
+function filletVertex(
+  prev: paper.Point,
+  curr: paper.Point,
+  next: paper.Point,
+  radius: number,
+): { start: paper.Point; through: paper.Point; end: paper.Point } | null {
+  const toPrev = prev.subtract(curr);
+  const toNext = next.subtract(curr);
+  const len1 = toPrev.length;
+  const len2 = toNext.length;
+  if (len1 < 1e-4 || len2 < 1e-4) return null;
+  const u1 = toPrev.normalize();
+  const u2 = toNext.normalize();
+  const dot = Math.max(-1, Math.min(1, u1.x * u2.x + u1.y * u2.y));
+  const phi = Math.acos(dot);
+  if (phi < 0.04 || Math.PI - phi < 0.04) return null;
+  const half = phi / 2;
+  let dist = radius / Math.tan(half);
+  const maxDist = Math.min(len1, len2) * 0.49;
+  if (dist > maxDist) dist = maxDist;
+  const actualR = dist * Math.tan(half);
+  if (actualR < 0.25) return null;
+  const start = curr.add(u1.multiply(dist));
+  const end = curr.add(u2.multiply(dist));
+  const bis = u1.add(u2);
+  if (bis.length < 1e-6) return null;
+  const center = curr.add(bis.normalize().multiply(actualR / Math.sin(half)));
+  const towardVertex = curr.subtract(center);
+  if (towardVertex.length < 1e-6) return null;
+  const through = center.add(towardVertex.normalize().multiply(actualR));
+  return { start, through, end };
 }
 
-/** Close (inner) then open (outer) so both concave and convex corners round. */
+function roundOnePath(source: paper.Path, radius: number): paper.Path {
+  const s = getScope();
+  const pts = source.segments.map((seg) => seg.point.clone());
+  const n = pts.length;
+  const closed = source.closed;
+  if (n < 3 || radius <= 0) return source.clone({ insert: false }) as paper.Path;
+  const corners = pts.map((curr, i) => {
+    if (!closed && (i === 0 || i === n - 1)) return { point: curr };
+    const prev = pts[(i - 1 + n) % n];
+    const next = pts[(i + 1) % n];
+    const fillet = filletVertex(prev, curr, next, radius);
+    return fillet ?? { point: curr };
+  });
+  const path = new s.Path();
+  path.closed = closed;
+  const first = corners[0];
+  if ("start" in first) path.moveTo(first.start);
+  else path.moveTo(first.point);
+  for (let i = 0; i < n; i += 1) {
+    const corner = corners[i];
+    if ("start" in corner) {
+      if (i === 0 && closed) {
+        path.arcTo(corner.through, corner.end);
+      } else {
+        path.lineTo(corner.start);
+        path.arcTo(corner.through, corner.end);
+      }
+    } else if (i > 0 || !closed) {
+      path.lineTo(corner.point);
+    }
+  }
+  if (closed && "start" in first) {
+    path.lineTo(first.start);
+  }
+  if (path.segments.length < 2) {
+    path.remove();
+    return source.clone({ insert: false }) as paper.Path;
+  }
+  return path;
+}
+
+/** Round each vertex. Then fit the result back to the original outer bounds. */
 function filletItem(item: paper.PathItem, radius: number): paper.PathItem {
   if (radius <= 0) return item;
+  const orig = item.bounds.clone();
   try {
-    const closed = morph(morph(item, radius, "dilate"), radius, "erode");
-    return morph(morph(closed, radius, "erode"), radius, "dilate");
+    const paths = collectPaths(item);
+    if (paths.length === 0) return item;
+    const rounded = paths.map((path) => roundOnePath(path, radius));
+    let result: paper.PathItem;
+    if (item.className === "CompoundPath" || rounded.length > 1) {
+      const s = getScope();
+      const compound = new s.CompoundPath({ insert: false });
+      for (const part of rounded) compound.addChild(part);
+      result = compound;
+    } else {
+      result = rounded[0];
+    }
+    if (result.isEmpty()) {
+      result.remove();
+      return item;
+    }
+    const grown = result.bounds;
+    if (grown.width > orig.width * 2.5 || grown.height > orig.height * 2.5) {
+      result.remove();
+      return item;
+    }
+    if (orig.width > 0.5 && orig.height > 0.5 && grown.width > 0.5 && grown.height > 0.5) {
+      result.bounds = orig;
+    }
+    item.remove();
+    return result;
   } catch {
     return item;
   }
@@ -227,8 +330,8 @@ const silhouetteCache = new Map<string, { d: string; x: number; y: number; width
 
 function silhouetteItem(nodes: DesignNode[], clip: boolean): paper.PathItem | null {
   const visible = clip
-    ? nodes.filter((node, index) => node.visible && (index === 0 || isStructuralNode(node)))
-    : nodes.filter(isStructuralNode);
+    ? nodes.filter((node, index) => node.visible && (index === 0 || contributesToOutline(node)))
+    : nodes.filter(contributesToOutline);
   if (visible.length === 0) return null;
   if (clip) {
     return pathItemFromNode(
@@ -452,7 +555,7 @@ export function exteriorRingPathData(
     const geom = geometryFromRing(ringAroundItem(sil, strokeWidth, join, cap));
     return geom ? [geom] : [];
   }
-  const kids = nodes.filter(isStructuralNode);
+  const kids = nodes.filter(contributesToOutline);
   const sils = kids
     .map((kid) => pathItemFromNode(kid, true))
     .filter((item): item is paper.PathItem => Boolean(item));

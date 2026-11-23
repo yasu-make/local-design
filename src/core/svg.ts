@@ -5,7 +5,6 @@ import { browserImageHref, isDataUrl, isRemoteUrl } from "./image-href.js";
 import { clipElementForNode, clipPathShape, pathDBounds } from "./path-shape.js";
 import { hasPaint, isGradient, linearGradientCoords, normalizeStops } from "./paint.js";
 import {
-  dilatedPathData,
   exteriorRingPathData,
   filledExteriorPathData,
   isStructuralNode,
@@ -289,35 +288,21 @@ function renderGroupOutlineDetail(ctx: SvgRenderContext, node: GroupNode): strin
   return kids.map((child, index) => renderSeamStroke(ctx, node.outline!, child, kids.slice(index + 1))).join("");
 }
 
-function maxStrokeWidth(nodes: DesignNode[]): number {
-  let max = 0;
-  for (const node of nodes) {
-    if (node.type === "group") {
-      max = Math.max(max, maxStrokeWidth(node.children));
-    } else if ("stroke" in node && hasPaint(node.stroke) && node.strokeWidth > 0) {
-      max = Math.max(max, node.strokeWidth);
-    }
-  }
-  return max;
-}
-
-function clipPathXml(ctx: SvgRenderContext, maskNode: DesignNode, rest: DesignNode[]): string {
-  const pad = maxStrokeWidth(rest);
-  const grown = pad > 0 ? dilatedPathData(maskNode, pad) : null;
-  if (grown) {
-    return `<path transform="translate(${grown.x} ${grown.y})" d="${escapeXml(grown.d)}" fill-rule="evenodd"/>`;
-  }
+function clipPathXml(maskNode: DesignNode): string {
   return clipPathShape(maskNode, nodeTransformAttr(maskNode));
 }
 
-function renderOuterGlowLayers(ctx: SvgRenderContext, node: DesignNode, effects: Effect[]): string {
-  const glows = effects.filter((effect): effect is Extract<Effect, { type: "outerGlow" }> => effect.type === "outerGlow");
-  if (glows.length === 0) return "";
+function renderOuterEffectLayers(ctx: SvgRenderContext, node: DesignNode, effects: Effect[]): string {
+  const outers = effects.filter(
+    (effect): effect is Extract<Effect, { type: "outerGlow" | "dropShadow" }> =>
+      effect.type === "outerGlow" || effect.type === "dropShadow",
+  );
+  if (outers.length === 0) return "";
   const geom = filledExteriorPathData(node);
   if (!geom) return "";
-  return glows
+  return outers
     .map((effect) => {
-      const id = ctx.uid("glow");
+      const id = ctx.uid(effect.type === "dropShadow" ? "sh" : "glow");
       const xml = effectsFilterXml(id, [effect], Math.max(geom.width, node.width), Math.max(geom.height, node.height));
       if (!xml) return "";
       ctx.defs.push(xml);
@@ -361,11 +346,12 @@ function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolea
         const rest = node.children.slice(1);
         const clipId = ctx.uid("mask");
         ctx.defs.push(
-          `<clipPath id="${clipId}" clipPathUnits="userSpaceOnUse">${clipPathXml(ctx, maskNode, rest)}</clipPath>`,
+          `<clipPath id="${clipId}" clipPathUnits="userSpaceOnUse">${clipPathXml(maskNode)}</clipPath>`,
         );
-        body = `${ring}<g clip-path="url(#${clipId})">${rest.map((child) => renderNode(ctx, child, interactive)).join("")}${detail}</g>`;
+        const clipped = rest.map((child) => renderNode(ctx, child, interactive)).join("");
+        body = `<g clip-path="url(#${clipId})">${clipped}</g>${ring}${detail}`;
       } else {
-        body = `${ring}${node.children.map((child) => renderNode(ctx, child, interactive)).join("")}${detail}`;
+        body = `${node.children.map((child) => renderNode(ctx, child, interactive)).join("")}${ring}${detail}`;
       }
       break;
     }
@@ -376,10 +362,12 @@ function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolea
   }
   const extent = filterExtent(node);
   const effects = node.effects ?? [];
-  const glowXml = renderOuterGlowLayers(ctx, node, effects);
-  const restEffects = glowXml ? effects.filter((effect) => effect.type !== "outerGlow") : effects;
+  const outerXml = renderOuterEffectLayers(ctx, node, effects);
+  const restEffects = outerXml
+    ? effects.filter((effect) => effect.type !== "outerGlow" && effect.type !== "dropShadow")
+    : effects;
   const filtered = ctx.wrapFilters(body, restEffects, extent.width, extent.height);
-  return `${open}${glowXml}${filtered}</g>`;
+  return `${open}${outerXml}${filtered}</g>`;
 }
 
 function filterExtent(node: DesignNode): { width: number; height: number } {

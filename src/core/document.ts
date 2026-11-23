@@ -457,11 +457,27 @@ export function updateNodes(
   return commitValid(bumpRevision(next));
 }
 
+function lineExtent(x1: number, y1: number, x2: number, y2: number): { width: number; height: number } {
+  return {
+    width: Math.max(1, Math.max(x1, x2, 0) - Math.min(x1, x2, 0)),
+    height: Math.max(1, Math.max(y1, y2, 0) - Math.min(y1, y2, 0)),
+  };
+}
+
 function applyPatch(node: DesignNode, patch: Record<string, unknown>): DesignNode {
-  const forbidden = new Set(["id", "type", "children"]);
+  if (Object.hasOwn(patch, "type")) {
+    throw new Error(
+      `Cannot change node type from "${node.type}" to "${String(patch.type)}". Delete the node and add a new one.`,
+    );
+  }
+  if (Object.hasOwn(patch, "id")) {
+    throw new Error("Cannot patch node id");
+  }
+  if (Object.hasOwn(patch, "children")) {
+    throw new Error("Cannot patch children directly. Use add_nodes / delete_nodes / group_nodes.");
+  }
   const next = { ...node } as DesignNode & Record<string, unknown>;
   for (const [key, value] of Object.entries(patch)) {
-    if (forbidden.has(key)) continue;
     if (value !== undefined) next[key] = value;
   }
   if (typeof patch.d === "string") {
@@ -475,6 +491,18 @@ function applyPatch(node: DesignNode, patch: Record<string, unknown>): DesignNod
       if (!widthPatched) next.width = Math.max(1, bounds.x + bounds.width);
       if (!heightPatched) next.height = Math.max(1, bounds.y + bounds.height);
     }
+  }
+  if (
+    node.type === "line" &&
+    (Object.hasOwn(patch, "x1") || Object.hasOwn(patch, "y1") || Object.hasOwn(patch, "x2") || Object.hasOwn(patch, "y2"))
+  ) {
+    const x1 = Number(next.x1);
+    const y1 = Number(next.y1);
+    const x2 = Number(next.x2);
+    const y2 = Number(next.y2);
+    const extent = lineExtent(x1, y1, x2, y2);
+    if (!widthPatched) next.width = extent.width;
+    if (!heightPatched) next.height = extent.height;
   }
   if (typeof next.width === "number" && typeof next.height === "number" && typeof next.x === "number" && typeof next.y === "number") {
     const box = normalizeBox(next.x, next.y, next.width, next.height);

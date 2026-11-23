@@ -98,12 +98,17 @@ export async function getNodeOp(filePath: string, nodeId: string) {
   return node;
 }
 
-function presentNode(node: DesignNode) {
+function presentNode(node: DesignNode, nestChildren = false): { id: string } & Record<string, unknown> {
   if (node.type === "group") {
     const { children, ...rest } = node;
-    return { ...rest, childIds: children.map((child) => child.id), childCount: children.length };
+    return {
+      ...rest,
+      childIds: children.map((child) => child.id),
+      childCount: children.length,
+      ...(nestChildren ? { children: children.map((child) => presentNode(child, true)) } : {}),
+    };
   }
-  return node;
+  return { ...node };
 }
 
 export async function addNodesOp(filePath: string, nodes: AddNodeInput[], parentId?: string) {
@@ -111,7 +116,7 @@ export async function addNodesOp(filePath: string, nodes: AddNodeInput[], parent
     const { document, nodes: created } = addNodesToDoc(doc, nodes, parentId);
     return {
       document,
-      result: { nodes: created.map(presentNode), warnings: collectNodeWarnings(created) },
+      result: { nodes: created.map((node) => presentNode(node, true)), warnings: collectNodeWarnings(created) },
     };
   });
 }
@@ -127,7 +132,7 @@ export async function updateNodesOp(
       .filter((node): node is DesignNode => Boolean(node));
     return {
       document,
-      result: { nodes: nodes.map(presentNode), warnings: collectNodeWarnings(nodes) },
+      result: { nodes: nodes.map((node) => presentNode(node)), warnings: collectNodeWarnings(nodes) },
     };
   });
 }

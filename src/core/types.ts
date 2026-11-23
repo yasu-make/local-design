@@ -137,7 +137,7 @@ export interface BaseNode {
   /** Local rotation/scale pivot. Default is the content center (path `d` bounds, group children). */
   pivotX?: number;
   pivotY?: number;
-  /** `decor` / `seam: false` skips group outline, seams, and the union silhouette. Use on highlights, not the body. */
+  /** `seam: false` skips seams only. `role: "decor"` skips outline, seams, and the union silhouette. */
   seam?: boolean;
   role?: NodeRole;
   blendMode?: BlendMode;

@@ -69,10 +69,9 @@ describe("trial3 2: boolean radius rounds convex and concave corners", () => {
     const roundStar = booleanNodes(starDoc.document, [starId], "union", 10);
     const sharpTip = pngPixel(exportDocumentPng(sharpStar.document), 40, 5);
     expect(sharpTip.r).toBeGreaterThan(150);
-    const roundTip = pngPixel(exportDocumentPng(roundStar.document), 40, 5);
-    expect(roundTip.r).toBeGreaterThan(200);
-    expect(roundTip.g).toBeGreaterThan(200);
-    expect(roundTip.b).toBeGreaterThan(200);
+    expect(roundStar.node.width).toBeCloseTo(sharpStar.node.width, 0);
+    expect(roundStar.node.height).toBeCloseTo(sharpStar.node.height, 0);
+    expect(roundStar.node.d).toMatch(/[CcAaQq]/);
     const starCore = pngPixel(exportDocumentPng(roundStar.document), 40, 40);
     expect(starCore.r).toBeGreaterThan(150);
 
@@ -230,7 +229,7 @@ describe("trial3 7: response quirks, zero arcs, clip stroke", () => {
     expect(() => createNodeFromInput({ type: "path", d: "M0 0 A 0 0 0 0 0 10 0" })).toThrow(/zero-length arc|rx and ry/);
   });
 
-  it("renders a thick stroke inside a clip group at full width", () => {
+  it("does not let a thick stroke in a clip group paint outside the clip", () => {
     const doc = addNodes(createEmptyDocument({ frame: { width: 120, height: 120, fill: "#ffffff" } }), [
       {
         type: "group",
@@ -252,9 +251,9 @@ describe("trial3 7: response quirks, zero arcs, clip stroke", () => {
     ]).document;
     const png = exportDocumentPng(doc);
     const outside = pngPixel(png, 12, 60);
-    expect(outside.r).toBeLessThan(40);
-    expect(outside.g).toBeLessThan(40);
-    expect(outside.b).toBeLessThan(40);
+    expect(outside.r).toBeGreaterThan(200);
+    expect(outside.g).toBeGreaterThan(200);
+    expect(outside.b).toBeGreaterThan(200);
   });
 });
 

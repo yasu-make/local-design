@@ -1,6 +1,6 @@
-import { isStructuralNode } from "./boolean.js";
+import { contributesToOutline } from "./boolean.js";
 import { hasPaint } from "./paint.js";
-import { localContentBox } from "./transform.js";
+import { drawnBoxInParent } from "./transform.js";
 import type { DesignNode, Frame, GroupNode } from "./types.js";
 
 function outlinedDecorWarning(group: GroupNode): string | null {
@@ -8,13 +8,13 @@ function outlinedDecorWarning(group: GroupNode): string | null {
   const kids = group.clip ? group.children.slice(1) : group.children;
   const visible = kids.filter((node) => node.visible);
   if (visible.length === 0) return null;
-  const structural = visible.filter(isStructuralNode);
-  if (structural.length === 0) {
-    return `Group ${group.id} has outline but every child is role:"decor" or seam:false, so no outline or seam is drawn. Use decor only on highlights, not the body.`;
+  const outlined = visible.filter(contributesToOutline);
+  if (outlined.length === 0) {
+    return `Group ${group.id} has outline but every child is role:"decor", so no outline is drawn. Use decor only on highlights, not the body.`;
   }
   const largest = [...visible].sort((a, b) => b.width * b.height - a.width * a.height)[0];
-  if (largest && !isStructuralNode(largest)) {
-    return `Group ${group.id} outline skips the largest child because it is role:"decor" or seam:false.`;
+  if (largest && !contributesToOutline(largest)) {
+    return `Group ${group.id} outline skips the largest child because it is role:"decor".`;
   }
   return null;
 }
@@ -40,11 +40,12 @@ export function layoutWarnings(frame: Frame): string[] {
   let maxX = -Infinity;
   let maxY = -Infinity;
   for (const node of visible) {
-    const box = localContentBox(node);
-    minX = Math.min(minX, node.x + box.minX);
-    minY = Math.min(minY, node.y + box.minY);
-    maxX = Math.max(maxX, node.x + box.maxX);
-    maxY = Math.max(maxY, node.y + box.maxY);
+    const box = drawnBoxInParent(node);
+    if (!box) continue;
+    minX = Math.min(minX, box.minX);
+    minY = Math.min(minY, box.minY);
+    maxX = Math.max(maxX, box.maxX);
+    maxY = Math.max(maxY, box.maxY);
   }
   if (!Number.isFinite(minX)) return [];
   const warnings: string[] = [];

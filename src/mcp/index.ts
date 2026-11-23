@@ -285,7 +285,7 @@ server.registerTool(
   "add_nodes",
   {
     title: "Add nodes",
-    description: `Add one or more nodes to a frame or group. Returns {nodes, warnings}. ${COORDINATE_SYSTEM} ${STROKE_DEFAULT_HELP} Fill/stroke: hex string (#RRGGBBAA is translucent), null, or a gradient {type:"linear", angle, stops} / {type:"radial", cx, cy, r, stops}. Hard-edged shine: two stops at the same offset, e.g. {offset:0.4,color:"#ffffff"} then {offset:0.4,color:"#ffffff00"}. blendMode: multiply|screen|overlay|... Effects: dropShadow, outerGlow, innerShadow, innerGlow, layerBlur. Groups rotate/scale around content center (path d bounds included, or pivotX/pivotY). outline is an exterior ring; outline.detail draws only visible seams (hidden under parts above). outline.detailWidth is seam width. role:"decor" or seam:false skips outline and seams — highlights only, not the body. clip=true: first child is clipPath (inflated so clipped strokes keep full width). Omit width/height on group/path to size the box from content; group x/y and child x/y are not shifted. Zero-radius arcs (A 0 0 ...) are rejected. Image src: data URL or a path in the document folder; export also allows cwd, --asset-root, LOCAL_DESIGN_ASSET_ROOTS.`,
+    description: `Add one or more nodes to a frame or group. Returns {nodes, warnings}; groups include nested children with childIds. ${COORDINATE_SYSTEM} ${STROKE_DEFAULT_HELP} Fill/stroke: hex string (#RRGGBBAA is translucent), null, or a gradient {type:"linear", angle, stops} / {type:"radial", cx, cy, r, stops}. Hard-edged shine: two stops at the same offset, e.g. {offset:0.4,color:"#ffffff"} then {offset:0.4,color:"#ffffff00"}. blendMode: multiply|screen|overlay|... Effects: dropShadow, outerGlow, innerShadow, innerGlow, layerBlur. dropShadow/outerGlow work on clip groups. Groups rotate/scale around content center (path d bounds included, or pivotX/pivotY). outline is an exterior ring; outline.detail draws only visible seams. outline.detailWidth is seam width. seam:false skips seams only; role:"decor" skips outline and seams (highlights, not the body). clip=true: first child is clipPath; nothing paints outside it. Omit width/height on group/path to size the box from content; group x/y and child x/y are not shifted. Zero-radius arcs (A 0 0 ...) are rejected. Image src: data URL or a path in the document folder; export also allows cwd, --asset-root, LOCAL_DESIGN_ASSET_ROOTS.`,
     inputSchema: {
       path: z.string(),
       parentId: z.string().optional(),
@@ -305,7 +305,7 @@ server.registerTool(
   "update_nodes",
   {
     title: "Update nodes",
-    description: `Patch one or more nodes by id. Returns {nodes, warnings}; group nodes include childIds, not nested children. ${COORDINATE_SYSTEM} Patch keys include x, y, width, height, rotation, pivotX, pivotY, scaleX, scaleY, opacity, blendMode, seam, role, fill, stroke, strokeWidth, strokeAlign (inside|center|outside), strokeLineJoin, strokeLineCap, effects, outline, clip, d, src, content, and type-specific fields. Patching path d recomputes width/height unless those keys are also set. Outlined groups whose body is role:"decor" warn because decor gets no outline/seam.`,
+    description: `Patch one or more nodes by id. Returns {nodes, warnings}; group nodes include childIds, not nested children. Cannot change type (error). ${COORDINATE_SYSTEM} Patch keys include x, y, width, height, rotation, pivotX, pivotY, scaleX, scaleY, opacity, blendMode, seam, role, fill, stroke, strokeWidth, strokeAlign (inside|center|outside), strokeLineJoin, strokeLineCap, effects, outline, clip, d, src, content, and type-specific fields. Patching path d or line x1/y1/x2/y2 recomputes width/height unless those keys are also set. Outlined groups whose body is role:"decor" warn because decor gets no outline.`,
     inputSchema: {
       path: z.string(),
       updates: z.array(z.object({ id: z.string(), patch: z.record(z.unknown()) })).min(1),
@@ -394,7 +394,7 @@ server.registerTool(
   {
     title: "Boolean operation",
     description:
-      "Combine sibling shapes into one path: union, subtract (first minus the rest), intersect, or exclude. Operands must share a parent. The first id keeps its fill/gradient, opacity, and z-index. Optional radius rounds both convex (outer) and concave (inner) corners (close then open).",
+      "Combine sibling shapes into one path: union, subtract (first minus the rest), intersect, or exclude. Operands must share a parent. The first id keeps its fill/gradient, opacity, and z-index. Optional radius rounds each corner in place and fits the result back to the original outer bounds (does not merge nearby teeth or shrink the icon).",
     inputSchema: {
       path: z.string(),
       ids: z.array(z.string()).min(1),

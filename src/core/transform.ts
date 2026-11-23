@@ -124,6 +124,57 @@ export function nodePivot(node: DesignNode): { x: number; y: number } {
   return { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
 }
 
+type Box = { minX: number; minY: number; maxX: number; maxY: number };
+
+function transformBox(box: Box, matrix: Affine): Box {
+  const corners = [
+    apply(matrix, box.minX, box.minY),
+    apply(matrix, box.maxX, box.minY),
+    apply(matrix, box.maxX, box.maxY),
+    apply(matrix, box.minX, box.maxY),
+  ];
+  return {
+    minX: Math.min(...corners.map((p) => p.x)),
+    minY: Math.min(...corners.map((p) => p.y)),
+    maxX: Math.max(...corners.map((p) => p.x)),
+    maxY: Math.max(...corners.map((p) => p.y)),
+  };
+}
+
+/** Visible ink box in the node's local space (clip hides overflow; no own x/y/rotation yet). */
+export function drawnLocalBox(node: DesignNode): Box | null {
+  if (!node.visible) return null;
+  if (node.type === "group") {
+    if (node.clip && node.children.length > 0) {
+      return drawnBoxInParent(node.children[0]);
+    }
+    const kids = node.children.filter((child) => child.visible);
+    if (kids.length === 0) return { minX: 0, minY: 0, maxX: node.width, maxY: node.height };
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const child of kids) {
+      const box = drawnBoxInParent(child);
+      if (!box) continue;
+      minX = Math.min(minX, box.minX);
+      minY = Math.min(minY, box.minY);
+      maxX = Math.max(maxX, box.maxX);
+      maxY = Math.max(maxY, box.maxY);
+    }
+    if (!Number.isFinite(minX)) return { minX: 0, minY: 0, maxX: node.width, maxY: node.height };
+    return { minX, minY, maxX, maxY };
+  }
+  return localContentBox(node);
+}
+
+/** Visible ink box in parent space, after this node's translation, rotation, and scale. */
+export function drawnBoxInParent(node: DesignNode): Box | null {
+  const local = drawnLocalBox(node);
+  if (!local) return null;
+  return transformBox(local, nodeLocalMatrix(node));
+}
+
 export function nodeLocalMatrix(node: DesignNode): Affine {
   const { x: cx, y: cy } = nodePivot(node);
   const sx = node.scaleX ?? 1;
