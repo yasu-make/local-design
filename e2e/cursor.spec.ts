@@ -83,7 +83,7 @@ test("drawing tools set crosshair or text on empty canvas", async ({ page }) => 
     { name: "Text", cursor: "text" },
   ];
   for (const item of tools) {
-    await page.getByRole("button", { name: item.name }).click();
+    await page.getByRole("button", { name: item.name, exact: true }).click();
     await expect(viewport).toHaveCSS("cursor", item.cursor);
   }
 });
