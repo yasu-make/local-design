@@ -30,8 +30,10 @@ import {
   fetchDocument,
   fileFromLocation,
   isNotFoundError,
+  previewVectorizeViaApi,
   putDocument,
   setFileInLocation,
+  vectorizeViaApi,
   watchDocument,
 } from "./api";
 import { Canvas, type SelectedItem } from "./Canvas";
@@ -42,6 +44,16 @@ import {
   resolveContextMenuEvent,
   type ContextMenuActionId,
 } from "./ContextMenu";
+import {
+  canvasHitFromElement,
+  editorCursor,
+  hoverEquals,
+  isResizeHandle,
+  lockDocumentCursor,
+  unlockDocumentCursor,
+  type ActiveInteraction,
+  type HoverTarget,
+} from "./cursor";
 import { ExportDialog } from "./ExportDialog";
 import {
   boxFromPoints,
@@ -53,7 +65,7 @@ import {
 } from "./geometry";
 import { COPY } from "./copy";
 import { LayerPanel } from "./LayerPanel";
-import { PropertyPanel } from "./PropertyPanel";
+import { PropertyPanel, type VectorizePanelOptions } from "./PropertyPanel";
 import { Toolbar } from "./Toolbar";
 
 export type Tool = "select" | "rect" | "ellipse" | "line" | "path" | "text" | "image";
@@ -101,11 +113,24 @@ export function App() {
   const [status, setStatus] = useState<string>(COPY.ready);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportTarget, setExportTarget] = useState<"frame" | "selection">("frame");
+  const [vectorizing, setVectorizing] = useState(false);
+  const [vectorizeOpts, setVectorizeOpts] = useState<VectorizePanelOptions | null>(null);
+  const [vectorizePreviewing, setVectorizePreviewing] = useState(true);
+  const [vectorizeStats, setVectorizeStats] = useState<{ paths: number; subpaths: number; chars: number } | null>(
+    null,
+  );
+  const [vectorizePreview, setVectorizePreview] = useState<{
+    node: DesignNode;
+    ancestors: DesignNode[];
+    layers: Array<{ fill: string; d: string }>;
+  } | null>(null);
   const [spaceDown, setSpaceDown] = useState(false);
   const [pathVertices, setPathVertices] = useState<PathVertex[]>([]);
   const [editingText, setEditingText] = useState<{ id: string; value: string } | null>(null);
   const [conflict, setConflict] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; selectedIds: string[] } | null>(null);
+  const [hover, setHover] = useState<HoverTarget>({ type: "empty" });
+  const [activeInteraction, setActiveInteraction] = useState<ActiveInteraction | null>(null);
   const interaction = useRef<Interaction | null>(null);
   const frameEl = useRef<HTMLDivElement | null>(null);
   const lastWritten = useRef<string>("");
@@ -136,6 +161,38 @@ export function App() {
       return [{ node: location.node, ancestors: location.ancestors }];
     });
   }, [doc, selectedIds]);
+
+  const onVectorizeOptions = useCallback((options: VectorizePanelOptions) => {
+    setVectorizePreviewing(true);
+    setVectorizeOpts(options);
+  }, []);
+
+  useEffect(() => {
+    const item = selectedItems[0];
+    if (!filePath || item?.node.type !== "image" || !vectorizeOpts || !vectorizePreviewing) {
+      setVectorizePreview(null);
+      if (item?.node.type !== "image") setVectorizeStats(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void previewVectorizeViaApi({ path: filePath, id: item.node.id, ...vectorizeOpts })
+        .then((result) => {
+          if (cancelled) return;
+          setVectorizeStats(result.stats);
+          setVectorizePreview({ node: item.node, ancestors: item.ancestors, layers: result.layers });
+        })
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          setVectorizePreview(null);
+          setError(err instanceof Error ? err.message : COPY.vectorizeFailed);
+        });
+    }, 160);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [filePath, selectedItems, vectorizeOpts, vectorizePreviewing]);
 
   const fingerprint = (value: DesignDocument) => hashString(JSON.stringify(value));
 
@@ -380,6 +437,54 @@ export function App() {
     commit(next);
   };
 
+  const cursor = editorCursor({ tool, spaceDown, hover, interaction: activeInteraction });
+
+  const resolveHover = (target: EventTarget | null): HoverTarget => {
+    const hit = canvasHitFromElement(target);
+    const current = docRef.current;
+    if (hit.kind === "handle") {
+      const location = hit.nodeId && current ? findNodeLocation(current, hit.nodeId) : undefined;
+      const rotation = location ? nodeInFrameSpace(location.node, location.ancestors).rotation : 0;
+      const locked = location?.node.locked ?? false;
+      if (hit.handle === "rotate") return { type: "rotate", rotation, locked };
+      if (isResizeHandle(hit.handle)) return { type: "resize", handle: hit.handle, rotation, locked };
+      return { type: "empty" };
+    }
+    if (hit.kind === "path-anchor") {
+      return {
+        type: "path-anchor",
+        index: hit.index,
+        closePath: hit.index === 0 && pathRef.current.length >= 3,
+      };
+    }
+    if (hit.kind === "node") {
+      const node = current ? findNode(current, hit.nodeId) : undefined;
+      return { type: "node", locked: node?.locked ?? false };
+    }
+    return { type: "empty" };
+  };
+
+  const syncHover = (target: EventTarget | null) => {
+    const next = resolveHover(target);
+    setHover((prev) => (hoverEquals(prev, next) ? prev : next));
+  };
+
+  const beginInteraction = (next: Interaction, cursorState: ActiveInteraction) => {
+    interaction.current = next;
+    setActiveInteraction(cursorState);
+  };
+
+  const endInteraction = () => {
+    interaction.current = null;
+    setActiveInteraction(null);
+  };
+
+  useEffect(() => {
+    if (!activeInteraction) return;
+    lockDocumentCursor(cursor);
+    return unlockDocumentCursor;
+  }, [activeInteraction, cursor]);
+
   const applyToolShortcut = useCallback((event: KeyboardEvent) => {
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
     const meta = event.metaKey || event.ctrlKey;
@@ -472,48 +577,61 @@ export function App() {
     if (!doc || !frame) return;
     if (event.button === 2) return;
     (event.currentTarget as HTMLDivElement).setPointerCapture(event.pointerId);
+    syncHover(event.target);
     const point = pointFromEvent(event);
     if (!point) return;
     if (spaceDown || event.button === 1) {
-      interaction.current = { type: "pan", start: { x: event.clientX, y: event.clientY }, pan };
+      beginInteraction({ type: "pan", start: { x: event.clientX, y: event.clientY }, pan }, { type: "pan" });
       return;
     }
-    const handle = (event.target as HTMLElement).closest("[data-handle]") as HTMLElement | null;
-    if (tool === "select" && handle) {
-      const id = handle.dataset.nodeId;
-      const handleId = handle.dataset.handle;
+    const hit = canvasHitFromElement(event.target);
+    if (tool === "select" && hit.kind === "handle") {
+      const id = hit.nodeId;
+      const handleId = hit.handle;
       const location = id ? findNodeLocation(doc, id) : undefined;
       const node = location?.node;
       if (!id || !handleId || !node || node.locked) return;
+      const placed = nodeInFrameSpace(node, location?.ancestors ?? []);
       if (handleId === "rotate") {
-        const placed = nodeInFrameSpace(node, location?.ancestors ?? []);
         const center = { x: placed.centerX, y: placed.centerY };
-        interaction.current = {
-          type: "rotate",
-          id,
-          center,
-          startAngle: Math.atan2(point.y - center.y, point.x - center.x),
-          startRotation: node.rotation,
-          base: doc,
-        };
+        beginInteraction(
+          {
+            type: "rotate",
+            id,
+            center,
+            startAngle: Math.atan2(point.y - center.y, point.x - center.x),
+            startRotation: node.rotation,
+            base: doc,
+          },
+          { type: "rotate", rotation: placed.rotation },
+        );
         return;
       }
-      interaction.current = {
-        type: "resize",
-        handle: handleId,
-        start: point,
-        origin: { x: node.x, y: node.y, width: node.width, height: node.height },
-        id,
-        base: doc,
-      };
+      if (!isResizeHandle(handleId)) return;
+      beginInteraction(
+        {
+          type: "resize",
+          handle: handleId,
+          start: point,
+          origin: { x: node.x, y: node.y, width: node.width, height: node.height },
+          id,
+          base: doc,
+        },
+        { type: "resize", handle: handleId, rotation: placed.rotation },
+      );
       return;
     }
     if (tool === "rect" || tool === "ellipse" || tool === "line") {
-      interaction.current = { type: "draw", tool, start: point, current: point };
+      beginInteraction({ type: "draw", tool, start: point, current: point }, { type: "draw" });
       return;
     }
     if (tool === "path") {
-      if (event.detail === 2 && pathVertices.length >= 2) {
+      const closesPath = hit.kind === "path-anchor" && hit.index === 0 && pathVertices.length >= 3;
+      if (hit.kind === "path-anchor" && !closesPath) {
+        beginInteraction({ type: "path-drag", index: hit.index }, { type: "path-drag" });
+        return;
+      }
+      if (closesPath || (event.detail === 2 && pathVertices.length >= 2)) {
         const built = buildPath(doc, pathVertices, frame.id);
         commit(built.document);
         setSelectedIds(built.nodes.map((node) => node.id));
@@ -523,7 +641,7 @@ export function App() {
       }
       const next = [...pathVertices, { x: point.x, y: point.y, handleOut: null }];
       setPathVertices(next);
-      interaction.current = { type: "path-drag", index: next.length - 1 };
+      beginInteraction({ type: "path-drag", index: next.length - 1 }, { type: "path-drag" });
       return;
     }
     if (tool === "text") {
@@ -541,8 +659,7 @@ export function App() {
       imageInput.current?.click();
       return;
     }
-    const nodeEl = (event.target as HTMLElement).closest("[data-node-id]") as HTMLElement | null;
-    const id = nodeEl?.getAttribute("data-node-id");
+    const id = hit.kind === "node" || hit.kind === "handle" ? hit.nodeId : null;
     if (id) {
       const node = findNode(doc, id);
       if (node?.locked) return;
@@ -553,7 +670,7 @@ export function App() {
         if (!loc) return [];
         return [{ id: loc.node.id, x: loc.node.x, y: loc.node.y, ancestors: loc.ancestors }];
       });
-      interaction.current = { type: "move", start: point, origins, base: doc };
+      beginInteraction({ type: "move", start: point, origins, base: doc }, { type: "move" });
       if (event.detail === 2 && node?.type === "text") {
         setEditingText({ id: node.id, value: node.content });
       }
@@ -566,6 +683,7 @@ export function App() {
     if (!doc) return;
     const current = interaction.current;
     if (!current) {
+      syncHover(event.target);
       return;
     }
     if (current.type === "pan") {
@@ -650,9 +768,10 @@ export function App() {
     }
   };
 
-  const onPointerUp = () => {
+  const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
     const current = interaction.current;
-    interaction.current = null;
+    endInteraction();
+    syncHover(event.target);
     if (!doc || !current) return;
     if (current.type === "draw") {
       const box = boxFromPoints(current.start, current.current);
@@ -830,16 +949,18 @@ export function App() {
           frame={frame}
           documentPath={filePath}
           selected={preview ? [] : selectedItems}
-          tool={tool}
           zoom={preview ? 1 : zoom}
           pan={preview ? { x: 0, y: 0 } : pan}
-          spaceDown={spaceDown}
+          cursor={cursor}
           draftBox={draftBox}
           pathDraft={pathVertices}
           editingText={editingText}
           onViewportPointerDown={onPointerDown}
           onViewportPointerMove={onPointerMove}
           onViewportPointerUp={onPointerUp}
+          onViewportPointerLeave={() => {
+            if (!interaction.current) setHover({ type: "empty" });
+          }}
           onWheel={onWheel}
           onFrameEl={(el) => {
             frameEl.current = el;
@@ -850,6 +971,7 @@ export function App() {
             commit(updateNodes(doc, [{ id: editingText.id, patch: { content: editingText.value } }]));
             setEditingText(null);
           }}
+          vectorizePreview={vectorizePreviewing ? vectorizePreview : null}
         />
         {preview ? null : (
           <PropertyPanel
@@ -858,12 +980,54 @@ export function App() {
             node={selectedItems[0]?.node ?? null}
             selectedIds={selectedIds}
             zoom={zoom}
+            vectorizing={vectorizing}
+            vectorizeStats={vectorizeStats}
             onChange={(id, patch) => commit(updateNodes(doc, [{ id, patch }]))}
             onFrameChange={(patch) => {
               commit(updateFrame(doc, frame.id, patch));
             }}
             onExported={(outPath) => setStatus(COPY.exported(outPath))}
             onError={setError}
+            onVectorizeOptions={onVectorizeOptions}
+            onVectorizeCancel={() => {
+              setVectorizePreviewing(false);
+              setVectorizePreview(null);
+            }}
+            onVectorize={(options) => {
+              void (async () => {
+                const node = selectedItems[0]?.node;
+                if (!filePath || !doc || node?.type !== "image") return;
+                setVectorizing(true);
+                setError(null);
+                setStatus(COPY.vectorizing);
+                skipWatch.current = true;
+                try {
+                  if (dirty) {
+                    await putDocument(filePath, doc);
+                    lastWritten.current = fingerprint(doc);
+                  }
+                  const result = await vectorizeViaApi({ path: filePath, id: node.id, ...options });
+                  const next = await fetchDocument(filePath);
+                  const currentHistory = historyRef.current;
+                  if (currentHistory) currentHistory.commit(next.document);
+                  setDoc(next.document);
+                  setDirty(true);
+                  lastWritten.current = fingerprint(next.document);
+                  setSelectedIds(result.ids[0] ? [result.ids[0].id] : []);
+                  setVectorizePreviewing(false);
+                  setVectorizePreview(null);
+                  setVectorizeStats(null);
+                  setStatus(COPY.vectorized);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : COPY.vectorizeFailed);
+                } finally {
+                  setVectorizing(false);
+                  setTimeout(() => {
+                    skipWatch.current = false;
+                  }, DEFAULTS.watchDebounceMs + 50);
+                }
+              })();
+            }}
           />
         )}
       </div>

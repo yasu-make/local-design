@@ -23,6 +23,7 @@ import {
   ungroupNodeOp,
   updateFrameOp,
   updateNodesOp,
+  vectorizeImageOp,
 } from "../core/ops.js";
 import type { AddNodeInput, BooleanOp, FrameInput, NodeType, Paint, ReorderAction } from "../core/types.js";
 
@@ -49,22 +50,54 @@ function fail(message: string, code = 1): never {
   process.exit(code);
 }
 
+function isFlagToken(value: string | undefined): boolean {
+  return Boolean(value && value.startsWith("--") && value.length > 2);
+}
+
 function argValue(args: string[], name: string): string | undefined {
-  const index = args.indexOf(name);
-  if (index === -1) return undefined;
-  return args[index + 1];
+  const prefix = `${name}=`;
+  for (let i = 0; i < args.length; i += 1) {
+    const item = args[i];
+    if (item === name) {
+      const value = args[i + 1];
+      if (value === undefined || isFlagToken(value)) return undefined;
+      return value;
+    }
+    if (item.startsWith(prefix)) return item.slice(prefix.length);
+  }
+  return undefined;
 }
 
 function flag(args: string[], name: string): boolean {
-  return args.includes(name);
+  return args.some((item) => {
+    if (item === name) return true;
+    if (!item.startsWith(`${name}=`)) return false;
+    const raw = item.slice(name.length + 1).toLowerCase();
+    return raw === "" || raw === "true" || raw === "1" || raw === "yes";
+  });
 }
 
 function argValues(args: string[], name: string): string[] {
   const out: string[] = [];
+  const prefix = `${name}=`;
   for (let i = 0; i < args.length; i += 1) {
-    if (args[i] === name && args[i + 1] !== undefined) out.push(args[i + 1]);
+    const item = args[i];
+    if (item === name) {
+      const value = args[i + 1];
+      if (value !== undefined && !isFlagToken(value)) out.push(value);
+    } else if (item.startsWith(prefix)) {
+      out.push(item.slice(prefix.length));
+    }
   }
   return out;
+}
+
+function optionalNumberFlag(args: string[], name: string): number | undefined {
+  const raw = argValue(args, name);
+  if (raw === undefined || raw === "") return undefined;
+  const value = Number(raw);
+  if (!Number.isFinite(value)) fail(`${name} must be a number (got ${JSON.stringify(raw)})`);
+  return value;
 }
 
 function parseJsonFlag<T>(args: string[], name: string): T | undefined {
@@ -194,6 +227,7 @@ Commands:
   duplicate <file> <id...> [--dx 24] [--dy 24] [--return full]
   boolean <file> <union|subtract|intersect|exclude> <id...> [--radius 8]
   reorder <file> <id...> --to forward|backward|front|back|index [--index 0]
+  vectorize <file> --node <id> [--colors 8] [--detail 4] [--smooth 2] [--remove-background]
   add-frame <file> [--name Frame] [--width 512] [--height 512] [--fill none]
   update-frame <file> <id> [--width 512] [--height 512] [--fill none]
   export-png <file> --out <png> [--frame <id>] [--size 1x] [--transparent] [--ids id,id] [--asset-root <dir>]
@@ -338,6 +372,26 @@ async function main(): Promise<void> {
         if (!file || !op || ids.length === 0) fail("boolean requires <file> <union|subtract|intersect|exclude> <id...>");
         printJson(
           await booleanNodesOp(file, ids, op, radiusRaw === undefined ? 0 : Number(radiusRaw), returnMode(rest)),
+        );
+        break;
+      }
+      case "vectorize": {
+        const file = rest[0];
+        const nodeId = argValue(rest, "--node") ?? argValue(rest, "--id");
+        if (!file || !nodeId || file.startsWith("--")) fail("vectorize requires <file> --node <id>");
+        printJson(
+          await vectorizeImageOp(
+            file,
+            nodeId,
+            {
+              colors: optionalNumberFlag(rest, "--colors"),
+              detail: optionalNumberFlag(rest, "--detail"),
+              smooth: optionalNumberFlag(rest, "--smooth"),
+              removeBackground: flag(rest, "--remove-background"),
+              assetRoots: argValues(rest, "--asset-root"),
+            },
+            returnMode(rest),
+          ),
         );
         break;
       }

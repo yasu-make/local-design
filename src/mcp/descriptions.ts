@@ -16,6 +16,8 @@ export const TOOL_DESCRIPTIONS = {
   boolean_op:
     "Combine siblings into one path: union, subtract, intersect, exclude. First id keeps fill and z-index. Optional radius rounds corners in place.",
   reorder_nodes: "Change z-order: forward, backward, front, back, or index.",
+  vectorize_image:
+    "Trace an image node into a group of filled path layers (same bounds). colors: palette size 2–32 (default 8). detail: 0.2–20, higher keeps more vertices (default 4). smooth: 0–8, higher fits smoother curves (default 2). Lower colors, detail, or smooth reduces size. Anti-aliased edges use 50% coverage; glow is not merged into outlines. removeBackground drops the corner color (default false). Fails if the result is too large; try fewer colors or lower detail. Image src: data URL or a path in the document folder.",
   add_frame: "Add a frame. Defaults 800x600 and #ffffff.",
   update_frame: "Patch a frame by id: name, x, y, width, height, fill.",
   export_png:

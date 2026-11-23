@@ -284,11 +284,10 @@ button.text-btn {
   background-color: var(--bg-canvas);
   background-image: repeating-conic-gradient(#1c1c20 0% 25%, #161618 0% 50%);
   background-size: 16px 16px;
-  cursor: default;
 }
 
-.viewport.panning {
-  cursor: grab;
+html[data-editor-cursor] * {
+  cursor: inherit !important;
 }
 
 .world {
@@ -338,16 +337,17 @@ button.text-btn {
 }
 
 .handle,
-.rotate-handle {
+.rotate-handle,
+.path-anchor {
   pointer-events: all;
   fill: #ffffff;
   stroke: var(--accent);
   stroke-width: 1.25;
-  cursor: nwse-resize;
+  cursor: inherit;
 }
 
-.rotate-handle {
-  cursor: grab;
+.path-anchor.close {
+  fill: var(--accent);
 }
 
 .draft {
@@ -637,6 +637,50 @@ button.text-btn {
   font-size: var(--font-size-xs);
 }
 
+.props > .prop-section > .primary {
+  width: 100%;
+}
+
+.slider-field {
+  margin-bottom: var(--space-2);
+}
+
+.slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.slider-row input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  height: 16px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  accent-color: var(--accent);
+}
+
+.slider-value {
+  flex: 0 0 28px;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.vectorize-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.vectorize-actions .primary {
+  flex: 1;
+}
+
 .stop-row {
   display: flex;
   gap: 6px;
@@ -904,6 +948,7 @@ button.text-btn {
   outline: none;
   overflow: hidden;
   white-space: pre;
+  cursor: text;
 }
 
 .context-menu {
