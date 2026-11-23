@@ -155,7 +155,7 @@ Anti-aliased game icons (soft edges, a few flat fills) are supported: similar co
 npx tsx src/cli/index.ts vectorize ./icon.design.json --node <image-id> --colors 8 --detail 4
 ```
 
-MCP: `vectorize_image` with `path`, `id`, optional `colors` (2–32, default 8) and `detail` (0.2–20, higher keeps more vertices, default 4). In the editor, select an image and use **Vectorize** in the property panel. Results that are too large (too many paths) fail instead of writing a huge document — try fewer colors or lower detail.
+MCP: `vectorize_image` with `path`, `id`, optional `colors` (2–32, default 8), `detail` (0.2–20, default 4), and `smooth` (0–8, default 2). In the editor, select an image and drag the sliders for a live preview, then **Apply**. Results that are too large (too many paths) fail instead of writing a huge document — try fewer colors or lower detail.
 
 ## Local server security
 
