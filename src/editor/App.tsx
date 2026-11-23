@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULTS } from "../constants";
 import {
   addNodes,
+  booleanNodes,
   cloneDocument,
   createEmptyDocument,
   deleteNodes,
@@ -17,13 +18,14 @@ import {
   nodeInFrameSpace,
   renameNode,
   reorderNode,
+  reorderNodes,
   ungroupNode,
   updateFrame,
   updateNodes,
 } from "../core/document";
 import { DocumentHistory } from "../core/history";
 import { frameInnerSvg } from "../core/svg";
-import type { AddNodeInput, DesignDocument, DesignNode, Frame } from "../core/types";
+import type { AddNodeInput, BooleanOp, DesignDocument, DesignNode, Frame } from "../core/types";
 import {
   fetchDocument,
   fileFromLocation,
@@ -35,6 +37,13 @@ import {
   watchDocument,
 } from "./api";
 import { Canvas, type SelectedItem } from "./Canvas";
+import { ContextMenu, resolveContextMenuEvent } from "./ContextMenu";
+import {
+  contextMenuItems,
+  platformModKey,
+  type ContextMenuActionId,
+  type ContextMenuEntry,
+} from "./contextMenuItems";
 import {
   canvasHitFromElement,
   editorCursor,
@@ -58,6 +67,13 @@ import { COPY } from "./copy";
 import { LayerPanel } from "./LayerPanel";
 import { PropertyPanel, type VectorizePanelOptions } from "./PropertyPanel";
 import { Toolbar } from "./Toolbar";
+
+const BOOLEAN_ACTIONS: Partial<Record<ContextMenuActionId, BooleanOp>> = {
+  booleanUnion: "union",
+  booleanSubtract: "subtract",
+  booleanIntersect: "intersect",
+  booleanExclude: "exclude",
+};
 
 export type Tool = "select" | "rect" | "ellipse" | "line" | "path" | "text" | "image";
 
@@ -103,6 +119,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string>(COPY.ready);
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportTarget, setExportTarget] = useState<"frame" | "selection">("frame");
   const [vectorizing, setVectorizing] = useState(false);
   const [vectorizeOpts, setVectorizeOpts] = useState<VectorizePanelOptions | null>(null);
   const [vectorizePreviewing, setVectorizePreviewing] = useState(true);
@@ -118,6 +135,12 @@ export function App() {
   const [pathVertices, setPathVertices] = useState<PathVertex[]>([]);
   const [editingText, setEditingText] = useState<{ id: string; value: string } | null>(null);
   const [conflict, setConflict] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    selectedIds: string[];
+    items: ContextMenuEntry[];
+  } | null>(null);
   const [hover, setHover] = useState<HoverTarget>({ type: "empty" });
   const [activeInteraction, setActiveInteraction] = useState<ActiveInteraction | null>(null);
   const interaction = useRef<Interaction | null>(null);
@@ -292,6 +315,117 @@ export function App() {
     setDirty(true);
   };
 
+  const runContextMenuAction = (id: ContextMenuActionId, ids: string[]) => {
+    const current = docRef.current;
+    const currentHistory = historyRef.current;
+    if (!current || !currentHistory) return;
+    const patchEach = (patch: (node: DesignNode) => Partial<DesignNode>) =>
+      commit(
+        updateNodes(
+          current,
+          ids.flatMap((nodeId) => {
+            const node = findNode(current, nodeId);
+            return node ? [{ id: nodeId, patch: patch(node) }] : [];
+          }),
+        ),
+      );
+    const booleanOp = BOOLEAN_ACTIONS[id];
+    if (booleanOp) {
+      try {
+        const { document, node } = booleanNodes(current, ids, booleanOp);
+        commit(document);
+        setSelectedIds([node.id]);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
+    switch (id) {
+      case "undo":
+      case "redo":
+        setDoc(cloneDocument(id === "undo" ? currentHistory.undo() : currentHistory.redo()));
+        setDirty(true);
+        return;
+      case "duplicate": {
+        const { document, nodes } = duplicateNodes(current, ids);
+        commit(document);
+        setSelectedIds(nodes.map((node) => node.id));
+        return;
+      }
+      case "group": {
+        const { document, group } = groupNodes(current, ids);
+        commit(document);
+        setSelectedIds([group.id]);
+        return;
+      }
+      case "ungroup": {
+        let next = current;
+        for (const nodeId of ids) {
+          if (findNode(next, nodeId)?.type === "group") next = ungroupNode(next, nodeId);
+        }
+        if (next !== current) commit(next);
+        return;
+      }
+      case "bringForward":
+      case "sendBackward":
+        commit(reorderNodes(current, ids, { to: id === "bringForward" ? "forward" : "backward" }));
+        return;
+      case "flipHorizontal":
+        patchEach((node) => ({ scaleX: -(node.scaleX ?? 1) }));
+        return;
+      case "flipVertical":
+        patchEach((node) => ({ scaleY: -(node.scaleY ?? 1) }));
+        return;
+      case "vectorize":
+        setVectorizePreviewing(true);
+        requestAnimationFrame(() => document.getElementById("prop-vectorize-colors")?.focus());
+        return;
+      case "hide":
+      case "show":
+        patchEach(() => ({ visible: id === "show" }));
+        return;
+      case "lock":
+      case "unlock":
+        patchEach(() => ({ locked: id === "lock" }));
+        return;
+      case "delete":
+        commit(deleteNodes(current, ids));
+        setSelectedIds([]);
+        return;
+      case "export":
+        setExportTarget(ids.length > 0 ? "selection" : "frame");
+        setExportOpen(true);
+        return;
+    }
+  };
+
+  const onWorkspaceContextMenu = (event: React.MouseEvent) => {
+    const resolved = resolveContextMenuEvent(event.target);
+    if (resolved.kind === "native") return;
+    event.preventDefault();
+    event.stopPropagation();
+    let nextSelected = selectedRef.current;
+    if (resolved.nodeId) {
+      if (!nextSelected.includes(resolved.nodeId)) nextSelected = [resolved.nodeId];
+    } else {
+      nextSelected = [];
+    }
+    setSelectedIds(nextSelected);
+    if (!doc || !history) return;
+    setContextMenu({
+      x: event.clientX,
+      y: event.clientY,
+      selectedIds: nextSelected,
+      items: contextMenuItems({
+        document: doc,
+        selectedIds: nextSelected,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        modKey: platformModKey(),
+      }),
+    });
+  };
+
   const finishDrag = (next: DesignDocument) => {
     commit(next);
   };
@@ -434,6 +568,7 @@ export function App() {
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!doc || !frame) return;
+    if (event.button === 2) return;
     (event.currentTarget as HTMLDivElement).setPointerCapture(event.pointerId);
     syncHover(event.target);
     const point = pointFromEvent(event);
@@ -774,10 +909,13 @@ export function App() {
             commit(document);
             setSelectedIds(nodes.map((node) => node.id));
           }}
-          onExport={() => setExportOpen(true)}
+          onExport={() => {
+            setExportTarget("frame");
+            setExportOpen(true);
+          }}
         />
       )}
-      <div className="workspace">
+      <div className="workspace" onContextMenu={preview ? undefined : onWorkspaceContextMenu}>
         {preview ? null : (
           <LayerPanel
             frame={frame}
@@ -917,12 +1055,26 @@ export function App() {
           frame={frame}
           frames={frames}
           selectedIds={selectedIds}
+          initialTarget={exportTarget}
           onClose={() => setExportOpen(false)}
           onExported={(outPath) => {
             setExportOpen(false);
             setStatus(COPY.exported(outPath));
           }}
           onError={setError}
+        />
+      ) : null}
+      {contextMenu && !preview ? (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          items={contextMenu.items}
+          onClose={() => setContextMenu(null)}
+          onAction={(id) => {
+            const ids = contextMenu.selectedIds;
+            setContextMenu(null);
+            runContextMenuAction(id, ids);
+          }}
         />
       ) : null}
       <input ref={imageInput} type="file" accept="image/*" hidden onChange={(event) => void onImageChosen(event)} />
