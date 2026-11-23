@@ -12,7 +12,9 @@ local-design is a **local** editor and export tool. It is not a multi-user netwo
 - Write requests require `Content-Type: application/json`.
 - `GET /api/document` is read-only: a missing file is 404 and is never created.
 - Document paths must end with `.design.json`.
-- Document and watch paths must stay inside the workspace: the directory of `--file`, or `--workspace` / `LOCAL_DESIGN_WORKSPACE`, or the process working directory when neither is set.
+- Document and watch paths are allowed only if they are inside the workspace (the directory of `--file`, or `--workspace` / `LOCAL_DESIGN_WORKSPACE`, or the process working directory when neither is set), **or** they were chosen through a native New/Open dialog in this server process (session allowlist), **or** they are on the recent-file list, still exist, and end with `.design.json`. The client cannot send a raw path for a new location.
+- Recent files are stored in the OS user config directory (`~/.config/local-design/recent.json` on Linux, `~/Library/Application Support/local-design/recent.json` on macOS, `%APPDATA%\local-design\recent.json` on Windows). Missing paths are dropped from the list. Limit: 8.
+- Opening a document makes **that file's directory** the asset root for `/api/asset` for that document (same document-directory jail as before).
 - **HTTP export** does not take a client output path. The editor opens a native save/folder dialog on the server; the API stores an opaque handle for that process and writes only there. Unknown or expired handles are rejected. Batch files stay inside the chosen folder; a `..` pattern is rejected. Existing files require confirmation (`409` `code: "exists"`) unless the native save dialog already confirmed replace. Directories are never overwritten or deleted as files. CLI and MCP still take `--out` / `--out-dir` / `outPath` / `outDir`.
 
 Do not expose this server on a public interface. Do not share a running editor URL with untrusted pages.

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
+import { resolveRealPath } from "../core/paths.js";
 import {
   createLocalApp,
   createServerToken,
@@ -38,7 +39,7 @@ app.use((req, res, next) => {
 });
 
 http.createServer(app).listen(config.port, config.host, () => {
-  const url = `http://${config.host}:${config.port}${args.file ? `/?file=${encodeURIComponent(path.resolve(args.file))}` : ""}`;
+  const url = `http://${config.host}:${config.port}${args.file ? `/?file=${encodeURIComponent(resolveRealPath(args.file))}` : ""}`;
   process.stderr.write(`Started local-design: ${url}\n`);
   if (args.openBrowser) {
     const start = process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";

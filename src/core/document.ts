@@ -696,6 +696,20 @@ export function ungroupNode(doc: DesignDocument, groupId: string): DesignDocumen
   return commitValid(bumpRevision(next));
 }
 
+export function uniqueFrameName(doc: DesignDocument): string {
+  const used = new Set((doc.pages[0]?.frames ?? []).map((frame) => frame.name));
+  let index = 1;
+  while (used.has(`Frame ${index}`)) index += 1;
+  return `Frame ${index}`;
+}
+
+export function framePlacementToRight(doc: DesignDocument): { x: number; y: number } {
+  const frames = doc.pages[0]?.frames ?? [];
+  if (frames.length === 0) return { x: 0, y: 0 };
+  const right = Math.max(...frames.map((frame) => frame.x + frame.width));
+  return { x: right + DEFAULTS.frameGap, y: frames[frames.length - 1].y };
+}
+
 export function addFrame(
   doc: DesignDocument,
   nameOrInput?: string | FrameInput,
@@ -706,6 +720,20 @@ export function addFrame(
   const frame = createFrame(nameOrInput ?? DEFAULTS.frameName);
   page.frames.push(frame);
   return { document: commitValid(bumpRevision(next)), frame };
+}
+
+export function deleteFrame(doc: DesignDocument, frameId: string): DesignDocument {
+  if (listFrames(doc).length <= 1) {
+    throw new Error("Cannot delete the last frame");
+  }
+  const next = cloneDocument(doc);
+  for (const page of next.pages) {
+    const index = page.frames.findIndex((frame) => frame.id === frameId);
+    if (index === -1) continue;
+    page.frames.splice(index, 1);
+    return commitValid(bumpRevision(next));
+  }
+  throw new Error(`Frame not found: ${frameId}`);
 }
 
 export function updateFrame(

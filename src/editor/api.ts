@@ -35,16 +35,49 @@ export class ExportExistsHttpError extends Error {
   }
 }
 
-export async function fetchDocument(file: string): Promise<{ path: string; document: DesignDocument }> {
+export interface RecentFile {
+  path: string;
+  name: string;
+}
+
+export interface OpenedDocument {
+  path: string;
+  document: DesignDocument;
+  recent?: RecentFile[];
+}
+
+export async function fetchDocument(file: string): Promise<OpenedDocument> {
   const res = await fetch(`/api/document?file=${encodeURIComponent(file)}`, { headers: apiHeaders() });
-  if (res.status === 404) {
-    const error = new Error(await readError(res, COPY.loadFailed));
-    (error as Error & { status: number }).status = 404;
-    throw error;
-  }
-  const body = await res.json();
+  const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error ?? COPY.loadFailed);
   return body;
+}
+
+export async function fetchRecentFiles(): Promise<RecentFile[]> {
+  const res = await fetch("/api/recent", { headers: apiHeaders() });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error ?? COPY.loadFailed);
+  return Array.isArray(body.files) ? body.files : [];
+}
+
+export type DocumentDialogResult =
+  | ({ status: "ok" } & OpenedDocument)
+  | { status: "cancel" }
+  | { status: "unsupported" };
+
+/** new/open show a native dialog starting near `path`; open-recent opens `path` itself. */
+export async function documentDialog(
+  action: "new" | "open" | "open-recent",
+  path?: string,
+): Promise<DocumentDialogResult> {
+  const res = await fetch(`/api/document/${action}`, {
+    method: "POST",
+    headers: apiHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ path }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error ?? COPY.loadFailed);
+  return body as DocumentDialogResult;
 }
 
 export async function putDocument(file: string, document: DesignDocument): Promise<void> {
@@ -230,8 +263,4 @@ export function setFileInLocation(file: string): void {
   const url = new URL(window.location.href);
   url.searchParams.set("file", file);
   window.history.replaceState({}, "", url);
-}
-
-export function isNotFoundError(error: unknown): boolean {
-  return Boolean(error && typeof error === "object" && "status" in error && error.status === 404);
 }

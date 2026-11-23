@@ -10,12 +10,16 @@ import {
   LockOpen,
   Minus,
   PenTool,
+  Plus,
   Square,
+  Trash2,
   Type,
   type LucideIcon,
 } from "lucide-react";
+import { useState } from "react";
 import type { DesignNode, Frame } from "../core/types";
 import { COPY } from "./copy";
+import { IconButton } from "./IconButton";
 
 const TYPE_ICONS: Record<DesignNode["type"], LucideIcon> = {
   rect: Square,
@@ -40,6 +44,9 @@ interface Props extends LayerHandlers {
   frame: Frame;
   frames: Frame[];
   onSelectFrame: (id: string) => void;
+  onAddFrame: () => void;
+  onRenameFrame: (id: string, name: string) => void;
+  onDeleteFrame: (id: string) => void;
 }
 
 export function LayerPanel({
@@ -52,22 +59,71 @@ export function LayerPanel({
   onToggleLocked,
   onReorder,
   onSelectFrame,
+  onAddFrame,
+  onRenameFrame,
+  onDeleteFrame,
 }: Props) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+
   return (
     <aside className="panel" data-testid="layer-panel">
-      <h2>{COPY.frames}</h2>
+      <div className="panel-heading">
+        <h2>{COPY.frames}</h2>
+        <IconButton label={COPY.addFrame} data-testid="add-frame" onClick={onAddFrame}>
+          <Plus size={14} strokeWidth={1.75} aria-hidden />
+        </IconButton>
+      </div>
       <div className="frame-tabs" data-testid="frame-list">
         {frames.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={item.id === frame.id ? "active" : ""}
-            data-testid={`frame-tab-${item.id}`}
-            data-doc-content
-            onClick={() => onSelectFrame(item.id)}
-          >
-            {item.name}
-          </button>
+          <div key={item.id} className={`frame-tab ${item.id === frame.id ? "active" : ""}`}>
+            {editingId === item.id ? (
+              <input
+                className="frame-tab-name"
+                value={item.name}
+                data-testid={`frame-tab-name-${item.id}`}
+                data-doc-content
+                aria-label={COPY.renameFrame}
+                autoFocus
+                onChange={(event) => onRenameFrame(item.id, event.target.value)}
+                onBlur={() => setEditingId(null)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === "Escape") {
+                    event.preventDefault();
+                    setEditingId(null);
+                  }
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                className="frame-tab-name"
+                data-testid={`frame-tab-${item.id}`}
+                data-doc-content
+                onClick={() => onSelectFrame(item.id)}
+                onDoubleClick={(event) => {
+                  event.preventDefault();
+                  setEditingId(item.id);
+                }}
+              >
+                {item.name}
+              </button>
+            )}
+            {frames.length > 1 ? (
+              <button
+                type="button"
+                className="icon"
+                data-testid={`delete-frame-${item.id}`}
+                aria-label={COPY.deleteFrame}
+                title={COPY.deleteFrame}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onDeleteFrame(item.id);
+                }}
+              >
+                <Trash2 size={12} strokeWidth={1.75} aria-hidden />
+              </button>
+            ) : null}
+          </div>
         ))}
       </div>
       <h2>{COPY.layers}</h2>

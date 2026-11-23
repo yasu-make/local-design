@@ -30,7 +30,7 @@ npm run dev
 node dist/cli/index.js open ./example.design.json
 ```
 
-Then open `http://127.0.0.1:4173/?file=/absolute/path/example.design.json`. Without `?file=`, the start screen asks for a path. New files are created with PUT if they do not exist, inside the server workspace.
+Then open `http://127.0.0.1:4173/?file=/absolute/path/example.design.json`. Without `?file=`, the start screen can create a file (New) or open one through the system file dialog. The header shows the file name; the full path is on the title tooltip. Recent files (last 8) are listed from the file name menu and stored in the OS user config directory (`~/.config/local-design/recent.json`, or the platform equivalent). The URL `?file=` updates when you switch files so a reload reopens the same document.
 
 ## CLI
 
@@ -122,7 +122,7 @@ Origin is the parent (frame or group) top-left. Node `x`,`y` default to **0,0**.
 ## Migration
 
 - Images outside the document folder need `--asset-root` (CLI), `assetRoots` (MCP), or `LOCAL_DESIGN_ASSET_ROOTS`.
-- The editor only opens and saves files inside the `--file` directory or `--workspace`.
+- The editor opens files in the `--file` directory or `--workspace`, files chosen through the system dialog in this server session, and existing `.design.json` files on the recent list. It does not accept a client-supplied path for a new location.
 
 ## Export PNG / SVG
 
@@ -165,8 +165,8 @@ The editor HTTP API is loopback-only. It is not safe to expose on a LAN or the p
 - A cross-origin `Origin` is 403.
 - A per-process random token is injected into the page and required on every `/api` call (401 without it).
 - Writes need `Content-Type: application/json`.
-- `GET /api/document` never creates files (404 if missing).
-- Only `*.design.json` document paths, confined to the `--file` directory or `--workspace`.
+- `GET /api/document` never creates files (404 if missing). New files are created only after the system Save dialog.
+- Only `*.design.json` document paths. Allowed locations: the `--file` directory or `--workspace`, this process's dialog allowlist, or an existing recent file.
 - Image and export paths cannot follow symlinks out of the jail. See [SECURITY.md](SECURITY.md).
 
 ## License

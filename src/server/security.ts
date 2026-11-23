@@ -3,7 +3,9 @@ import type { NextFunction, Request, Response } from "express";
 import path from "node:path";
 import { API_TOKEN_GLOBAL, API_TOKEN_HEADER, API_TOKEN_QUERY, FILE_EXTENSION } from "../constants.js";
 import { PathJailError, assertPathInside, resolveRealPath } from "../core/paths.js";
-import type { ExportDestinationStore, NativeDialogRunner } from "./export-destination.js";
+import type { DocumentSessionStore } from "./document-session.js";
+import type { ExportDestinationStore, NativeDialogRunner, NativeDialogSupport } from "./export-destination.js";
+import type { RecentFilesStore } from "./recent-files.js";
 
 export interface LocalServerConfig {
   token: string;
@@ -11,8 +13,11 @@ export interface LocalServerConfig {
   host: string;
   port: number;
   dialogRunner?: NativeDialogRunner;
-  dialogSupport?: { saveFile: boolean; folder: boolean };
+  dialogSupport?: NativeDialogSupport;
   destinations?: ExportDestinationStore;
+  documents?: DocumentSessionStore;
+  recent?: RecentFilesStore;
+  recentPath?: string;
 }
 
 export function createServerToken(): string {
@@ -20,8 +25,8 @@ export function createServerToken(): string {
 }
 
 export function resolveWorkspaceRoot(file?: string, workspace?: string): string {
-  if (workspace) return resolveRealPath(path.resolve(workspace));
-  if (file) return resolveRealPath(path.dirname(path.resolve(file)));
+  if (workspace) return resolveRealPath(workspace);
+  if (file) return resolveRealPath(path.dirname(file));
   return resolveRealPath(process.cwd());
 }
 
@@ -106,7 +111,7 @@ export function isDesignDocumentPath(filePath: string): boolean {
 
 export function parseRequestPath(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
-  return path.resolve(value);
+  return resolveRealPath(value);
 }
 
 export function requireDocumentPath(value: unknown, config: LocalServerConfig): string {
@@ -120,11 +125,12 @@ export function requireDocumentPath(value: unknown, config: LocalServerConfig): 
   try {
     return assertPathInside(filePath, config.workspaceRoot);
   } catch (error) {
-    if (error instanceof PathJailError) {
-      throw new RequestPathError(403, "Path is outside the server workspace");
-    }
-    throw error;
+    if (!(error instanceof PathJailError)) throw error;
   }
+  if (config.documents?.isAllowed(filePath) || config.recent?.includes(filePath)) {
+    return filePath;
+  }
+  throw new RequestPathError(403, "Path is outside the server workspace");
 }
 
 export function requireWorkspaceOutputPath(value: unknown, config: LocalServerConfig): string {

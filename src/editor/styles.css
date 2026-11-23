@@ -153,14 +153,78 @@ button.text-btn {
   border-right: 1px solid var(--border);
 }
 
+.toolbar .file-menu {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+}
+
 .toolbar .file {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  text-align: left;
   color: var(--text-faint);
   font-size: var(--font-size-xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
-  flex: 1;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 4px 6px;
+}
+
+.toolbar .file:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+  border-color: transparent;
+}
+
+.recent-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: min(280px, 70vw);
+  max-width: min(420px, 80vw);
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  z-index: 40;
+}
+
+.recent-menu li {
+  margin: 0;
+}
+
+.recent-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text);
+  font-size: var(--font-size-xs);
+  padding: 6px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recent-menu button:hover,
+.recent-menu button.active {
+  background: var(--bg-hover);
+}
+
+.recent-empty {
+  margin: 0;
+  padding: 6px 8px;
+  color: var(--text-faint);
+  font-size: var(--font-size-xs);
 }
 
 .icon-btn {
@@ -248,6 +312,23 @@ button.text-btn {
   font-weight: 600;
 }
 
+.panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
+.panel-heading h2 {
+  margin: 0;
+}
+
+.panel-heading .icon-btn {
+  width: 22px;
+  height: 22px;
+}
+
 .frame-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -255,27 +336,57 @@ button.text-btn {
   margin-bottom: var(--space-3);
 }
 
-.frame-tabs button {
-  background: transparent;
+.frame-tab {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
   border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+}
+
+.frame-tab.active {
+  background: var(--bg-active);
+  border-color: transparent;
+}
+
+.frame-tab-name {
+  background: transparent;
+  border: 0;
   color: var(--text-muted);
   font-size: var(--font-size-xs);
   padding: 3px 8px;
-  max-width: 100%;
+  max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.frame-tabs button:hover:not(:disabled) {
-  color: var(--text);
-  background: var(--bg-hover);
+.frame-tab.active .frame-tab-name {
+  color: var(--accent);
 }
 
-.frame-tabs button.active {
-  background: var(--bg-active);
-  border-color: transparent;
-  color: var(--accent);
+button.frame-tab-name:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.frame-tab input.frame-tab-name {
+  width: 96px;
+  max-width: 140px;
+  color: var(--text);
+  padding: 2px 6px;
+}
+
+.frame-tab .icon {
+  background: transparent;
+  border: 0;
+  color: var(--text-faint);
+  padding: 2px 4px;
+}
+
+.frame-tab .icon:hover {
+  color: var(--danger);
 }
 
 .viewport {
@@ -759,6 +870,7 @@ html[data-editor-cursor] * {
   background: var(--bg-app);
 }
 
+.start-card,
 .start form {
   display: grid;
   gap: var(--space-3);
@@ -768,6 +880,41 @@ html[data-editor-cursor] * {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-frame);
+}
+
+.start-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.start-recent h2 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.start-recent ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.start-recent button {
+  width: 100%;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.start-card .error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--font-size-xs);
 }
 
 .start h1 {

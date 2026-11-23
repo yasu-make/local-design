@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { resolveRealPath } from "./paths.js";
 import { parseDocument } from "./schema.js";
 import type { DesignDocument } from "./types.js";
 
@@ -41,5 +42,5 @@ export async function saveDocumentFile(filePath: string, doc: DesignDocument): P
 }
 
 export function resolveDocumentPath(inputPath: string): string {
-  return path.resolve(inputPath);
+  return resolveRealPath(inputPath);
 }

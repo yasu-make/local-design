@@ -133,7 +133,7 @@ export function stripePng(stripes: number, width = 64, height = 16): Buffer {
 
 export async function listenApi(
   workspaceRoot: string,
-  options?: Pick<LocalServerConfig, "dialogRunner" | "dialogSupport">,
+  options?: Pick<LocalServerConfig, "dialogRunner" | "dialogSupport" | "recentPath">,
 ): Promise<{
   url: string;
   token: string;
@@ -146,6 +146,7 @@ export async function listenApi(
     workspaceRoot,
     host: "127.0.0.1",
     port: 0,
+    recentPath: path.join(workspaceRoot, ".test-recent.json"),
     ...options,
   };
   const app = createLocalApp(config);

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULTS } from "../constants";
 import {
+  addFrame,
   addNodes,
   booleanNodes,
   cloneDocument,
-  createEmptyDocument,
+  deleteFrame,
   deleteNodes,
   duplicateNodes,
   findFrame,
@@ -12,6 +13,7 @@ import {
   findNodeLocation,
   firstFrame,
   frameDeltaToLocal,
+  framePlacementToRight,
   groupNodes,
   lineFromPoints,
   listFrames,
@@ -20,6 +22,7 @@ import {
   reorderNode,
   reorderNodes,
   ungroupNode,
+  uniqueFrameName,
   updateFrame,
   updateNodes,
 } from "../core/document";
@@ -27,14 +30,17 @@ import { DocumentHistory } from "../core/history";
 import { frameInnerSvg } from "../core/svg";
 import type { AddNodeInput, BooleanOp, DesignDocument, DesignNode, Frame } from "../core/types";
 import {
+  documentDialog,
   fetchDocument,
+  fetchRecentFiles,
   fileFromLocation,
-  isNotFoundError,
   previewVectorizeViaApi,
   putDocument,
   setFileInLocation,
   vectorizeViaApi,
   watchDocument,
+  type OpenedDocument,
+  type RecentFile,
 } from "./api";
 import { Canvas, type SelectedItem } from "./Canvas";
 import { ContextMenu, resolveContextMenuEvent } from "./ContextMenu";
@@ -135,6 +141,7 @@ export function App() {
   const [pathVertices, setPathVertices] = useState<PathVertex[]>([]);
   const [editingText, setEditingText] = useState<{ id: string; value: string } | null>(null);
   const [conflict, setConflict] = useState(false);
+  const [recent, setRecent] = useState<RecentFile[]>([]);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -154,6 +161,7 @@ export function App() {
   const selectedRef = useRef<string[]>([]);
   const selectedFrameIdRef = useRef<string | null>(null);
   const pathRef = useRef<PathVertex[]>([]);
+  const skipLoad = useRef<string | null>(null);
   const [, setTick] = useState(0);
   docRef.current = doc;
   historyRef.current = history;
@@ -208,34 +216,48 @@ export function App() {
 
   const fingerprint = (value: DesignDocument) => hashString(JSON.stringify(value));
 
-  const load = useCallback(async (path: string, resetHistory = true) => {
-    let result: { path: string; document: DesignDocument };
-    try {
-      result = await fetchDocument(path);
-    } catch (error) {
-      if (!isNotFoundError(error)) throw error;
-      const name = path.replace(/^.*[/\\]/, "").replace(/\.design\.json$/i, "") || DEFAULTS.untitled;
-      const document = createEmptyDocument(name);
-      await putDocument(path, document);
-      result = { path, document };
-    }
+  const applyOpened = useCallback((result: OpenedDocument, resetHistory = true) => {
     lastWritten.current = fingerprint(result.document);
+    skipLoad.current = result.path;
     setDoc(result.document);
     setFilePath(result.path);
     setFileInLocation(result.path);
-    setSelectedFrameId((current) => {
-      if (current && findFrame(result.document, current)) return current;
-      return listFrames(result.document)[0]?.frame.id ?? null;
-    });
+    setSelectedIds([]);
+    setPathVertices([]);
+    setEditingText(null);
+    setContextMenu(null);
+    setSelectedFrameId(listFrames(result.document)[0]?.frame.id ?? null);
     if (resetHistory) setHistory(new DocumentHistory(result.document));
     setDirty(false);
     setConflict(false);
+    setError(null);
     setStatus(COPY.loaded);
+    setView({ zoom: 1, pan: { x: 80, y: 80 } });
+    if (result.recent) setRecent(result.recent);
+  }, []);
+
+  const load = useCallback(async (path: string, resetHistory = true) => {
+    const result = await fetchDocument(path);
+    applyOpened(result, resetHistory);
+  }, [applyOpened]);
+
+  useEffect(() => {
+    void fetchRecentFiles()
+      .then(setRecent)
+      .catch(() => undefined);
   }, []);
 
   useEffect(() => {
     if (!filePath) return;
-    void load(filePath).catch((err: Error) => setError(err.message));
+    if (skipLoad.current === filePath) {
+      skipLoad.current = null;
+      return;
+    }
+    void load(filePath).catch((err: Error) => {
+      setError(err.message);
+      setDoc(null);
+      setHistory(null);
+    });
   }, [filePath, load]);
 
   useEffect(() => {
@@ -267,8 +289,8 @@ export function App() {
   }, [filePath, dirty]);
 
   const save = useCallback(
-    async (next = doc) => {
-      if (!filePath || !next) return;
+    async (next = doc): Promise<boolean> => {
+      if (!filePath || !next) return true;
       setSaving(true);
       try {
         skipWatch.current = true;
@@ -277,8 +299,10 @@ export function App() {
         setDirty(false);
         setStatus(COPY.saved);
         setError(null);
+        return true;
       } catch (err) {
         setError(err instanceof Error ? err.message : COPY.saveFailed);
+        return false;
       } finally {
         setSaving(false);
         setTimeout(() => {
@@ -287,6 +311,32 @@ export function App() {
       }
     },
     [doc, filePath],
+  );
+
+  const flushPending = useCallback(async (): Promise<boolean> => {
+    if (!filePath || !doc || !dirty || conflict) return true;
+    return save(doc);
+  }, [conflict, dirty, doc, filePath, save]);
+
+  const runDocumentDialog = useCallback(
+    async (action: "new" | "open" | { recent: string }) => {
+      if (!(await flushPending())) return;
+      try {
+        const result =
+          typeof action === "string"
+            ? await documentDialog(action, filePath ?? undefined)
+            : await documentDialog("open-recent", action.recent);
+        if (result.status === "cancel") return;
+        if (result.status === "unsupported") {
+          setError(COPY.needFileDialog);
+          return;
+        }
+        applyOpened(result);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : COPY.loadFailed);
+      }
+    },
+    [applyOpened, filePath, flushPending],
   );
 
   useEffect(() => {
@@ -490,6 +540,16 @@ export function App() {
       void save();
       return;
     }
+    if (meta && event.key.toLowerCase() === "n") {
+      event.preventDefault();
+      void runDocumentDialog("new");
+      return;
+    }
+    if (meta && event.key.toLowerCase() === "o") {
+      event.preventDefault();
+      void runDocumentDialog("open");
+      return;
+    }
     if (meta && event.key.toLowerCase() === "z") {
       event.preventDefault();
       if (!currentHistory) return;
@@ -544,7 +604,7 @@ export function App() {
     const map: Record<string, Tool> = { v: "select", r: "rect", o: "ellipse", l: "line", p: "path", t: "text" };
     const nextTool = map[event.key.toLowerCase()];
     if (nextTool && !meta) setTool(nextTool);
-  }, [save]);
+  }, [runDocumentDialog, save]);
 
   useEffect(() => {
     const up = (event: KeyboardEvent) => {
@@ -839,31 +899,15 @@ export function App() {
     setTool("select");
   };
 
-  if (!filePath) {
+  if (!filePath || (error && !doc)) {
     return (
-      <div className="start">
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            const value = String(new FormData(event.currentTarget).get("path") ?? "").trim();
-            if (value) setFilePath(value);
-          }}
-        >
-          <h1>{COPY.brand}</h1>
-          <p>{COPY.openHint}</p>
-          <input
-            name="path"
-            data-testid="open-path"
-            data-doc-content
-            aria-label="Document path"
-            placeholder="/path/to/file.design.json"
-            required
-          />
-          <button type="submit" className="primary" data-testid="open-button">
-            {COPY.open}
-          </button>
-        </form>
-      </div>
+      <StartScreen
+        recent={recent}
+        error={error}
+        onNew={() => void runDocumentDialog("new")}
+        onOpen={() => void runDocumentDialog("open")}
+        onOpenRecent={(path) => void runDocumentDialog({ recent: path })}
+      />
     );
   }
 
@@ -881,9 +925,13 @@ export function App() {
         <Toolbar
           tool={tool}
           filePath={filePath}
+          recent={recent}
           canUndo={history.canUndo}
           canRedo={history.canRedo}
           onTool={setTool}
+          onNew={() => void runDocumentDialog("new")}
+          onOpen={() => void runDocumentDialog("open")}
+          onOpenRecent={(path) => void runDocumentDialog({ recent: path })}
           onUndo={() => {
             setDoc(cloneDocument(history.undo()));
             setDirty(true);
@@ -936,6 +984,31 @@ export function App() {
               if (node) commit(updateNodes(doc, [{ id, patch: { locked: !node.locked } }]));
             }}
             onReorder={(id, direction) => commit(reorderNode(doc, id, direction))}
+            onAddFrame={() => {
+              const { document, frame: created } = addFrame(doc, {
+                name: uniqueFrameName(doc),
+                ...framePlacementToRight(doc),
+              });
+              commit(document);
+              setSelectedFrameId(created.id);
+              setSelectedIds([]);
+            }}
+            onRenameFrame={(id, name) => commit(updateFrame(doc, id, { name }))}
+            onDeleteFrame={(id) => {
+              const target = findFrame(doc, id);
+              if (!target) return;
+              if (listFrames(doc).length <= 1) {
+                setError(COPY.lastFrame);
+                return;
+              }
+              if (target.children.length > 0 && !window.confirm(COPY.deleteFrameConfirm)) return;
+              const next = deleteFrame(doc, id);
+              commit(next);
+              if (selectedFrameId === id) {
+                setSelectedFrameId(listFrames(next)[0]?.frame.id ?? null);
+                setSelectedIds([]);
+              }
+            }}
           />
         )}
         <Canvas
@@ -1081,6 +1154,65 @@ export function App() {
       {preview ? (
         <PreviewMarker svg={frameInnerSvg(frame, { documentPath: filePath, imageHrefMode: "browser" })} />
       ) : null}
+    </div>
+  );
+}
+
+function StartScreen({
+  recent,
+  error,
+  onNew,
+  onOpen,
+  onOpenRecent,
+}: {
+  recent: RecentFile[];
+  error: string | null;
+  onNew: () => void;
+  onOpen: () => void;
+  onOpenRecent: (path: string) => void;
+}) {
+  return (
+    <div className="start">
+      <div className="start-card">
+        <h1>{COPY.brand}</h1>
+        <p>{COPY.startHint}</p>
+        <div className="start-actions">
+          <button type="button" className="primary" data-testid="new-button" onClick={onNew}>
+            {COPY.new}
+          </button>
+          <button type="button" data-testid="open-button" onClick={onOpen}>
+            {COPY.open}
+          </button>
+        </div>
+        <div className="start-recent">
+          <h2>{COPY.recent}</h2>
+          {recent.length === 0 ? (
+            <p className="recent-empty">{COPY.noRecent}</p>
+          ) : (
+            <ul data-testid="recent-list">
+              {recent.map((item) => (
+                <li key={item.path}>
+                  <button
+                    type="button"
+                    data-testid="recent-item"
+                    data-recent-path={item.path}
+                    data-doc-content
+                    title={item.path}
+                    onClick={() => onOpenRecent(item.path)}
+                  >
+                    {item.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {error ? (
+          <p className="error" data-testid="error-text">
+            {error}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }

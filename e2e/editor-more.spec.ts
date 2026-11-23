@@ -46,7 +46,7 @@ test("pen tool drag emits a curve command", async ({ page }) => {
   const file = await saveDoc(createEmptyDocument("Pen"), "pen.design.json");
   await page.goto(`/?file=${encodeURIComponent(file)}`);
   await expect(page.getByTestId("frame-surface")).toBeVisible();
-  await page.getByRole("button", { name: "Pen" }).click();
+  await page.getByTestId("tool-path").click();
   const frame = page.getByTestId("frame-surface");
   const box = await frame.boundingBox();
   if (!box) throw new Error("frame bounding box missing");

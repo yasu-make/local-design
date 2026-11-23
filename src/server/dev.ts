@@ -2,6 +2,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer as createViteServer, type Plugin } from "vite";
+import { resolveRealPath } from "../core/paths.js";
 import {
   createLocalApp,
   createServerToken,
@@ -46,7 +47,7 @@ const vite = await createViteServer({
 app.use(vite.middlewares);
 
 httpServer.listen(args.port, args.host, () => {
-  const url = `http://${args.host}:${args.port}${args.file ? `/?file=${encodeURIComponent(path.resolve(args.file))}` : ""}`;
+  const url = `http://${args.host}:${args.port}${args.file ? `/?file=${encodeURIComponent(resolveRealPath(args.file))}` : ""}`;
   process.stderr.write(`Started local-design: ${url}\n`);
   if (args.openBrowser) {
     const start = process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";

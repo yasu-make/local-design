@@ -201,6 +201,10 @@ describe("asset jail", () => {
 describe("new export endpoints use the same host, origin, and token guards", () => {
   const routes = [
     { method: "GET", path: "/api/export/dialog" },
+    { method: "POST", path: "/api/document/new", body: "{}" },
+    { method: "POST", path: "/api/document/open", body: "{}" },
+    { method: "POST", path: "/api/document/open-recent", body: JSON.stringify({ path: "x.design.json" }) },
+    { method: "GET", path: "/api/recent" },
     { method: "POST", path: "/api/export/choose-file", body: JSON.stringify({ path: "x.design.json" }) },
     { method: "POST", path: "/api/export/choose-folder", body: JSON.stringify({ path: "x.design.json" }) },
     { method: "POST", path: "/api/export/preview", body: JSON.stringify({ path: "x.design.json", size: "1x" }) },

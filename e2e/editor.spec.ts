@@ -90,10 +90,25 @@ test("draw a rect, move, change fill, undo, save, reload, export", async ({ page
   await expect(page.getByTestId("status-text")).toHaveText(/Exported/);
 });
 
-test("start screen can open a path", async ({ page }) => {
+test("start screen Open loads a document", async ({ page }) => {
   const file = await newDoc();
+  const document = JSON.parse(await readFile(file, "utf8"));
+  await page.route("**/api/document/open", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "ok",
+        handle: "e2e-open",
+        path: file,
+        displayPath: file,
+        document,
+        recent: [{ path: file, name: "editor.design.json" }],
+      }),
+    }),
+  );
   await page.goto("/");
-  await page.getByRole("textbox", { name: "Document path" }).fill(file);
   await page.getByRole("button", { name: "Open" }).click();
   await expect(page.getByTestId("frame-surface")).toBeVisible();
+  await expect(page.getByTestId("file-name")).toHaveText("editor.design.json");
 });

@@ -4,11 +4,14 @@
 export const DEFAULTS = {
   documentVersion: 1,
   untitled: "Untitled",
+  untitledFile: "Untitled.design.json",
   pageName: "Page 1",
   frameName: "Frame 1",
   frameWidth: 800,
   frameHeight: 600,
   frameFill: "#ffffff",
+  frameGap: 40,
+  recentLimit: 8,
   /** Used when x/y are omitted. Local origin = parent origin. */
   nodeX: 0,
   nodeY: 0,

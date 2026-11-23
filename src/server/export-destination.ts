@@ -7,12 +7,19 @@ import { resolveRealPath } from "../core/paths.js";
 
 const execFileAsync = promisify(execFile);
 
-export type NativeDialogKind = "save-file" | "choose-folder";
+export type NativeDialogKind = "save-file" | "open-file" | "choose-folder";
 
 export interface NativeDialogRequest {
   kind: NativeDialogKind;
   defaultName?: string;
   defaultDirectory?: string;
+  prompt?: string;
+  extension?: string;
+}
+
+export interface NativeDialogSupport {
+  saveFile: boolean;
+  folder: boolean;
 }
 
 export type NativeDialogResult =
@@ -46,11 +53,21 @@ function appleScriptString(value: string): string {
 function existingDirectory(dir?: string): string | undefined {
   if (!dir) return undefined;
   try {
-    const resolved = path.resolve(dir);
+    const resolved = resolveRealPath(dir);
     return lstatSync(resolved).isDirectory() ? resolved : path.dirname(resolved);
   } catch {
     return undefined;
   }
+}
+
+function nativeChosenResult(chosen: string): NativeDialogResult {
+  const trimmed = chosen.replace(/\/$/, "");
+  if (!trimmed) return { status: "cancel" };
+  return {
+    status: "ok",
+    path: resolveRealPath(trimmed),
+    existed: pathExisted(trimmed),
+  };
 }
 
 function pathExisted(filePath: string): boolean {
@@ -66,7 +83,7 @@ async function runOsascript(script: string): Promise<NativeDialogResult> {
     const { stdout } = await execFileAsync("osascript", ["-e", script], { encoding: "utf8" });
     const chosen = stdout.trim();
     if (!chosen) return { status: "cancel" };
-    return { status: "ok", path: chosen.replace(/\/$/, ""), existed: pathExisted(chosen) };
+    return nativeChosenResult(chosen);
   } catch (error) {
     const err = error as NodeJS.ErrnoException & { stderr?: string };
     if (err.code === "ENOENT") return { status: "unsupported" };
@@ -83,7 +100,7 @@ async function runPowerShell(script: string, env: NodeJS.ProcessEnv): Promise<Na
     );
     const chosen = stdout.trim();
     if (!chosen) return { status: "cancel" };
-    return { status: "ok", path: chosen, existed: pathExisted(chosen) };
+    return nativeChosenResult(chosen);
   } catch (error) {
     const err = error as NodeJS.ErrnoException;
     if (err.code === "ENOENT") return { status: "unsupported" };
@@ -96,7 +113,7 @@ async function runZenity(args: string[]): Promise<NativeDialogResult> {
     const { stdout } = await execFileAsync("zenity", args, { encoding: "utf8" });
     const chosen = stdout.trim();
     if (!chosen) return { status: "cancel" };
-    return { status: "ok", path: chosen.replace(/\/$/, ""), existed: pathExisted(chosen) };
+    return nativeChosenResult(chosen);
   } catch (error) {
     const err = error as NodeJS.ErrnoException;
     if (err.code === "ENOENT") return { status: "unsupported" };
@@ -117,7 +134,7 @@ export async function zenityAvailable(): Promise<boolean> {
   return zenityKnown;
 }
 
-export async function nativeDialogSupport(): Promise<{ saveFile: boolean; folder: boolean }> {
+export async function nativeDialogSupport(): Promise<NativeDialogSupport> {
   if (process.platform === "darwin" || process.platform === "win32") {
     return { saveFile: true, folder: true };
   }
@@ -125,18 +142,36 @@ export async function nativeDialogSupport(): Promise<{ saveFile: boolean; folder
   return { saveFile: zenity, folder: zenity };
 }
 
+function dialogPrompt(request: NativeDialogRequest): string {
+  if (request.prompt?.trim()) return request.prompt.trim();
+  if (request.kind === "open-file") return "Open";
+  return "Export";
+}
+
+function windowsFilter(extension?: string): string {
+  if (!extension) return "All files (*.*)|*.*";
+  const star = `*${extension}`;
+  return `Design (${star})|${star}|All files (*.*)|*.*`;
+}
+
 export function createNativeDialogRunner(): NativeDialogRunner {
   return async (request) => {
     const defaultDir = existingDirectory(request.defaultDirectory);
     const defaultName = path.basename(request.defaultName?.trim() || "export.png") || "export.png";
+    const prompt = dialogPrompt(request);
 
     if (process.platform === "darwin") {
       if (request.kind === "save-file") {
-        let script = `choose file name with prompt "Export" default name ${appleScriptString(defaultName)}`;
+        let script = `choose file name with prompt ${appleScriptString(prompt)} default name ${appleScriptString(defaultName)}`;
         if (defaultDir) script += ` default location POSIX file ${appleScriptString(defaultDir)}`;
         return runOsascript(`POSIX path of (${script})`);
       }
-      let script = `choose folder with prompt "Export"`;
+      if (request.kind === "open-file") {
+        let script = `choose file with prompt ${appleScriptString(prompt)}`;
+        if (defaultDir) script += ` default location POSIX file ${appleScriptString(defaultDir)}`;
+        return runOsascript(`POSIX path of (${script})`);
+      }
+      let script = `choose folder with prompt ${appleScriptString(prompt)}`;
       if (defaultDir) script += ` default location POSIX file ${appleScriptString(defaultDir)}`;
       return runOsascript(`POSIX path of (${script})`);
     }
@@ -145,10 +180,17 @@ export function createNativeDialogRunner(): NativeDialogRunner {
       const env = {
         LOCAL_DESIGN_DIALOG_NAME: defaultName,
         LOCAL_DESIGN_DIALOG_DIR: defaultDir ?? "",
+        LOCAL_DESIGN_DIALOG_FILTER: windowsFilter(request.extension),
       };
       if (request.kind === "save-file") {
         return runPowerShell(
-          `Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.SaveFileDialog; $d.OverwritePrompt = $true; $d.FileName = $env:LOCAL_DESIGN_DIALOG_NAME; if ($env:LOCAL_DESIGN_DIALOG_DIR) { $d.InitialDirectory = $env:LOCAL_DESIGN_DIALOG_DIR }; $d.Filter = 'All files (*.*)|*.*'; if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write($d.FileName); exit 0 }; exit 1`,
+          `Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.SaveFileDialog; $d.OverwritePrompt = $true; $d.FileName = $env:LOCAL_DESIGN_DIALOG_NAME; if ($env:LOCAL_DESIGN_DIALOG_DIR) { $d.InitialDirectory = $env:LOCAL_DESIGN_DIALOG_DIR }; $d.Filter = $env:LOCAL_DESIGN_DIALOG_FILTER; if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write($d.FileName); exit 0 }; exit 1`,
+          env,
+        );
+      }
+      if (request.kind === "open-file") {
+        return runPowerShell(
+          `Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.CheckFileExists = $true; $d.FileName = $env:LOCAL_DESIGN_DIALOG_NAME; if ($env:LOCAL_DESIGN_DIALOG_DIR) { $d.InitialDirectory = $env:LOCAL_DESIGN_DIALOG_DIR }; $d.Filter = $env:LOCAL_DESIGN_DIALOG_FILTER; if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write($d.FileName); exit 0 }; exit 1`,
           env,
         );
       }
@@ -161,9 +203,21 @@ export function createNativeDialogRunner(): NativeDialogRunner {
     if (!(await zenityAvailable())) return { status: "unsupported" };
     if (request.kind === "save-file") {
       const filename = defaultDir ? path.join(defaultDir, defaultName) : defaultName;
-      return runZenity(["--file-selection", "--save", "--confirm-overwrite", "--filename", filename]);
+      const args = ["--file-selection", "--save", "--confirm-overwrite", "--filename", filename, `--title=${prompt}`];
+      if (request.extension) {
+        args.push(`--file-filter=Design | *${request.extension}`, "--file-filter=All | *");
+      }
+      return runZenity(args);
     }
-    const args = ["--file-selection", "--directory"];
+    if (request.kind === "open-file") {
+      const args = ["--file-selection", `--title=${prompt}`];
+      if (defaultDir) args.push("--filename", `${defaultDir}${path.sep}`);
+      if (request.extension) {
+        args.push(`--file-filter=Design | *${request.extension}`, "--file-filter=All | *");
+      }
+      return runZenity(args);
+    }
+    const args = ["--file-selection", "--directory", `--title=${prompt}`];
     if (defaultDir) args.push("--filename", `${defaultDir}${path.sep}`);
     return runZenity(args);
   };

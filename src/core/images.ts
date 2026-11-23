@@ -76,7 +76,7 @@ export function parseAssetRoots(raw?: string): string[] {
     .split(/[:;]/g)
     .map((item) => item.trim())
     .filter(Boolean)
-    .map((item) => path.resolve(item));
+    .map((item) => resolveRealPath(item));
 }
 
 export function exportAssetRoots(documentPath?: string, extraRoots: string[] = []): string[] {

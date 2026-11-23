@@ -8,7 +8,7 @@ import { ExportCollisionError, assertWritableFiles } from "./export-write.js";
 import { exportFramePngResult } from "./png.js";
 import { resolveDocumentPath } from "./io.js";
 import { unchangedSincePrevious } from "./export-hash.js";
-import { isPathInside } from "./paths.js";
+import { isPathInside, resolveRealPath } from "./paths.js";
 import { frameToSvg } from "./svg.js";
 import type { BatchExportOptions, DesignDocument, DesignWarning, Frame } from "./types.js";
 import { layoutWarnings } from "./warnings.js";
@@ -121,7 +121,7 @@ export async function exportAllFrames(
           ext: format,
           index,
         });
-        const outPath = path.resolve(outDir, fileName);
+        const outPath = resolveRealPath(path.join(outDir, fileName));
         if (path.isAbsolute(fileName) || fileName.includes("..") || !isPathInside(outPath, outDir, true)) {
           throw new ExportPatternError(`Export path escapes output directory: ${fileName}`);
         }
@@ -151,7 +151,7 @@ export async function exportAllFrames(
           ext: format,
           index,
         });
-        const outPath = path.resolve(outDir, fileName);
+        const outPath = resolveRealPath(path.join(outDir, fileName));
         if (path.isAbsolute(fileName) || fileName.includes("..") || !isPathInside(outPath, outDir, true)) {
           throw new ExportPatternError(`Export path escapes output directory: ${fileName}`);
         }

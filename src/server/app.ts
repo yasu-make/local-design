@@ -8,14 +8,17 @@ import { ExportSizeError } from "../core/export-size.js";
 import { ExportCollisionError, ExportExistsError, ExportTargetError } from "../core/export-write.js";
 import { AssetPathError, readLocalImage, resolveDocumentAssetPath } from "../core/images.js";
 import { loadDocumentFile, saveDocumentFile, serializeDocument } from "../core/io.js";
+import { resolveRealPath } from "../core/paths.js";
 import { exportAllOp, exportPngOp, exportSvgOp, previewPngOp, previewVectorizeOp, vectorizeImageOp } from "../core/ops.js";
 import { formatValidationError, parseDocument } from "../core/schema.js";
+import { DocumentSessionStore } from "./document-session.js";
 import {
   ExportDestinationStore,
   ExportHandleError,
   createNativeDialogRunner,
   nativeDialogSupport,
 } from "./export-destination.js";
+import { RecentFilesStore, defaultRecentPath } from "./recent-files.js";
 import {
   apiCredentialGuard,
   hostOriginGuard,
@@ -32,11 +35,29 @@ export {
   resolveWorkspaceRoot,
 } from "./security.js";
 
+function dialogRunner(config: LocalServerConfig) {
+  return config.dialogRunner ?? createNativeDialogRunner();
+}
+
 function destinationStore(config: LocalServerConfig): ExportDestinationStore {
   if (!config.destinations) {
-    config.destinations = new ExportDestinationStore(config.dialogRunner ?? createNativeDialogRunner());
+    config.destinations = new ExportDestinationStore(dialogRunner(config));
   }
   return config.destinations;
+}
+
+function recentStore(config: LocalServerConfig): RecentFilesStore {
+  if (!config.recent) {
+    config.recent = new RecentFilesStore(config.recentPath ?? defaultRecentPath());
+  }
+  return config.recent;
+}
+
+function documentStore(config: LocalServerConfig): DocumentSessionStore {
+  if (!config.documents) {
+    config.documents = new DocumentSessionStore(dialogRunner(config), recentStore(config));
+  }
+  return config.documents;
 }
 
 function defaultExportDirectory(filePath: string): string {
@@ -50,6 +71,7 @@ function sanitizeDefaultName(value: unknown, fallback: string): string {
 }
 
 export function createLocalApp(config: LocalServerConfig): express.Express {
+  config.workspaceRoot = resolveRealPath(config.workspaceRoot);
   const app = express();
   app.disable("x-powered-by");
   app.use(hostOriginGuard(config));
@@ -60,6 +82,8 @@ export function createLocalApp(config: LocalServerConfig): express.Express {
 export function createApiRouter(config: LocalServerConfig): express.Router {
   const router = express.Router();
   const destinations = destinationStore(config);
+  const documents = documentStore(config);
+  const recent = recentStore(config);
   router.use(apiCredentialGuard(config));
   router.use(jsonWriteGuard());
   router.use(express.json({ limit: "32mb" }));
@@ -68,11 +92,47 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
     res.json({ ok: true, name: "local-design", version: TOOL_VERSION });
   });
 
+  router.get("/recent", async (_req, res) => {
+    try {
+      res.json({ files: await recent.entries() });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.post("/document/new", async (req, res) => {
+    try {
+      res.json(await documents.chooseNew({ defaultDirectory: dialogDirectory(req.body?.path, config) }));
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.post("/document/open", async (req, res) => {
+    try {
+      res.json(await documents.chooseOpen({ defaultDirectory: dialogDirectory(req.body?.path, config) }));
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.post("/document/open-recent", async (req, res) => {
+    try {
+      if (typeof req.body?.path !== "string" || !req.body.path.trim()) {
+        throw new RequestPathError(400, "file path is required");
+      }
+      res.json(await documents.openRecent(req.body.path));
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
   router.get("/document", async (req, res) => {
     try {
       const filePath = requireDocumentPath(req.query.file ?? req.query.path, config);
       const doc = await loadDocumentFile(filePath);
-      res.json({ path: filePath, document: doc });
+      const listed = await recent.record(filePath);
+      res.json({ path: filePath, document: doc, recent: listed });
     } catch (error) {
       sendError(res, error);
     }
@@ -283,6 +343,17 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
   });
 
   return router;
+}
+
+function dialogDirectory(currentPath: unknown, config: LocalServerConfig): string {
+  if (typeof currentPath === "string" && currentPath.trim()) {
+    try {
+      return path.dirname(requireDocumentPath(currentPath, config));
+    } catch {
+      /* fall through */
+    }
+  }
+  return config.workspaceRoot;
 }
 
 function optionalFiniteNumber(value: unknown): number | undefined {
