@@ -1,15 +1,15 @@
 {
   "version": 1,
-  "name": "デモ",
+  "name": "Demo",
   "revision": 1,
   "pages": [
     {
       "id": "page_677c7b51",
-      "name": "ページ 1",
+      "name": "Page 1",
       "frames": [
         {
           "id": "frame_62f3f627",
-          "name": "ポスター",
+          "name": "Poster",
           "x": 0,
           "y": 0,
           "width": 640,
@@ -18,7 +18,7 @@
           "children": [
             {
               "id": "rect_82f36563",
-              "name": "見出し帯",
+              "name": "Banner",
               "x": 0,
               "y": 0,
               "width": 640,
@@ -35,7 +35,7 @@
             },
             {
               "id": "text_e7868e21",
-              "name": "タイトル",
+              "name": "Title",
               "x": 28,
               "y": 28,
               "width": 400,
@@ -55,7 +55,7 @@
             },
             {
               "id": "rect_c6bed74f",
-              "name": "カード",
+              "name": "Card",
               "x": 40,
               "y": 128,
               "width": 240,
@@ -72,7 +72,7 @@
             },
             {
               "id": "ellipse_5d955dae",
-              "name": "円",
+              "name": "Orb",
               "x": 360,
               "y": 140,
               "width": 220,
@@ -88,7 +88,7 @@
             },
             {
               "id": "path_20104419",
-              "name": "線",
+              "name": "Rule",
               "x": 60,
               "y": 300,
               "width": 200,
@@ -105,7 +105,7 @@
             },
             {
               "id": "text_d8807150",
-              "name": "説明",
+              "name": "Caption",
               "x": 56,
               "y": 160,
               "width": 200,
@@ -115,7 +115,7 @@
               "visible": true,
               "locked": false,
               "type": "text",
-              "content": "ローカルのデザインツール",
+              "content": "A local design tool",
               "fontFamily": "sans-serif",
               "fontSize": 20,
               "fontWeight": 600,

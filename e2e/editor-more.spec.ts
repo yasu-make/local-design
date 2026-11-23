@@ -20,7 +20,7 @@ async function loadDoc(file: string): Promise<DesignDocument> {
 }
 
 test("line tool drawn up-left stores positive size and endpoints", async ({ page }) => {
-  const file = await saveDoc(createEmptyDocument("線"), "line.design.json");
+  const file = await saveDoc(createEmptyDocument("Line"), "line.design.json");
   await page.goto(`/?file=${encodeURIComponent(file)}`);
   await expect(page.getByTestId("frame-surface")).toBeVisible();
   await page.getByRole("button", { name: "Line" }).click();
@@ -43,7 +43,7 @@ test("line tool drawn up-left stores positive size and endpoints", async ({ page
 });
 
 test("pen tool drag emits a curve command", async ({ page }) => {
-  const file = await saveDoc(createEmptyDocument("ペン"), "pen.design.json");
+  const file = await saveDoc(createEmptyDocument("Pen"), "pen.design.json");
   await page.goto(`/?file=${encodeURIComponent(file)}`);
   await expect(page.getByTestId("frame-surface")).toBeVisible();
   await page.getByRole("button", { name: "Pen" }).click();
@@ -69,7 +69,7 @@ test("pen tool drag emits a curve command", async ({ page }) => {
 });
 
 test("UI SVG export supports scale and transparent PNG", async ({ page }) => {
-  const seeded = addNodes(createEmptyDocument("書き出し"), [
+  const seeded = addNodes(createEmptyDocument("Export"), [
     { type: "rect", x: 40, y: 40, width: 60, height: 40, fill: "#E03131" },
   ]);
   const file = await saveDoc(seeded.document, "export-ui.design.json");
@@ -105,16 +105,16 @@ test("UI SVG export supports scale and transparent PNG", async ({ page }) => {
 });
 
 test("layer rename, hide, lock, and reorder", async ({ page }) => {
-  const seeded = addNodes(createEmptyDocument("レイヤー"), [
-    { type: "rect", name: "背面", x: 20, y: 20, width: 40, height: 30, fill: "#E03131" },
-    { type: "rect", name: "前面", x: 40, y: 40, width: 40, height: 30, fill: "#1971C2" },
+  const seeded = addNodes(createEmptyDocument("Layers"), [
+    { type: "rect", name: "Back", x: 20, y: 20, width: 40, height: 30, fill: "#E03131" },
+    { type: "rect", name: "Front", x: 40, y: 40, width: 40, height: 30, fill: "#1971C2" },
   ]);
   const [back, front] = seeded.nodes;
   const file = await saveDoc(seeded.document, "layers.design.json");
   await page.goto(`/?file=${encodeURIComponent(file)}`);
-  await expect(page.getByTestId(`layer-name-${front.id}`)).toHaveValue("前面");
+  await expect(page.getByTestId(`layer-name-${front.id}`)).toHaveValue("Front");
 
-  await page.getByTestId(`layer-name-${front.id}`).fill("改名");
+  await page.getByTestId(`layer-name-${front.id}`).fill("Renamed");
   await page.getByTestId(`layer-hide-${back.id}`).click();
   await page.getByTestId(`layer-lock-${front.id}`).click();
   await page.getByTestId(`layer-down-${front.id}`).click();
@@ -123,14 +123,14 @@ test("layer rename, hide, lock, and reorder", async ({ page }) => {
 
   const saved = await loadDoc(file);
   const children = saved.pages[0].frames[0].children;
-  expect(children.map((node) => node.name)).toEqual(["改名", "背面"]);
+  expect(children.map((node) => node.name)).toEqual(["Renamed", "Back"]);
   expect(children[0].locked).toBe(true);
   expect(children[1].visible).toBe(false);
   await expect(page.locator(`[data-node-id="${back.id}"]`)).toHaveCount(0);
 });
 
 test("zoom and pan update the canvas transform", async ({ page }) => {
-  const file = await saveDoc(createEmptyDocument("表示"), "zoom.design.json");
+  const file = await saveDoc(createEmptyDocument("View"), "zoom.design.json");
   await page.goto(`/?file=${encodeURIComponent(file)}`);
   await expect(page.getByTestId("zoom-label")).toHaveText("100%");
   const world = page.getByTestId("world");
@@ -153,9 +153,9 @@ test("zoom and pan update the canvas transform", async ({ page }) => {
 });
 
 test("UI group and ungroup, and moving a grouped child keeps the group origin", async ({ page }) => {
-  const seeded = addNodes(createEmptyDocument("グループ"), [
-    { type: "rect", name: "甲", x: 30, y: 30, width: 40, height: 30, fill: "#E03131" },
-    { type: "rect", name: "乙", x: 90, y: 30, width: 40, height: 30, fill: "#1971C2" },
+  const seeded = addNodes(createEmptyDocument("Group"), [
+    { type: "rect", name: "Alpha", x: 30, y: 30, width: 40, height: 30, fill: "#E03131" },
+    { type: "rect", name: "Beta", x: 90, y: 30, width: 40, height: 30, fill: "#1971C2" },
   ]);
   const [first, second] = seeded.nodes;
   const file = await saveDoc(seeded.document, "group.design.json");
@@ -200,18 +200,18 @@ test("UI group and ungroup, and moving a grouped child keeps the group origin", 
 });
 
 test("selecting a second frame is used for export", async ({ page }) => {
-  let doc = createEmptyDocument("複数フレーム");
-  const first = addNodes(doc, [{ type: "rect", name: "第一", x: 10, y: 10, width: 30, height: 20, fill: "#E03131" }]);
+  let doc = createEmptyDocument("Frames");
+  const first = addNodes(doc, [{ type: "rect", name: "First", x: 10, y: 10, width: 30, height: 20, fill: "#E03131" }]);
   doc = first.document;
-  const framed = addFrame(doc, "フレーム 2");
+  const framed = addFrame(doc, "Frame 2");
   doc = framed.document;
-  doc = addNodes(doc, [{ type: "ellipse", name: "第二", x: 20, y: 20, width: 40, height: 40, fill: "#1971C2" }], framed.frame.id).document;
+  doc = addNodes(doc, [{ type: "ellipse", name: "Second", x: 20, y: 20, width: 40, height: 40, fill: "#1971C2" }], framed.frame.id).document;
   const file = await saveDoc(doc, "frames.design.json");
   await page.goto(`/?file=${encodeURIComponent(file)}`);
   await expect(page.getByTestId(`frame-tab-${framed.frame.id}`)).toBeVisible();
   await page.getByTestId(`frame-tab-${framed.frame.id}`).click();
-  await expect(page.getByTestId("frame-name")).toHaveValue("フレーム 2");
-  await expect(page.getByTestId(`layer-name-${doc.pages[0].frames[1].children[0].id}`)).toHaveValue("第二");
+  await expect(page.getByTestId("frame-name")).toHaveValue("Frame 2");
+  await expect(page.getByTestId(`layer-name-${doc.pages[0].frames[1].children[0].id}`)).toHaveValue("Second");
 
   const svgOut = path.join(path.dirname(file), "frame2.svg");
   await page.getByRole("button", { name: "Export" }).click();
@@ -222,11 +222,11 @@ test("selecting a second frame is used for export", async ({ page }) => {
   await expect(page.getByTestId("status-text")).toHaveText(/frame2\.svg/);
   const svg = await readFile(svgOut, "utf8");
   expect(svg).toContain("<ellipse");
-  expect(svg).not.toContain("第一");
+  expect(svg).not.toContain("First");
 });
 
 test("image node can be added with a file picker", async ({ page }) => {
-  const file = await saveDoc(createEmptyDocument("画像"), "image.design.json");
+  const file = await saveDoc(createEmptyDocument("Image"), "image.design.json");
   await page.goto(`/?file=${encodeURIComponent(file)}`);
   await expect(page.getByTestId("frame-surface")).toBeVisible();
   await page.getByRole("button", { name: "Image" }).click();

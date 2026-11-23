@@ -1,6 +1,8 @@
+import os from "node:os";
 import { defineConfig, devices } from "@playwright/test";
 
 const port = Number(process.env.LOCAL_DESIGN_PORT ?? 4173);
+const workspace = JSON.stringify(os.tmpdir());
 
 export default defineConfig({
   testDir: "e2e",
@@ -19,8 +21,8 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], deviceScaleFactor: 1 } }],
   webServer: {
-    command: `npx tsx src/server/dev.ts --host 127.0.0.1 --port ${port} --no-open`,
-    url: `http://127.0.0.1:${port}/api/health`,
+    command: `npx tsx src/server/dev.ts --host 127.0.0.1 --port ${port} --no-open --workspace ${workspace}`,
+    url: `http://127.0.0.1:${port}/`,
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
   },

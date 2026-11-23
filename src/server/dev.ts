@@ -1,20 +1,39 @@
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import express from "express";
-import { createServer as createViteServer } from "vite";
-import { createApiRouter } from "./app.js";
+import { createServer as createViteServer, type Plugin } from "vite";
+import {
+  createLocalApp,
+  createServerToken,
+  injectHtmlToken,
+  resolveWorkspaceRoot,
+} from "./app.js";
 import { parseServerArgs } from "./args.js";
 
 const args = parseServerArgs();
-const app = express();
-app.use("/api", createApiRouter());
+const config = {
+  token: createServerToken(),
+  workspaceRoot: resolveWorkspaceRoot(args.file, args.workspace),
+  host: args.host,
+  port: args.port,
+};
+const app = createLocalApp(config);
 
 const httpServer = http.createServer(app);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
+function injectTokenPlugin(token: string): Plugin {
+  return {
+    name: "local-design-token",
+    transformIndexHtml(html) {
+      return injectHtmlToken(html, token);
+    },
+  };
+}
+
 const vite = await createViteServer({
   root,
+  plugins: [injectTokenPlugin(config.token)],
   server: {
     middlewareMode: true,
     hmr: { server: httpServer },

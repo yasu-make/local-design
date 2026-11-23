@@ -7,7 +7,7 @@ import { pngPixel, readPngSize, runCli, tempFile, TINY_RED_PNG } from "./helpers
 describe("CLI", () => {
   it("creates a document, adds shapes and text, and exports PNG/SVG", async () => {
     const file = await tempFile("cli.design.json");
-    await runCli(["create", file, "--name", "CLI文書"]);
+    await runCli(["create", file, "--name", "CLI document"]);
 
     const framesRaw = await runCli(["list-frames", file]);
     const frames = JSON.parse(framesRaw.stdout) as Array<{ id: string; width: number; height: number }>;
@@ -65,7 +65,7 @@ describe("CLI", () => {
 
   it("groups and ungroups via CLI, and adds line/image plus transparent and selection export", async () => {
     const file = await tempFile("cli-more.design.json");
-    await runCli(["create", file, "--name", "CLI追加"]);
+    await runCli(["create", file, "--name", "CLI extra"]);
     const frames = JSON.parse((await runCli(["list-frames", file])).stdout) as Array<{ id: string }>;
 
     await runCli([
@@ -124,8 +124,8 @@ describe("CLI", () => {
     const afterUngroup = JSON.parse((await runCli(["list-nodes", file])).stdout) as Array<{ type: string }>;
     expect(afterUngroup.filter((node) => node.type === "rect")).toHaveLength(2);
 
-    const addedFrame = JSON.parse((await runCli(["add-frame", file, "--name", "フレーム 2"])).stdout) as { id: string; name: string };
-    expect(addedFrame.name).toBe("フレーム 2");
+    const addedFrame = JSON.parse((await runCli(["add-frame", file, "--name", "Frame 2"])).stdout) as { id: string; name: string };
+    expect(addedFrame.name).toBe("Frame 2");
     const allFrames = JSON.parse((await runCli(["list-frames", file])).stdout) as Array<{ id: string }>;
     expect(allFrames).toHaveLength(2);
 

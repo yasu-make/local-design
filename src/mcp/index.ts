@@ -225,7 +225,7 @@ server.registerTool(
     description: TOOL_DESCRIPTIONS.update_nodes,
     inputSchema: {
       path: z.string(),
-      updates: z.array(z.object({ id: z.string(), patch: z.record(z.unknown()) })).min(1),
+      updates: z.array(z.object({ id: z.string(), patch: z.record(z.string(), z.unknown()) })).min(1),
       return: returnShape,
     },
   },

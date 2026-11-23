@@ -7,9 +7,9 @@ import { addNodes, createEmptyDocument } from "../src/core/document.ts";
 import { saveDocumentFile } from "../src/core/io.ts";
 
 const prefix = process.argv[2] ?? "shot";
-const outDir = process.argv[3] ?? "/opt/cursor/artifacts";
-const port = Number(process.env.LOCAL_DESIGN_PORT ?? 4173);
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const outDir = process.argv[3] ?? path.join(repo, "artifacts");
+const port = Number(process.env.LOCAL_DESIGN_PORT ?? 4173);
 
 await mkdir(outDir, { recursive: true });
 

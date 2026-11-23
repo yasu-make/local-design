@@ -24,9 +24,9 @@ import { DocumentValidationError, parseDocument } from "../src/core/schema.js";
 
 describe("document model", () => {
   it("adds, updates, and deletes nodes", () => {
-    let doc = createEmptyDocument("テスト");
+    let doc = createEmptyDocument("Test");
     const added = addNodes(doc, [
-      { type: "rect", name: "箱", x: 10, y: 20, width: 30, height: 40, fill: "#ff0000" },
+      { type: "rect", name: "Box", x: 10, y: 20, width: 30, height: 40, fill: "#ff0000" },
     ]);
     doc = added.document;
     expect(added.nodes[0].type).toBe("rect");
@@ -84,7 +84,7 @@ describe("document model", () => {
     expect(() => parseDocument({ version: 99, name: "", revision: -1, pages: [] })).toThrow(
       DocumentValidationError,
     );
-    const validExceptVersion = { ...createEmptyDocument("版"), version: 99 };
+    const validExceptVersion = { ...createEmptyDocument("Version"), version: 99 };
     expect(() => parseDocument(validExceptVersion)).toThrow(DocumentValidationError);
     expect(() => parseDocument(validExceptVersion)).toThrow(/version/);
     expect(() =>
@@ -117,7 +117,7 @@ describe("document model", () => {
   it("round-trips save and load", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "ld-io-"));
     const file = path.join(dir, "sample.design.json");
-    let doc = createEmptyDocument("往復");
+    let doc = createEmptyDocument("Roundtrip");
     doc = addNodes(doc, [
       { type: "text", x: 8, y: 8, content: "こんにちは", fill: "#222222" },
       { type: "path", x: 0, y: 0, width: 40, height: 40, d: "M 0 0 L 40 40", stroke: "#000000" },

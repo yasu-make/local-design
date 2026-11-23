@@ -1,5 +1,4 @@
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -18,10 +17,8 @@ import { isExportTransparent } from "../src/core/export-flags.js";
 import { AssetPathError, resolveDocumentAssetPath } from "../src/core/images.js";
 import { loadDocumentFile } from "../src/core/io.js";
 import { exportDocumentPng, exportFramePng } from "../src/core/png.js";
-import { createApiRouter } from "../src/server/app.js";
 import { documentFrameToSvg, frameToSvg } from "../src/core/svg.js";
-import express from "express";
-import { diffPng, pngPixel, ROOT } from "./helpers.js";
+import { apiFetch, diffPng, listenApi, pngPixel, ROOT } from "./helpers.js";
 
 function clipPathBlocks(svg: string): string[] {
   return svg.match(/<clipPath\b[\s\S]*?<\/clipPath>/g) ?? [];
@@ -50,26 +47,20 @@ describe("2: /api/asset stays inside the document directory", () => {
     const docPath = "/tmp/local-design-doc/icon.design.json";
     expect(() => resolveDocumentAssetPath("/etc/passwd", docPath)).toThrow(AssetPathError);
     expect(() => resolveDocumentAssetPath("../secret.png", docPath)).toThrow(AssetPathError);
-    expect(resolveDocumentAssetPath("dot.png", docPath)).toBe(path.resolve("/tmp/local-design-doc/dot.png"));
+    expect(resolveDocumentAssetPath("dot.png", docPath)).toMatch(/local-design-doc[/\\]dot\.png$/);
   });
 
   it("returns 403 for paths outside the document directory", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "ld-asset-"));
     const file = path.join(dir, "doc.design.json");
     await writeFile(file, "{}");
-    const app = express();
-    app.use("/api", createApiRouter());
-    const server = await new Promise<http.Server>((resolve) => {
-      const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
-    });
+    const api = await listenApi(dir);
     try {
-      const address = server.address();
-      if (!address || typeof address === "string") throw new Error("no port");
-      const url = `http://127.0.0.1:${address.port}/api/asset?file=${encodeURIComponent(file)}&src=${encodeURIComponent("../outside.png")}`;
-      const res = await fetch(url);
+      const url = `${api.url}/api/asset?file=${encodeURIComponent(file)}&src=${encodeURIComponent("../outside.png")}`;
+      const res = await apiFetch(url, api.token);
       expect(res.status).toBe(403);
     } finally {
-      await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+      await api.close();
     }
   });
 });

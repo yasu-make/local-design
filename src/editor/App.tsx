@@ -3,6 +3,7 @@ import { DEFAULTS } from "../constants";
 import {
   addNodes,
   cloneDocument,
+  createEmptyDocument,
   deleteNodes,
   duplicateNodes,
   findFrame,
@@ -23,7 +24,16 @@ import {
 import { DocumentHistory } from "../core/history";
 import { frameInnerSvg } from "../core/svg";
 import type { AddNodeInput, DesignDocument, DesignNode, Frame } from "../core/types";
-import { exportAllViaApi, exportViaApi, fetchDocument, fileFromLocation, putDocument, setFileInLocation, watchDocument } from "./api";
+import {
+  exportAllViaApi,
+  exportViaApi,
+  fetchDocument,
+  fileFromLocation,
+  isNotFoundError,
+  putDocument,
+  setFileInLocation,
+  watchDocument,
+} from "./api";
 import { Canvas, type SelectedItem } from "./Canvas";
 import { ExportDialog } from "./ExportDialog";
 import {
@@ -121,7 +131,16 @@ export function App() {
   const fingerprint = (value: DesignDocument) => hashString(JSON.stringify(value));
 
   const load = useCallback(async (path: string, resetHistory = true) => {
-    const result = await fetchDocument(path);
+    let result: { path: string; document: DesignDocument };
+    try {
+      result = await fetchDocument(path);
+    } catch (error) {
+      if (!isNotFoundError(error)) throw error;
+      const name = path.replace(/^.*[/\\]/, "").replace(/\.design\.json$/i, "") || DEFAULTS.untitled;
+      const document = createEmptyDocument(name);
+      await putDocument(path, document);
+      result = { path, document };
+    }
     lastWritten.current = fingerprint(result.document);
     setDoc(result.document);
     setFilePath(result.path);

@@ -1,0 +1,28 @@
+# Contributing
+
+## Setup
+
+```bash
+git clone https://github.com/yasu-make/local-design.git
+cd local-design
+npm ci
+npx playwright install chromium
+```
+
+## Checks
+
+```bash
+npm run lint
+npm run typecheck
+npm run test:unit
+npm run test:e2e
+```
+
+`npm test` runs unit tests then Playwright. Keep existing sample PNG/SVG output unchanged unless a change is meant to alter rendering; confirm with `npx tsx scripts/render-samples.ts` and diff `docs/samples/`.
+
+## Pull requests
+
+- One focused change per PR against `main`.
+- Add tests for security and export path behavior.
+- User-facing strings, docs, and sample names are English.
+- Do not add compatibility flags or feature switches for removed behavior.

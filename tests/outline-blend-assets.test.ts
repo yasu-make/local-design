@@ -1,9 +1,8 @@
+import { realpathSync } from "node:fs";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import express from "express";
 import { PNG } from "pngjs";
 import {
   addNodes,
@@ -18,9 +17,8 @@ import { AssetPathError, resolveDocumentAssetPath, resolveExportAssetPath } from
 import { loadDocumentFile, saveDocumentFile } from "../src/core/io.js";
 import { createDocumentFile, exportPngOp } from "../src/core/ops.js";
 import { exportDocumentPng } from "../src/core/png.js";
-import { createApiRouter } from "../src/server/app.js";
 import { documentFrameToSvg } from "../src/core/svg.js";
-import { pngPixel } from "./helpers.js";
+import { apiFetch, listenApi, pngPixel } from "./helpers.js";
 
 function opaquePng(size = 8): Buffer {
   const png = new PNG({ width: size, height: size });
@@ -244,21 +242,15 @@ describe("trial 5: HTTP asset jail vs CLI/MCP export roots", () => {
 
     expect(() => resolveDocumentAssetPath(outside, file)).toThrow(AssetPathError);
     expect(() => resolveExportAssetPath(outside, file)).toThrow(/--asset-root|assetRoots|LOCAL_DESIGN_ASSET_ROOTS/);
-    expect(resolveExportAssetPath(outside, file, [assetDir])).toBe(path.resolve(outside));
+    expect(resolveExportAssetPath(outside, file, [assetDir])).toBe(realpathSync(outside));
 
-    const app = express();
-    app.use("/api", createApiRouter());
-    const server = await new Promise<http.Server>((resolve) => {
-      const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
-    });
+    const api = await listenApi(docDir);
     try {
-      const address = server.address();
-      if (!address || typeof address === "string") throw new Error("no port");
-      const url = `http://127.0.0.1:${address.port}/api/asset?file=${encodeURIComponent(file)}&src=${encodeURIComponent(outside)}`;
-      const res = await fetch(url);
+      const url = `${api.url}/api/asset?file=${encodeURIComponent(file)}&src=${encodeURIComponent(outside)}`;
+      const res = await apiFetch(url, api.token);
       expect(res.status).toBe(403);
     } finally {
-      await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+      await api.close();
     }
 
     const out = path.join(docDir, "ok.png");
