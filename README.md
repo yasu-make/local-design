@@ -102,7 +102,7 @@ Built install:
 }
 ```
 
-Editing tools return `{ "ids": [{ "id", "parent" }], "warnings" }` by default. Pass `return: "full"` for node bodies. Use the `help` tool (`topic`: `coordinates`, `gradients`, `effects`, `shine`, `clip`, `outline`, `responses`, `export`, `text`, `compositing`, `layout`) for recipes.
+Editing tools return `{ "ids": [{ "id", "parent" }], "warnings" }` by default. Pass `return: "full"` for node bodies. Use the `help` tool (`topic`: `coordinates`, `gradients`, `effects`, `shine`, `clip`, `outline`, `responses`, `export`, `text`, `compositing`, `layout`, `comic`, `components`) for recipes.
 
 ## Document format
 
@@ -133,6 +133,15 @@ One file is one document. Extension: `.design.json`. JSON close to SVG. `version
 - Images: `"fit": "fill"` (stretch, default) / `"cover"` (fill the box and crop) / `"contain"` (letterbox), `cornerRadius`.
 
 Editor: mask, image fit / corner radius, and node adjust are in the properties panel. Frame `adjust` / `vignette` are MCP / CLI only (`update-frame --adjust '{...}' --vignette '{...}'`) because they are one-off finishing settings an agent sets with exact numbers.
+
+### Comic shapes, fills, and components
+
+- Path nodes take `"shape"` instead of `"d"`: `rays` (light rays), `speedLines` (集中線), `burst` (star explosion), `sparkle` (four-point twinkle), `bubble` (speech bubble with a tail to `tailX`, `tailY`). `d` is rebuilt from the shape and the node size, so resizing redraws it; writing `d` by hand drops `shape`. Rays and speed lines run past the box corners: put them in a clip group.
+- Fills: `{ "type": "pattern", "kind": "dots" | "lines" | "grid", "color", "background", "size", "weight", "angle" }` (screen tone) and `{ "type": "noise", "color", "amount", "scale" }` (grain). Both work for `fill` and `stroke`, and the editor's paint field offers them.
+- `"widthProfile": [0.2, 1, 0.3]` on a path multiplies `strokeWidth` from start to end, for brush-like outlines.
+- Components: a group with `"component": true` is a master. A group with `"instanceOf": "<master id>"` copies the master's children on every edit, so one change to the master updates every instance. `"overrides": { "hat": { "fill": "#ff0000" } }` patches a master descendant by id or name for that instance. Instance children are locked; the editor shows which master an instance follows and can detach it.
+
+Editor: pattern / noise fills, the component checkbox, and instance detach are in the properties panel. Shapes, `widthProfile`, and overrides are MCP / CLI only. Their parameters are numeric recipes an agent sets precisely, and the editor already shows and moves the resulting nodes. Resizing a shape in the editor redraws it.
 
 Origin is the parent (frame or group) top-left. Node `x`,`y` default to **0,0**. `path.d` and line `x1,y1,x2,y2` are node-local. New nodes have `stroke: null` unless you set it. Defaults live in `src/constants.ts`.
 

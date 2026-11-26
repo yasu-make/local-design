@@ -6,7 +6,9 @@ import { adjustFilterXml, hasAdjust, vignetteXml } from "./adjust.js";
 import { firstChildIsMask } from "./group-mask.js";
 import { browserImageHref, isDataUrl, isFileUrl, isRemoteUrl } from "./image-href.js";
 import { clipElementForNode, clipPathShape, pathDBounds } from "./path-shape.js";
-import { hasPaint, isGradient, linearGradientCoords, normalizeStops } from "./paint.js";
+import { hasPaint, isGradient, isNoisePaint, isPatternPaint, linearGradientCoords, normalizeStops } from "./paint.js";
+import { noiseXml, patternXml } from "./pattern-paint.js";
+import { widthProfileOutlines } from "./width-profile.js";
 import {
   contributesToSeam,
   exteriorRingPathData,
@@ -70,6 +72,16 @@ class SvgRenderContext {
 
   paintUrl(paint: Paint, kind: string): string | null {
     if (!hasPaint(paint)) return null;
+    if (isPatternPaint(paint)) {
+      const id = this.uid(`${kind}-pat`);
+      this.defs.push(patternXml(id, paint));
+      return `url(#${id})`;
+    }
+    if (isNoisePaint(paint)) {
+      const id = this.uid(`${kind}-noise`);
+      this.defs.push(noiseXml(id, paint));
+      return `url(#${id})`;
+    }
     if (!isGradient(paint)) return paint as string;
     const id = this.uid(`${kind}-grad`);
     const stops = emitGradientStops(paint.stops);
@@ -143,14 +155,14 @@ function emitGradientStops(stops: Array<{ offset: number; color: string }>): str
 
 function fillAttr(ctx: SvgRenderContext, paint: Paint): string {
   if (!hasPaint(paint)) return attr("fill", "none");
-  if (isGradient(paint)) return attr("fill", ctx.paintUrl(paint, "fill") ?? "none");
+  if (typeof paint !== "string") return attr("fill", ctx.paintUrl(paint, "fill") ?? "none");
   const { color, opacity } = floodFromColor(paint);
   return attr("fill", color) + (opacity < 1 ? attr("fill-opacity", opacity) : "");
 }
 
 function strokePaintAttr(ctx: SvgRenderContext, paint: Paint): string {
   if (!hasPaint(paint)) return "";
-  if (isGradient(paint)) {
+  if (typeof paint !== "string") {
     const value = ctx.paintUrl(paint, "stroke");
     return value ? attr("stroke", value) : "";
   }
@@ -210,6 +222,12 @@ function paintShape(
   const align: StrokeAlign = node.strokeAlign ?? "center";
   const hasStroke = hasPaint(stroke) && strokeWidth > 0;
   const fillPart = fillAttr(ctx, fill);
+  if (hasStroke && node.type === "path" && node.widthProfile && node.widthProfile.length >= 2) {
+    const outlines = widthProfileOutlines(node.d, strokeWidth, node.widthProfile, node.strokeLineCap === "round");
+    const paint = fillAttr(ctx, stroke);
+    const body = hasPaint(fill) ? `<${geom.tag} ${geom.attrs}${fillPart}${attr("stroke", "none")}/>` : "";
+    return `${body}${outlines.map((o) => `<path d="${escapeXml(o.d)}" fill-rule="${o.rule}"${paint}/>`).join("")}`;
+  }
   const strokePart = hasStroke ? strokePaintAttr(ctx, stroke) : "";
 
   if (!hasStroke || align === "center" || node.type === "line") {

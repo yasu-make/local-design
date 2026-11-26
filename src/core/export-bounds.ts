@@ -58,6 +58,9 @@ function expandUniform(box: Box, pad: number): Box {
 
 function strokeOutset(node: DesignNode): number {
   if (!("stroke" in node) || !hasPaint(node.stroke) || !(node.strokeWidth > 0)) return 0;
+  if (node.type === "path" && node.widthProfile && node.widthProfile.length >= 2) {
+    return (node.strokeWidth * Math.max(...node.widthProfile)) / 2;
+  }
   const align = node.strokeAlign ?? "center";
   if (align === "inside") return 0;
   if (align === "outside") return node.strokeWidth;

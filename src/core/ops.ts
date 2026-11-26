@@ -34,6 +34,7 @@ import { exportCanvasBox } from "./export-bounds.js";
 import { DEFAULT_EXPORT_SIZE, resolveExportSize } from "./export-size.js";
 import { assertWritableFiles } from "./export-write.js";
 import { prepareFrameForExport } from "./export-prepare.js";
+import { syncInstances } from "./components.js";
 import { documentFontFiles, refreshDocumentTextMetrics } from "./text-measure.js";
 import { loadDocumentFile, resolveDocumentPath, saveDocumentFile } from "./io.js";
 import { hasPaint } from "./paint.js";
@@ -344,7 +345,7 @@ export async function reorderNodesOp(
 
 async function preparedFrame(filePath: string, frameId?: string, extraRoots: string[] = []) {
   const resolved = resolveDocumentPath(filePath);
-  const doc = await openDocumentFile(resolved);
+  const doc = syncInstances(await openDocumentFile(resolved));
   const prepared = await prepareFrameForExport(requireFrame(doc, frameId), resolved, extraRoots);
   return { doc, frame: prepared.frame, fontFiles: prepared.fontFiles, resolved };
 }

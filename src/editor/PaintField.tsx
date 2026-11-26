@@ -1,5 +1,5 @@
-import type { LinearGradient, Paint, RadialGradient } from "../core/types";
-import { isLinearGradient, isRadialGradient, isSolidPaint } from "../core/paint";
+import type { LinearGradient, NoisePaint, Paint, PatternPaint, RadialGradient } from "../core/types";
+import { isLinearGradient, isNoisePaint, isPatternPaint, isRadialGradient, isSolidPaint, paintBaseColor } from "../core/paint";
 import { COPY } from "./copy";
 
 interface Props {
@@ -9,13 +9,23 @@ interface Props {
   onChange: (value: Paint) => void;
 }
 
-type Kind = "none" | "solid" | "linear" | "radial";
+type Kind = "none" | "solid" | "linear" | "radial" | "pattern" | "noise";
 
 function kindOf(paint: Paint): Kind {
   if (paint === null) return "none";
   if (isLinearGradient(paint)) return "linear";
   if (isRadialGradient(paint)) return "radial";
+  if (isPatternPaint(paint)) return "pattern";
+  if (isNoisePaint(paint)) return "noise";
   return "solid";
+}
+
+function defaultPattern(base: string | null): PatternPaint {
+  return { type: "pattern", kind: "dots", color: "#1B1033", background: base ?? "#FFFFFF", size: 12 };
+}
+
+function defaultNoise(base: string | null): NoisePaint {
+  return { type: "noise", color: base ?? "#808080", amount: 0.35, scale: 2 };
 }
 
 function defaultLinear(): LinearGradient {
@@ -57,6 +67,8 @@ export function PaintField({ id, testId, value, onChange }: Props) {
             if (next === "none") onChange(null);
             else if (next === "solid") onChange(isSolidPaint(value) ? value : "#4A90D9");
             else if (next === "linear") onChange(isLinearGradient(value) ? value : defaultLinear());
+            else if (next === "pattern") onChange(isPatternPaint(value) ? value : defaultPattern(paintBaseColor(value)));
+            else if (next === "noise") onChange(isNoisePaint(value) ? value : defaultNoise(paintBaseColor(value)));
             else onChange(isRadialGradient(value) ? value : defaultRadial());
           }}
         >
@@ -64,6 +76,8 @@ export function PaintField({ id, testId, value, onChange }: Props) {
           <option value="solid">{COPY.fillSolid}</option>
           <option value="linear">{COPY.fillLinear}</option>
           <option value="radial">{COPY.fillRadial}</option>
+          <option value="pattern">{COPY.fillPattern}</option>
+          <option value="noise">{COPY.fillNoise}</option>
         </select>
       </div>
       {kind === "solid" && isSolidPaint(value) ? (
@@ -83,6 +97,80 @@ export function PaintField({ id, testId, value, onChange }: Props) {
             </label>
           </div>
           <StopsEditor testId={testId} stops={value.stops} onChange={(stops) => onChange({ ...value, stops })} />
+        </>
+      ) : null}
+      {kind === "pattern" && isPatternPaint(value) ? (
+        <>
+          <div className="prop-grid">
+            <label className="field labeled">
+              <span>{COPY.patternKind}</span>
+              <select
+                data-testid={`${testId}-pattern-kind`}
+                value={value.kind}
+                onChange={(event) => onChange({ ...value, kind: event.target.value as PatternPaint["kind"] })}
+              >
+                <option value="dots">{COPY.patternDots}</option>
+                <option value="lines">{COPY.patternLines}</option>
+                <option value="grid">{COPY.patternGrid}</option>
+              </select>
+            </label>
+            <label className="field labeled">
+              <span>{COPY.size}</span>
+              <input
+                data-testid={`${testId}-pattern-size`}
+                type="number"
+                min={1}
+                value={value.size ?? 12}
+                onChange={(event) => onChange({ ...value, size: Math.max(1, Number(event.target.value)) })}
+              />
+            </label>
+            <label className="field labeled">
+              <span>{COPY.angle}</span>
+              <input
+                data-testid={`${testId}-pattern-angle`}
+                type="number"
+                value={value.angle ?? 45}
+                onChange={(event) => onChange({ ...value, angle: Number(event.target.value) })}
+              />
+            </label>
+          </div>
+          <ColorRow id={`${id}-mark`} testId={`${testId}-pattern-color`} value={value.color} onChange={(color) => color && onChange({ ...value, color })} />
+          <ColorRow
+            id={`${id}-bg`}
+            testId={`${testId}-pattern-background`}
+            value={value.background ?? null}
+            onChange={(background) => onChange({ ...value, background })}
+          />
+        </>
+      ) : null}
+      {kind === "noise" && isNoisePaint(value) ? (
+        <>
+          <ColorRow id={id} testId={`${testId}-noise-color`} value={value.color} onChange={(color) => color && onChange({ ...value, color })} />
+          <div className="prop-grid">
+            <label className="field labeled">
+              <span>{COPY.noiseAmount}</span>
+              <input
+                data-testid={`${testId}-noise-amount`}
+                type="number"
+                step={0.05}
+                min={0}
+                max={1}
+                value={value.amount ?? 0.35}
+                onChange={(event) => onChange({ ...value, amount: Math.min(1, Math.max(0, Number(event.target.value))) })}
+              />
+            </label>
+            <label className="field labeled">
+              <span>{COPY.noiseScale}</span>
+              <input
+                data-testid={`${testId}-noise-scale`}
+                type="number"
+                step={0.5}
+                min={0.5}
+                value={value.scale ?? 2}
+                onChange={(event) => onChange({ ...value, scale: Math.max(0.5, Number(event.target.value)) })}
+              />
+            </label>
+          </div>
         </>
       ) : null}
       {kind === "radial" && isRadialGradient(value) ? (

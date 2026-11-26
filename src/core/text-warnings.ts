@@ -1,7 +1,7 @@
 import { PNG } from "pngjs";
 import { parseHexColor } from "./color.js";
 import { visualBoxInFrame } from "./export-bounds.js";
-import { isGradient } from "./paint.js";
+import { isGradient, paintBaseColor } from "./paint.js";
 import { rasterizeSvg } from "./png.js";
 import { frameToSvg } from "./svg.js";
 import type { Box } from "./transform.js";
@@ -71,7 +71,11 @@ export function contrastRatio(a: Rgb, b: Rgb): number {
 function paintRgb(paint: Paint): Rgb | null {
   if (!paint) return null;
   if (typeof paint === "string") return parseHexColor(paint);
-  if (!isGradient(paint) || paint.stops.length === 0) return null;
+  if (!isGradient(paint)) {
+    const base = paintBaseColor(paint);
+    return base ? parseHexColor(base) : null;
+  }
+  if (paint.stops.length === 0) return null;
   const stops = paint.stops.map((stop) => parseHexColor(stop.color));
   const avg = (key: "r" | "g" | "b") => stops.reduce((sum, c) => sum + c[key], 0) / stops.length;
   return { r: avg("r"), g: avg("g"), b: avg("b") };

@@ -3,6 +3,7 @@ import path from "node:path";
 import { DEFAULTS } from "../constants.js";
 import { listFrames, requireFrame } from "./document.js";
 import { prepareFrameForExport } from "./export-prepare.js";
+import { syncInstances } from "./components.js";
 import { DEFAULT_EXPORT_SIZE, DEFAULT_EXPORT_SIZES, formatExportNumber, parseExportSizeList, resolveExportSize } from "./export-size.js";
 import { ExportCollisionError, assertWritableFiles } from "./export-write.js";
 import { exportFramePngResult } from "./png.js";
@@ -92,6 +93,7 @@ export async function exportAllFrames(
   const parsedSizes = parseExportSizeList(options.sizes, [...DEFAULT_EXPORT_SIZES]);
   const pattern = options.pattern ?? DEFAULTS.exportPattern;
   assertSafeExportPattern(pattern);
+  syncInstances(doc);
   const listed = listFrames(doc);
   const frames: Frame[] = options.frameIds?.length
     ? options.frameIds.map((id) => requireFrame(doc, id))

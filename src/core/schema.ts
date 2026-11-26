@@ -31,10 +31,30 @@ export const radialGradientSchema = z.object({
   stops: z.array(colorStopSchema).min(2),
 });
 
+export const patternPaintSchema = z.object({
+  type: z.literal("pattern"),
+  kind: z.enum(["dots", "lines", "grid"]),
+  color: hexColor,
+  background: hexColor.nullable().optional(),
+  size: z.number().finite().positive().max(2000).optional(),
+  weight: z.number().finite().min(0).max(1).optional(),
+  angle: z.number().finite().optional(),
+});
+
+export const noisePaintSchema = z.object({
+  type: z.literal("noise"),
+  color: hexColor,
+  amount: z.number().finite().min(0).max(1).optional(),
+  scale: z.number().finite().positive().max(500).optional(),
+  seed: z.number().int().optional(),
+});
+
 export const paintSchema: z.ZodType<Paint> = z.union([
   hexColor,
   linearGradientSchema,
   radialGradientSchema,
+  patternPaintSchema,
+  noisePaintSchema,
   z.null(),
 ]);
 
@@ -131,6 +151,15 @@ export const vignetteSchema = z.object({
   color: hexColor.optional(),
 });
 
+const n = () => z.number().finite();
+export const shapeSpecSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("rays"), count: n().int().min(2).max(360).optional(), spread: n().min(0).max(1).optional(), inner: n().min(0).max(1).optional(), rotation: n().optional() }),
+  z.object({ kind: z.literal("speedLines"), count: n().int().min(3).max(720).optional(), inner: n().min(0).max(1).optional(), jitter: n().min(0).max(1).optional(), thickness: n().positive().optional(), seed: n().int().optional() }),
+  z.object({ kind: z.literal("burst"), points: n().int().min(3).max(200).optional(), inner: n().min(0).max(1).optional(), jitter: n().min(0).max(1).optional(), rotation: n().optional(), seed: n().int().optional() }),
+  z.object({ kind: z.literal("sparkle"), pinch: n().min(0).max(1).optional() }),
+  z.object({ kind: z.literal("bubble"), body: z.enum(["ellipse", "box"]).optional(), radius: n().min(0).max(0.5).optional(), tailX: n().optional(), tailY: n().optional(), tailWidth: n().nonnegative().optional() }),
+]);
+
 export const blendModeSchema = z.enum([
   "normal",
   "multiply",
@@ -210,6 +239,8 @@ export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
       fill: paintSchema,
       stroke: paintSchema,
       strokeWidth: z.number().finite().nonnegative(),
+      shape: shapeSpecSchema.optional(),
+      widthProfile: z.array(z.number().finite().nonnegative()).min(2).max(64).optional(),
     }),
     z.object({
       ...baseFields,
@@ -247,6 +278,9 @@ export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
       outline: outlineSchema.nullable().default(null),
       clip: z.boolean().default(false),
       mask: z.enum(["alpha", "luminance"]).nullable().optional(),
+      component: z.boolean().optional(),
+      instanceOf: z.string().min(1).nullable().optional(),
+      overrides: z.record(z.string(), z.record(z.string(), z.unknown())).nullable().optional(),
     }),
   ]) as z.ZodType<DesignNode>,
 );

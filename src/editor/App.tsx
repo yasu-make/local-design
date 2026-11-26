@@ -7,6 +7,7 @@ import {
   booleanNodes,
   applyMeasuredText,
   cloneDocument,
+  detachInstance,
   deleteFrame,
   deleteNodes,
   duplicateNodes,
@@ -1123,6 +1124,15 @@ export function App() {
             vectorizing={vectorizing}
             vectorizeStats={vectorizeStats}
             onChange={(id, patch) => commit(updateNodes(doc, [{ id, patch }]))}
+            onDetachInstance={(id) => commit(detachInstance(doc, id))}
+            instanceMasterName={
+              (() => {
+                const panelNode = selectedItems[0]?.node;
+                return panelNode?.type === "group" && panelNode.instanceOf
+                  ? (findNode(doc, panelNode.instanceOf)?.name ?? null)
+                  : null;
+              })()
+            }
             onFrameChange={(patch) => {
               commit(updateFrame(doc, frame.id, patch));
             }}

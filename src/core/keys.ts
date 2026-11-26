@@ -35,7 +35,7 @@ const TYPE_ADD_KEYS: Record<NodeType, readonly string[]> = {
   rect: [...BASE_ADD_KEYS, "cornerRadius"],
   ellipse: [...BASE_ADD_KEYS],
   line: [...BASE_ADD_KEYS, "x1", "y1", "x2", "y2"],
-  path: [...BASE_ADD_KEYS, "d"],
+  path: [...BASE_ADD_KEYS, "d", "shape", "widthProfile"],
   text: [
     ...BASE_ADD_KEYS,
     "content",
@@ -48,7 +48,7 @@ const TYPE_ADD_KEYS: Record<NodeType, readonly string[]> = {
     "textPath",
   ],
   image: [...BASE_ADD_KEYS, "src", "fit", "cornerRadius"],
-  group: [...BASE_ADD_KEYS, "outline", "clip", "mask", "children"],
+  group: [...BASE_ADD_KEYS, "outline", "clip", "mask", "component", "instanceOf", "overrides", "children"],
 };
 
 const PATCH_OMIT = new Set(["type", "parentId", "children", "id"]);
@@ -65,6 +65,8 @@ const TYPE_PATCH_KEYS: Record<NodeType, readonly string[]> = {
 
 const LINEAR_PAINT_KEYS = ["type", "angle", "x1", "y1", "x2", "y2", "stops"] as const;
 const RADIAL_PAINT_KEYS = ["type", "cx", "cy", "r", "fx", "fy", "stops"] as const;
+const PATTERN_PAINT_KEYS = ["type", "kind", "color", "background", "size", "weight", "angle"] as const;
+const NOISE_PAINT_KEYS = ["type", "color", "amount", "scale", "seed"] as const;
 const STOP_KEYS = ["offset", "color"] as const;
 const EFFECT_KEYS = ["type", "x", "y", "blur", "spread", "color", "opacity", "width", "join"] as const;
 const OUTLINE_KEYS = ["stroke", "strokeWidth", "strokeLineJoin", "detail", "detailWidth"] as const;
@@ -147,7 +149,14 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 export function assertPaintKeys(value: unknown, where: string): void {
   if (value === null || typeof value === "string" || value === undefined) return;
   if (!isPlainObject(value)) throw new Error(`${where} must be a hex color, gradient, or null`);
-  const keys = value.type === "radial" ? RADIAL_PAINT_KEYS : LINEAR_PAINT_KEYS;
+  const keys =
+    value.type === "radial"
+      ? RADIAL_PAINT_KEYS
+      : value.type === "pattern"
+        ? PATTERN_PAINT_KEYS
+        : value.type === "noise"
+          ? NOISE_PAINT_KEYS
+          : LINEAR_PAINT_KEYS;
   assertKnownKeys(value, keys, where);
   if (Array.isArray(value.stops)) {
     value.stops.forEach((stop, index) => {

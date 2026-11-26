@@ -29,9 +29,12 @@ import type {
   Paint,
   PathNode,
   ReorderAction,
+  ShapeSpec,
   TextNode,
 } from "./types.js";
 import { textMetricsKey, textMetricsOrEstimate } from "./text-layout.js";
+import { shapePathD } from "./shapes.js";
+import { detachInstanceNode, syncInstances } from "./components.js";
 
 /** width/height of a text node follow its ink box (measured, or estimated until resvg measures it). */
 function withEstimatedTextSize(node: TextNode): TextNode {
@@ -75,7 +78,17 @@ export function applyMeasuredText(doc: DesignDocument, measured: Record<string, 
 }
 
 function commitValid(doc: DesignDocument): DesignDocument {
-  return parseDocument(doc);
+  return parseDocument(syncInstances(doc));
+}
+
+/** Instance → plain group with unlocked children. */
+export function detachInstance(doc: DesignDocument, id: string): DesignDocument {
+  const next = cloneDocument(doc);
+  const location = findNodeLocation(next, id);
+  if (!location) throw new Error(`Node not found: ${id}`);
+  if (location.node.type !== "group" || !location.node.instanceOf) throw new Error(`Node is not an instance: ${id}`);
+  childrenOf(location.parent)[location.index] = detachInstanceNode(location.node);
+  return commitValid(bumpRevision(next));
 }
 
 export function createEmptyDocument(
@@ -409,6 +422,23 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
     case "path": {
       const fallbackW = input.width ?? DEFAULTS.nodeWidth;
       const fallbackH = input.height ?? DEFAULTS.nodeHeight;
+      if (input.shape && !input.d) {
+        return {
+          id,
+          name: input.name ?? input.shape.kind,
+          x,
+          y,
+          width: fallbackW,
+          height: fallbackH,
+          ...appearance,
+          type: "path",
+          d: shapePathD(input.shape, fallbackW, fallbackH),
+          shape: structuredClone(input.shape),
+          widthProfile: input.widthProfile,
+          fill: input.fill === undefined ? null : input.fill,
+          ...strokeFromInput(input),
+        };
+      }
       const d = input.d ?? `M 0 0 L ${fallbackW} ${fallbackH}`;
       assertPathD(d);
       let width = input.width;
@@ -430,6 +460,7 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
         ...appearance,
         type: "path",
         d,
+        widthProfile: input.widthProfile,
         fill: input.fill === undefined ? null : input.fill,
         ...strokeFromInput(input),
       };
@@ -504,6 +535,9 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
         outline: input.outline === undefined ? null : structuredClone(input.outline),
         clip: input.clip ?? false,
         mask: input.mask ?? undefined,
+        component: input.component || undefined,
+        instanceOf: input.instanceOf ?? undefined,
+        overrides: input.overrides ?? undefined,
         children,
       };
     }
@@ -538,7 +572,9 @@ export function addNodes(
   const parent = resolveParentList(next, parentId);
   const nodes = inputs.map((input) => createNodeFromInput(input));
   parent.push(...nodes);
-  return { document: commitValid(bumpRevision(next)), nodes };
+  const document = commitValid(bumpRevision(next));
+  // Committed copies include synced instance children.
+  return { document, nodes: nodes.map((node) => findNode(document, node.id) ?? node) };
 }
 
 export function updateNodes(
@@ -577,6 +613,12 @@ function applyPatch(node: DesignNode, patch: Record<string, unknown>): DesignNod
   }
   const widthPatched = Object.hasOwn(patch, "width");
   const heightPatched = Object.hasOwn(patch, "height");
+  if (node.type === "path" && typeof patch.d === "string") {
+    // Hand-written d replaces the parametric shape.
+    delete next.shape;
+  } else if (next.type === "path" && next.shape && (Object.hasOwn(patch, "shape") || widthPatched || heightPatched)) {
+    next.d = shapePathD(next.shape as ShapeSpec, Number(next.width), Number(next.height));
+  }
   if (node.type === "path" && typeof patch.d === "string" && (!widthPatched || !heightPatched)) {
     const bounds = pathDBounds(patch.d);
     if (bounds) {

@@ -91,8 +91,34 @@ export interface RadialGradient {
   stops: ColorStop[];
 }
 
-/** Solid hex (`#RGB` / `#RRGGBB` / `#RRGGBBAA`), a gradient, or no paint. */
-export type Paint = string | LinearGradient | RadialGradient | null;
+/** Repeating screen tone: dots (網点), lines (斜線 with angle), or a grid. Tiles in the node's local space. */
+export interface PatternPaint {
+  type: "pattern";
+  kind: "dots" | "lines" | "grid";
+  color: string;
+  /** Behind the marks. Default transparent. */
+  background?: string | null;
+  /** Tile size in px. Default 12. */
+  size?: number;
+  /** 0–1: dot diameter or line thickness as a fraction of the tile. Default 0.5 (dots) / 0.3 (lines). */
+  weight?: number;
+  /** Degrees. Default 45 for dots and lines. */
+  angle?: number;
+}
+
+/** Base color with film-grain style noise (feTurbulence) overlaid. */
+export interface NoisePaint {
+  type: "noise";
+  color: string;
+  /** 0–1 grain strength. Default 0.35. */
+  amount?: number;
+  /** Grain size in px. Default 2. */
+  scale?: number;
+  seed?: number;
+}
+
+/** Solid hex (`#RGB` / `#RRGGBB` / `#RRGGBBAA`), a gradient, a pattern, noise, or no paint. */
+export type Paint = string | LinearGradient | RadialGradient | PatternPaint | NoisePaint | null;
 
 export interface DropShadowEffect {
   type: "dropShadow";
@@ -243,12 +269,34 @@ export interface LineNode extends BaseNode {
   y2: number;
 }
 
+/** Parametric comic shapes. `d` is regenerated from these and the node's width/height. */
+export type ShapeSpec =
+  | { kind: "rays"; count?: number; spread?: number; inner?: number; rotation?: number }
+  | { kind: "speedLines"; count?: number; inner?: number; jitter?: number; thickness?: number; seed?: number }
+  | { kind: "burst"; points?: number; inner?: number; jitter?: number; rotation?: number; seed?: number }
+  | { kind: "sparkle"; pinch?: number }
+  | {
+      kind: "bubble";
+      body?: "ellipse" | "box";
+      /** Corner radius as a fraction of the short side (box body). */
+      radius?: number;
+      tailX?: number;
+      tailY?: number;
+      tailWidth?: number;
+    };
+
 export interface PathNode extends BaseNode {
   type: "path";
   d: string;
   fill: Paint;
   stroke: Paint;
   strokeWidth: number;
+  shape?: ShapeSpec;
+  /**
+   * Stroke width multipliers from start to end of each subpath (linear in between),
+   * e.g. [0.2, 1, 0.3] for a brush stroke that swells in the middle.
+   */
+  widthProfile?: number[];
 }
 
 export type TextAlign = "left" | "center" | "right";
@@ -313,6 +361,12 @@ export interface GroupNode extends BaseNode {
    * sets how visible the other children are. A gradient fill fades them out. Wins over clip.
    */
   mask?: GroupMask | null;
+  /** Master component: instances copy these children. */
+  component?: boolean;
+  /** Instance of a master group id; children are regenerated from it. */
+  instanceOf?: string | null;
+  /** Per-instance patches keyed by a master descendant's id or name. */
+  overrides?: Record<string, Record<string, unknown>> | null;
 }
 
 export type DesignNode =
@@ -418,6 +472,8 @@ export interface AddNodeInput {
   strokeLineCap?: StrokeLineCap;
   cornerRadius?: number;
   d?: string;
+  shape?: ShapeSpec;
+  widthProfile?: number[];
   content?: string;
   fontFamily?: string;
   fontSize?: number;
@@ -435,6 +491,9 @@ export interface AddNodeInput {
   outline?: Outline | null;
   clip?: boolean;
   mask?: GroupMask | null;
+  component?: boolean;
+  instanceOf?: string | null;
+  overrides?: Record<string, Record<string, unknown>> | null;
   adjust?: ColorAdjust | null;
   fit?: ImageFit;
   children?: AddNodeInput[];

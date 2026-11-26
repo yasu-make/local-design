@@ -30,6 +30,9 @@ interface Props {
   onVectorize?: (options: VectorizePanelOptions) => void;
   onVectorizeOptions?: (options: VectorizePanelOptions) => void;
   onVectorizeCancel?: () => void;
+  onDetachInstance?: (id: string) => void;
+  /** Name of the master an instance follows, for the panel label. */
+  instanceMasterName?: string | null;
 }
 
 export function PropertyPanel({
@@ -47,6 +50,8 @@ export function PropertyPanel({
   onVectorize,
   onVectorizeOptions,
   onVectorizeCancel,
+  onDetachInstance,
+  instanceMasterName = null,
 }: Props) {
   const [colors, setColors] = useState<number>(DEFAULTS.vectorizeColors);
   const [detail, setDetail] = useState<number>(DEFAULTS.vectorizeDetail);
@@ -289,6 +294,29 @@ export function PropertyPanel({
                 />
                 {COPY.clip}
               </label>
+              {node.instanceOf ? (
+                <div className="prop-stack" data-testid="prop-instance">
+                  <p className="hint">
+                    {COPY.instanceOf} <strong>{instanceMasterName ?? node.instanceOf}</strong>. {COPY.instanceHelp}
+                  </p>
+                  <button type="button" data-testid="prop-detach-instance" onClick={() => onDetachInstance?.(node.id)}>
+                    {COPY.detachInstance}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      data-testid="prop-component"
+                      checked={Boolean(node.component)}
+                      onChange={(event) => onChange(node.id, { component: event.target.checked })}
+                    />
+                    {COPY.component}
+                  </label>
+                  {node.component ? <p className="hint">{COPY.componentHelp}</p> : null}
+                </>
+              )}
               <Field label={COPY.mask} htmlFor="prop-mask" wide>
                 <select
                   id="prop-mask"
