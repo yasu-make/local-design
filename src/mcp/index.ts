@@ -25,7 +25,15 @@ import {
   vectorizeImageOp,
 } from "../core/ops.js";
 import { toMcpJson } from "../core/serialize.js";
-import { blendModeSchema, effectSchema, outlineSchema, paintSchema, textPathSchema } from "../core/schema.js";
+import {
+  blendModeSchema,
+  colorAdjustSchema,
+  effectSchema,
+  outlineSchema,
+  paintSchema,
+  textPathSchema,
+  vignetteSchema,
+} from "../core/schema.js";
 import type { AddNodeInput, BooleanOp, FrameInput, ReorderAction, ReturnMode } from "../core/types.js";
 import { TOOL_DESCRIPTIONS } from "./descriptions.js";
 import { HELP_TOPICS, helpTopic } from "./help.js";
@@ -84,6 +92,9 @@ const addNodeShape: z.ZodType<AddNodeInput> = z.lazy(() =>
       effects: z.array(effectSchema).optional(),
       outline: outlineSchema.nullable().optional(),
       clip: z.boolean().optional(),
+      mask: z.enum(["alpha", "luminance"]).nullable().optional(),
+      adjust: colorAdjustSchema.nullable().optional(),
+      fit: z.enum(["fill", "cover", "contain"]).optional(),
       children: z.array(addNodeShape).optional(),
       pivotX: z.number().optional(),
       pivotY: z.number().optional(),
@@ -101,6 +112,8 @@ const frameInputShape = z.object({
   width: z.number().optional(),
   height: z.number().optional(),
   fill: z.string().nullable().optional(),
+  adjust: colorAdjustSchema.nullable().optional(),
+  vignette: vignetteSchema.nullable().optional(),
 });
 
 const server = new McpServer({ name: TOOL_NAME, version: TOOL_VERSION });
@@ -412,11 +425,13 @@ server.registerTool(
       width: z.number().optional(),
       height: z.number().optional(),
       fill: z.string().nullable().optional(),
+      adjust: colorAdjustSchema.nullable().optional(),
+      vignette: vignetteSchema.nullable().optional(),
     },
   },
-  async ({ path: filePath, name, x, y, width, height, fill }) => {
+  async ({ path: filePath, name, x, y, width, height, fill, adjust, vignette }) => {
     try {
-      return ok(await addFrameOp(filePath, { name, x, y, width, height, fill }));
+      return ok(await addFrameOp(filePath, { name, x, y, width, height, fill, adjust, vignette }));
     } catch (error) {
       return fail(error);
     }
@@ -437,11 +452,15 @@ server.registerTool(
       width: z.number().optional(),
       height: z.number().optional(),
       fill: z.string().nullable().optional(),
+      adjust: colorAdjustSchema.nullable().optional(),
+      vignette: vignetteSchema.nullable().optional(),
     },
   },
-  async ({ path: filePath, id, name, x, y, width, height, fill }) => {
+  async ({ path: filePath, id, name, x, y, width, height, fill, adjust, vignette }) => {
     try {
       const patch: Record<string, unknown> = {};
+      if (adjust !== undefined) patch.adjust = adjust;
+      if (vignette !== undefined) patch.vignette = vignette;
       if (name !== undefined) patch.name = name;
       if (x !== undefined) patch.x = x;
       if (y !== undefined) patch.y = y;

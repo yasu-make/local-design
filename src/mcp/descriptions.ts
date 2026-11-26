@@ -6,7 +6,7 @@ export const TOOL_DESCRIPTIONS = {
   list_nodes: "List nodes, optionally in one frame.",
   get_node: "Get one node by id.",
   add_nodes:
-    'Add nodes to a frame or group. Default response {ids, warnings}; return:"full" for nodes. Coordinates: parent origin top-left; x,y is local origin (default 0,0); path d and line x1..y2 are local. New stroke is null. Omit group/path width/height to size from content. Image src: data URL or a path in the document folder. Text width/height are measured from the glyphs (help topic text). See help topic coordinates, gradients, effects, shine, clip, outline, text.',
+    'Add nodes to a frame or group. Default response {ids, warnings}; return:"full" for nodes. Coordinates: parent origin top-left; x,y is local origin (default 0,0); path d and line x1..y2 are local. New stroke is null. Omit group/path width/height to size from content. Image src: data URL or a path in the document folder. Text width/height are measured from the glyphs (help topic text). Groups: clip (hard) or mask "alpha"/"luminance" (soft, first child). adjust grades colors. Images: fit cover/contain, cornerRadius. See help topic coordinates, gradients, effects, shine, clip, outline, text, compositing.',
   update_nodes:
     'Patch nodes by id. Same coordinates as add_nodes. Unknown keys error with a suggestion. Default {ids, warnings} of patched nodes only; return:"full" for nodes. Cannot change type. Patching d or line endpoints recomputes width/height.',
   delete_nodes: "Delete nodes by ids. Returns {ids, warnings} including nested children.",
@@ -18,13 +18,13 @@ export const TOOL_DESCRIPTIONS = {
   reorder_nodes: "Change z-order: forward, backward, front, back, or index.",
   vectorize_image:
     "Trace an image node into a group of filled path layers (same bounds). colors: palette size 2–32 (default 8). detail: 0.2–20, higher keeps more vertices (default 4). smooth: 0–8, higher fits smoother curves (default 2). Lower colors, detail, or smooth reduces size. Anti-aliased edges use 50% coverage; glow is not merged into outlines. removeBackground drops the corner color (default false). Fails if the result is too large; try fewer colors or lower detail. Image src: data URL or a path in the document folder.",
-  add_frame: "Add a frame. Defaults 800x600 and #ffffff.",
-  update_frame: "Patch a frame by id: name, x, y, width, height, fill.",
+  add_frame: "Add a frame. Defaults 800x600 and #ffffff. adjust grades the whole frame; vignette darkens the corners (help topic compositing).",
+  update_frame: "Patch a frame by id: name, x, y, width, height, fill, adjust, vignette (null removes).",
   export_png:
     "Export PNG. size is Figma-style 2x / 0.5x / 64w / 128h (default 1x), uniform scale, returns width/height/scale. ids crops to the selection visual bounds (stroke/effects/group transforms), not the frame. warnings are near_edge/off_center. unchangedSincePrevious is true when the file hash matches.",
   export_svg:
     "Export SVG. Size does not affect SVG. ids crops to the selection visual bounds, not the frame. warnings are near_edge/off_center objects. unchangedSincePrevious is true when the file hash matches.",
   export_all:
     "Batch-export frames. formats default png; sizes default [1x, 2x] (2x / 0.5x / 64w / 128h). SVG is one file per frame, size ignored. Pattern {name}@{size}.{ext}. Duplicate filenames error. Each file has unchangedSincePrevious.",
-  help: "Recipes for coordinates, gradients, effects, shine, clip, outline, responses, export, text. Omit topic for the list.",
+  help: "Recipes for coordinates, gradients, effects, shine, clip, outline, responses, export, text, compositing. Omit topic for the list.",
 } as const;

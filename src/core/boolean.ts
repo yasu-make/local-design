@@ -1,4 +1,5 @@
 import paper from "paper";
+import { firstChildIsMask } from "./group-mask.js";
 import { hasPaint } from "./paint.js";
 import { createId } from "./ids.js";
 import { nodeLocalPathD } from "./path-shape.js";
@@ -46,10 +47,10 @@ function pathItemFromNode(node: DesignNode, forSilhouette = false, local = false
   const s = getScope();
   if (node.type === "group") {
     const kids = node.children.filter((child) =>
-      forSilhouette && !node.clip ? contributesToOutline(child) : child.visible,
+      forSilhouette && !firstChildIsMask(node) ? contributesToOutline(child) : child.visible,
     );
     if (kids.length === 0) return null;
-    if (node.clip && kids.length > 0) {
+    if (firstChildIsMask(node) && kids.length > 0) {
       const mask = pathItemFromNode(kids[0], forSilhouette);
       const rest = (forSilhouette ? kids.slice(1).filter(contributesToOutline) : kids.slice(1))
         .map((child) => pathItemFromNode(child, forSilhouette))

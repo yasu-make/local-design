@@ -137,6 +137,32 @@ export type Effect =
   | InnerGlowEffect
   | LayerBlurEffect;
 
+/** Color grading. 0 / absent = unchanged. Applied after effects, so shadows are graded too. */
+export interface ColorAdjust {
+  /** -1..1, adds to every channel. */
+  brightness?: number;
+  /** -1..1, scales around mid gray (1 = double). */
+  contrast?: number;
+  /** -1..1, -1 = grayscale, 1 = double saturation. */
+  saturation?: number;
+  /** Hue rotation in degrees. */
+  hue?: number;
+  /** Mix every pixel toward a color, keeping alpha. amount 0..1. */
+  tint?: { color: string; amount: number } | null;
+}
+
+/** Darkens (or tints) the frame corners, drawn over everything. */
+export interface Vignette {
+  /** 0..1 opacity of the color at the corners. */
+  amount: number;
+  /** 0..1 radius (fraction of the frame half-diagonal) where darkening starts. Default 0.5. */
+  size?: number;
+  color?: string;
+}
+
+export type ImageFit = "fill" | "cover" | "contain";
+export type GroupMask = "alpha" | "luminance";
+
 export interface Outline {
   stroke: Paint;
   strokeWidth: number;
@@ -172,6 +198,7 @@ export interface BaseNode {
   seam?: boolean;
   role?: NodeRole;
   blendMode?: BlendMode;
+  adjust?: ColorAdjust | null;
 }
 
 export interface RectNode extends BaseNode {
@@ -250,6 +277,9 @@ export interface ImageNode extends BaseNode {
   fill: null;
   stroke: Paint;
   strokeWidth: number;
+  /** fill stretches (default), cover crops to fill the box, contain letterboxes. */
+  fit?: ImageFit;
+  cornerRadius?: number;
 }
 
 export interface GroupNode extends BaseNode {
@@ -262,6 +292,11 @@ export interface GroupNode extends BaseNode {
   outline?: Outline | null;
   /** When true, the first child clips (masks) the remaining children and is not painted. */
   clip?: boolean;
+  /**
+   * Soft mask: the first child is not painted; its alpha ("alpha") or brightness ("luminance")
+   * sets how visible the other children are. A gradient fill fades them out. Wins over clip.
+   */
+  mask?: GroupMask | null;
 }
 
 export type DesignNode =
@@ -282,6 +317,8 @@ export interface Frame {
   height: number;
   fill: string | null;
   children: DesignNode[];
+  adjust?: ColorAdjust | null;
+  vignette?: Vignette | null;
 }
 
 export interface Page {
@@ -333,6 +370,8 @@ export interface FrameInput {
   width?: number;
   height?: number;
   fill?: string | null;
+  adjust?: ColorAdjust | null;
+  vignette?: Vignette | null;
 }
 
 export interface CreateDocumentOptions {
@@ -379,6 +418,9 @@ export interface AddNodeInput {
   effects?: Effect[];
   outline?: Outline | null;
   clip?: boolean;
+  mask?: GroupMask | null;
+  adjust?: ColorAdjust | null;
+  fit?: ImageFit;
   children?: AddNodeInput[];
   pivotX?: number;
   pivotY?: number;

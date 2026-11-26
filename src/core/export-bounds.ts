@@ -1,4 +1,5 @@
 import { hasPaint } from "./paint.js";
+import { firstChildIsMask } from "./group-mask.js";
 import {
   ancestorMatrix,
   localContentBox,
@@ -91,7 +92,7 @@ export function visualBoxLocal(node: DesignNode): Box | null {
   if (!node.visible) return null;
   let box: Box;
   if (node.type === "group") {
-    if (node.clip && node.children.length > 0) {
+    if (firstChildIsMask(node)) {
       box = visualBoxInParent(node.children[0]) ?? { minX: 0, minY: 0, maxX: node.width, maxY: node.height };
     } else {
       const kids = node.children

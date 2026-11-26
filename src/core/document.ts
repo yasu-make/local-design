@@ -112,6 +112,8 @@ export function createFrame(nameOrInput: string | FrameInput = DEFAULTS.frameNam
     height: input.height ?? DEFAULTS.frameHeight,
     fill: input.fill === undefined ? DEFAULTS.frameFill : input.fill,
     children: [],
+    ...(input.adjust ? { adjust: input.adjust } : {}),
+    ...(input.vignette ? { vignette: input.vignette } : {}),
   };
 }
 
@@ -275,6 +277,7 @@ function appearanceFromInput(input: AddNodeInput) {
     seam: input.seam,
     role: input.role,
     blendMode: input.blendMode,
+    adjust: input.adjust ?? undefined,
   };
 }
 
@@ -472,6 +475,8 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
         type: "image",
         src,
         fill: null,
+        fit: input.fit,
+        cornerRadius: input.cornerRadius,
         ...strokeFromInput(input),
       };
     }
@@ -480,7 +485,7 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
       let gw = input.width;
       let gh = input.height;
       if (gw === undefined || gh === undefined) {
-        const extent = childrenExtent(children, input.clip ?? false);
+        const extent = childrenExtent(children, Boolean(input.clip || input.mask));
         gw = gw ?? extent.width;
         gh = gh ?? extent.height;
       }
@@ -498,6 +503,7 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
         strokeWidth: 0,
         outline: input.outline === undefined ? null : structuredClone(input.outline),
         clip: input.clip ?? false,
+        mask: input.mask ?? undefined,
         children,
       };
     }
@@ -793,7 +799,7 @@ export function deleteFrame(doc: DesignDocument, frameId: string): DesignDocumen
 export function updateFrame(
   doc: DesignDocument,
   frameId: string,
-  patch: Partial<Pick<Frame, "name" | "x" | "y" | "width" | "height" | "fill">>,
+  patch: Partial<Pick<Frame, "name" | "x" | "y" | "width" | "height" | "fill" | "adjust" | "vignette">>,
 ): DesignDocument {
   const next = cloneDocument(doc);
   const frame = findFrame(next, frameId);

@@ -233,7 +233,7 @@ export async function addFrameOp(filePath: string, nameOrInput?: string | FrameI
 export async function updateFrameOp(
   filePath: string,
   id: string,
-  patch: Partial<Pick<Frame, "name" | "x" | "y" | "width" | "height" | "fill">>,
+  patch: Partial<Pick<Frame, "name" | "x" | "y" | "width" | "height" | "fill" | "adjust" | "vignette">>,
 ) {
   return withDocument(filePath, (doc) => {
     const document = updateFrameInDoc(doc, id, patch);

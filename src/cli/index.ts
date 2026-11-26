@@ -177,13 +177,19 @@ function frameInputFromFlags(args: string[]): FrameInput {
     return value === undefined ? undefined : Number(value);
   };
   const fillRaw = argValue(args, "--fill");
+  const json = parseJsonFlag(args, "--json") as FrameInput | undefined;
+  const adjust = parseJsonFlag(args, "--adjust") as FrameInput["adjust"] | undefined;
+  const vignette = parseJsonFlag(args, "--vignette") as FrameInput["vignette"] | undefined;
   return {
-    name: argValue(args, "--name"),
-    x: num("--x"),
-    y: num("--y"),
-    width: num("--width"),
-    height: num("--height"),
-    fill: fillRaw === undefined ? undefined : fillRaw === "none" || fillRaw === "null" ? null : fillRaw,
+    ...(json ?? {}),
+    name: argValue(args, "--name") ?? json?.name,
+    x: num("--x") ?? json?.x,
+    y: num("--y") ?? json?.y,
+    width: num("--width") ?? json?.width,
+    height: num("--height") ?? json?.height,
+    fill: fillRaw === undefined ? json?.fill : fillRaw === "none" || fillRaw === "null" ? null : fillRaw,
+    adjust: adjust ?? json?.adjust,
+    vignette: vignette ?? json?.vignette,
   };
 }
 
@@ -229,7 +235,7 @@ Commands:
   reorder <file> <id...> --to forward|backward|front|back|index [--index 0]
   vectorize <file> --node <id> [--colors 8] [--detail 4] [--smooth 2] [--remove-background]
   add-frame <file> [--name Frame] [--width 512] [--height 512] [--fill none]
-  update-frame <file> <id> [--width 512] [--height 512] [--fill none]
+  update-frame <file> <id> [--width 512] [--height 512] [--fill none] [--adjust '{"contrast":0.1}'] [--vignette '{"amount":0.5}'] [--json '{...}']
   export-png <file> --out <png> [--frame <id>] [--size 1x] [--transparent] [--ids id,id] [--asset-root <dir>]
   export-svg <file> --out <svg> [--frame <id>] [--transparent] [--ids id,id] [--asset-root <dir>]
   export-all <file> --out-dir <dir> [--formats png,svg] [--sizes 1x,2x] [--pattern '{name}@{size}.{ext}'] [--asset-root <dir>]

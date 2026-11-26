@@ -28,6 +28,7 @@ const BASE_ADD_KEYS = [
   "seam",
   "role",
   "blendMode",
+  "adjust",
 ] as const;
 
 const TYPE_ADD_KEYS: Record<NodeType, readonly string[]> = {
@@ -46,8 +47,8 @@ const TYPE_ADD_KEYS: Record<NodeType, readonly string[]> = {
     "lineHeight",
     "textPath",
   ],
-  image: [...BASE_ADD_KEYS, "src"],
-  group: [...BASE_ADD_KEYS, "outline", "clip", "children"],
+  image: [...BASE_ADD_KEYS, "src", "fit", "cornerRadius"],
+  group: [...BASE_ADD_KEYS, "outline", "clip", "mask", "children"],
 };
 
 const PATCH_OMIT = new Set(["type", "parentId", "children", "id"]);
@@ -67,7 +68,7 @@ const RADIAL_PAINT_KEYS = ["type", "cx", "cy", "r", "fx", "fy", "stops"] as cons
 const STOP_KEYS = ["offset", "color"] as const;
 const EFFECT_KEYS = ["type", "x", "y", "blur", "spread", "color", "opacity", "width", "join"] as const;
 const OUTLINE_KEYS = ["stroke", "strokeWidth", "strokeLineJoin", "detail", "detailWidth"] as const;
-const FRAME_PATCH_KEYS = ["name", "x", "y", "width", "height", "fill"] as const;
+const FRAME_PATCH_KEYS = ["name", "x", "y", "width", "height", "fill", "adjust", "vignette"] as const;
 
 const SUGGEST_EXTRA = [
   "color",

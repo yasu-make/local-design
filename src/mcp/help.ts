@@ -10,11 +10,13 @@ export const HELP_TOPICS = [
   "responses",
   "export",
   "text",
+  "compositing",
 ] as const;
 
 export type HelpTopic = (typeof HELP_TOPICS)[number];
 
 const TOPICS: Record<HelpTopic, string> = {
+  compositing: `Soft mask: a group with mask:"alpha" (or "luminance") uses its first child as the mask and does not paint it. Give that child a gradient fill such as {type:"linear",angle:90,stops:[{offset:0.5,color:"#ffffffff"},{offset:1,color:"#ffffff00"}]} to fade the rest out; luminance uses brightness (black hides). mask wins over clip; bounds follow the mask child like clip. Color grading: adjust {brightness -1..1, contrast -1..1, saturation -1..1 (-1 = gray), hue degrees, tint {color, amount 0..1}} on any node or group (applied after its effects) or on a frame via add_frame/update_frame (grades the background too). Frame vignette {amount 0..1, size 0..1 where darkening starts (default 0.5), color (default black)} darkens the corners on top of everything. Images: fit "fill" (stretch, default) | "cover" (fill the box, crop) | "contain" (letterbox), cornerRadius rounds the corners.`,
   text: `Text nodes: content (\\n = new line), fontFamily, fontSize, fontWeight, textAlign left|center|right (aligns lines to each other), letterSpacing (px), lineHeight (multiple of fontSize, default 1.2), textPath {d, startOffset 0–1} puts glyphs on a local path (textAlign picks the anchor). width/height are measured by resvg on save and export (glyph ink box, no stroke) and drive selection, rotation pivot, effects, ids export, and layout warnings; you cannot set them. Stroke is drawn behind the fill: strokeAlign center shows strokeWidth/2 outside the glyph, outside shows the full strokeWidth, inside keeps it within the glyph. Extra rings: effects [{type:"outerStroke", width, color}] (width from the glyph edge; stack several for double outlines). Fonts: system fonts plus .ttf/.otf/.ttc in the document folder, its fonts/ folder, and assetRoots (use the font's family name in fontFamily).`,
   coordinates: `${COORDINATE_SYSTEM} ${STROKE_DEFAULT_HELP} Path d with x=116..396 reports width 280. Line endpoints set the box from the segment, not from the origin. Clip groups report the clipped mask box.`,
   gradients: `fill/stroke: hex (#RRGGBBAA is translucent), null, or a gradient. Linear: {type:"linear", angle, stops} (0=left→right, 90=top→bottom) or x1,y1,x2,y2 in 0–1. Radial: {type:"radial", cx, cy, r, stops}. Hard edge: two stops at the same offset, e.g. {offset:0.4,color:"#ffffff"} then {offset:0.4,color:"#ffffff00"}.`,

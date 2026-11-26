@@ -1,4 +1,5 @@
 import { contributesToOutline } from "./boolean.js";
+import { firstChildIsMask } from "./group-mask.js";
 import { hasPaint } from "./paint.js";
 import { drawnBoxInParent, drawnLocalBox } from "./transform.js";
 import type { DesignNode, DesignWarning, Frame, GroupNode } from "./types.js";
@@ -11,7 +12,7 @@ function contentArea(node: DesignNode): number {
 
 function outlinedDecorWarning(group: GroupNode): DesignWarning | null {
   if (!group.outline || !hasPaint(group.outline.stroke) || group.outline.strokeWidth <= 0) return null;
-  const kids = group.clip ? group.children.slice(1) : group.children;
+  const kids = firstChildIsMask(group) ? group.children.slice(1) : group.children;
   const visible = kids.filter((node) => node.visible);
   if (visible.length === 0) return null;
   const outlined = visible.filter(contributesToOutline);

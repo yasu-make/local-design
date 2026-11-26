@@ -4,6 +4,7 @@ import { DEFAULTS } from "../constants";
 import type { DesignNode, Frame, Outline, Paint } from "../core/types";
 import { COPY } from "./copy";
 import { ColorRow, PaintField } from "./PaintField";
+import { AdjustField } from "./AdjustField";
 import { EffectsField } from "./EffectsField";
 import { ExportSection } from "./ExportSection";
 
@@ -288,6 +289,18 @@ export function PropertyPanel({
                 />
                 {COPY.clip}
               </label>
+              <Field label={COPY.mask} htmlFor="prop-mask" wide>
+                <select
+                  id="prop-mask"
+                  data-testid="prop-mask"
+                  value={node.mask ?? ""}
+                  onChange={(event) => onChange(node.id, { mask: event.target.value || null })}
+                >
+                  <option value="">{COPY.maskNone}</option>
+                  <option value="alpha">{COPY.maskAlpha}</option>
+                  <option value="luminance">{COPY.maskLuminance}</option>
+                </select>
+              </Field>
               <p className="hint">{COPY.clipHelp}</p>
             </Section>
           ) : null}
@@ -365,6 +378,33 @@ export function PropertyPanel({
                 >
                   {COPY.vectorizeCancel}
                 </button>
+              </div>
+            </Section>
+          ) : null}
+          {node.type === "image" ? (
+            <Section title={COPY.image}>
+              <div className="prop-grid">
+                <Field label={COPY.imageFit} htmlFor="prop-fit">
+                  <select
+                    id="prop-fit"
+                    data-testid="prop-image-fit"
+                    value={node.fit ?? "fill"}
+                    onChange={(event) => onChange(node.id, { fit: event.target.value })}
+                  >
+                    <option value="fill">{COPY.fitFill}</option>
+                    <option value="cover">{COPY.fitCover}</option>
+                    <option value="contain">{COPY.fitContain}</option>
+                  </select>
+                </Field>
+                <Field label={COPY.radius} htmlFor="prop-img-r">
+                  <Num
+                    id="prop-img-r"
+                    testId="prop-image-radius"
+                    label={COPY.radius}
+                    value={node.cornerRadius ?? 0}
+                    onChange={(cornerRadius) => onChange(node.id, { cornerRadius })}
+                  />
+                </Field>
               </div>
             </Section>
           ) : null}
@@ -463,6 +503,9 @@ export function PropertyPanel({
           ) : null}
           <Section title={COPY.effects}>
             <EffectsField value={node.effects ?? []} onChange={(effects) => onChange(node.id, { effects })} />
+          </Section>
+          <Section title={COPY.adjust}>
+            <AdjustField value={node.adjust ?? null} onChange={(adjust) => onChange(node.id, { adjust })} />
           </Section>
         </div>
       ) : (

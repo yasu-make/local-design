@@ -117,6 +117,20 @@ const textMetricsSchema = z.object({
 
 export const textAlignSchema = z.enum(["left", "center", "right"]);
 
+export const colorAdjustSchema = z.object({
+  brightness: z.number().finite().min(-1).max(1).optional(),
+  contrast: z.number().finite().min(-1).max(1).optional(),
+  saturation: z.number().finite().min(-1).max(1).optional(),
+  hue: z.number().finite().optional(),
+  tint: z.object({ color: hexColor, amount: z.number().finite().min(0).max(1) }).nullable().optional(),
+});
+
+export const vignetteSchema = z.object({
+  amount: z.number().finite().min(0).max(1),
+  size: z.number().finite().min(0).max(1).optional(),
+  color: hexColor.optional(),
+});
+
 export const blendModeSchema = z.enum([
   "normal",
   "multiply",
@@ -158,6 +172,7 @@ const baseFields = {
   seam: z.boolean().optional(),
   role: z.enum(["shape", "decor"]).optional(),
   blendMode: blendModeSchema.optional(),
+  adjust: colorAdjustSchema.nullable().optional(),
 };
 
 export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
@@ -219,6 +234,8 @@ export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
       fill: z.null(),
       stroke: paintSchema,
       strokeWidth: z.number().finite().nonnegative(),
+      fit: z.enum(["fill", "cover", "contain"]).optional(),
+      cornerRadius: z.number().finite().nonnegative().optional(),
     }),
     z.object({
       ...baseFields,
@@ -229,6 +246,7 @@ export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
       children: z.array(designNodeSchema),
       outline: outlineSchema.nullable().default(null),
       clip: z.boolean().default(false),
+      mask: z.enum(["alpha", "luminance"]).nullable().optional(),
     }),
   ]) as z.ZodType<DesignNode>,
 );
@@ -242,6 +260,8 @@ export const frameSchema = z.object({
   height: z.number().finite().positive(),
   fill: z.union([hexColor, z.null()]),
   children: z.array(designNodeSchema),
+  adjust: colorAdjustSchema.nullable().optional(),
+  vignette: vignetteSchema.nullable().optional(),
 });
 
 export const pageSchema = z.object({
