@@ -102,7 +102,7 @@ Built install:
 }
 ```
 
-Editing tools return `{ "ids": [{ "id", "parent" }], "warnings" }` by default. Pass `return: "full"` for node bodies. Use the `help` tool (`topic`: `coordinates`, `gradients`, `effects`, `shine`, `clip`, `outline`, `responses`, `export`, `text`, `compositing`) for recipes.
+Editing tools return `{ "ids": [{ "id", "parent" }], "warnings" }` by default. Pass `return: "full"` for node bodies. Use the `help` tool (`topic`: `coordinates`, `gradients`, `effects`, `shine`, `clip`, `outline`, `responses`, `export`, `text`, `compositing`, `layout`) for recipes.
 
 ## Document format
 
@@ -151,6 +151,12 @@ npx tsx src/cli/index.ts export-png ./icon.design.json --out ./icon.png --size 6
 npx tsx src/cli/index.ts export-svg ./icon.design.json --out ./icon.svg --transparent
 npx tsx src/cli/index.ts export-all ./icon.design.json --out-dir ./out --formats png,svg --sizes 1x,2x --pattern '{name}@{size}.{ext}'
 ```
+
+### Review, align, and warnings
+
+- `export_review` (CLI `review <file> --out sheet.png [--frame id] [--sizes 640w,320w,160w] [--no-gray]`) renders one frame at small sizes side by side plus a grayscale copy in one PNG. The MCP tool returns it as an image together with the warnings. Thumbnails are seen small; check the title at 160w and the value contrast in the gray copy.
+- `align_nodes` / `distribute_nodes` (CLI `align`, `distribute`) move siblings by their drawn box (glyphs for text). One node aligns to its parent (frame or group); several align to their union. In the editor: Option/Alt + A, H, D, W, V, S (left, center, right, top, middle, bottom) and Option/Alt + Shift + H / V to distribute; multi-selections also have these in the context menu.
+- Export warnings add `text_overflow` (text crosses the frame edge, with how many px per side) and `low_contrast` (text vs what is painted behind it, WCAG ratio below 3). A text passes when any boundary from fill → stroke → outer rings → background reaches 3:1, so a dark outline around light letters counts.
 
 PNG is rasterized with resvg. Frame `fill: null` exports transparent by default. The `{name}` `{id}` `{size}` `{scale}` `{ext}` `{index}` pattern must be a relative path without `..`; output stays inside `--out-dir`.
 

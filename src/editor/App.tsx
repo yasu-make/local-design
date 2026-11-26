@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULTS } from "../constants";
+import { alignNodes, distributeNodes, type AlignTo } from "../core/align";
 import {
   addFrame,
   addNodes,
@@ -80,6 +81,24 @@ const BOOLEAN_ACTIONS: Partial<Record<ContextMenuActionId, BooleanOp>> = {
   booleanSubtract: "subtract",
   booleanIntersect: "intersect",
   booleanExclude: "exclude",
+};
+
+const ALIGN_ACTIONS: Partial<Record<ContextMenuActionId, AlignTo>> = {
+  alignLeft: "left",
+  alignCenter: "center",
+  alignRight: "right",
+  alignTop: "top",
+  alignMiddle: "middle",
+  alignBottom: "bottom",
+};
+
+const ALIGN_KEYS: Record<string, ContextMenuActionId> = {
+  KeyA: "alignLeft",
+  KeyH: "alignCenter",
+  KeyD: "alignRight",
+  KeyW: "alignTop",
+  KeyV: "alignMiddle",
+  KeyS: "alignBottom",
 };
 
 export type Tool = "select" | "rect" | "ellipse" | "line" | "path" | "text" | "image";
@@ -391,6 +410,19 @@ export function App() {
     const current = docRef.current;
     const currentHistory = historyRef.current;
     if (!current || !currentHistory) return;
+    const align = ALIGN_ACTIONS[id];
+    if (align || id === "distributeHorizontal" || id === "distributeVertical") {
+      try {
+        commit(
+          align
+            ? alignNodes(current, ids, align)
+            : distributeNodes(current, ids, id === "distributeHorizontal" ? "horizontal" : "vertical"),
+        );
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
     const patchEach = (patch: (node: DesignNode) => Partial<DesignNode>) =>
       commit(
         updateNodes(
@@ -470,6 +502,8 @@ export function App() {
         return;
     }
   };
+  const runContextMenuActionRef = useRef(runContextMenuAction);
+  runContextMenuActionRef.current = runContextMenuAction;
 
   const onWorkspaceContextMenu = (event: React.MouseEvent) => {
     const resolved = resolveContextMenuEvent(event.target);
@@ -560,6 +594,20 @@ export function App() {
     if (meta && event.key.toLowerCase() === "s") {
       event.preventDefault();
       void save();
+      return;
+    }
+    // Figma's align keys. event.code because Option changes event.key on macOS.
+    const alignKey = event.altKey && !meta ? ALIGN_KEYS[event.code] : undefined;
+    if (alignKey && current && selected.length > 0) {
+      event.preventDefault();
+      const action: ContextMenuActionId | undefined = event.shiftKey
+        ? event.code === "KeyH"
+          ? "distributeHorizontal"
+          : event.code === "KeyV"
+            ? "distributeVertical"
+            : undefined
+        : alignKey;
+      if (action) runContextMenuActionRef.current(action, selected);
       return;
     }
     if (meta && event.key.toLowerCase() === "n") {

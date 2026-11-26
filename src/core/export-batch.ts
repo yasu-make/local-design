@@ -11,7 +11,7 @@ import { unchangedSincePrevious } from "./export-hash.js";
 import { isPathInside, resolveRealPath } from "./paths.js";
 import { frameToSvg } from "./svg.js";
 import type { BatchExportOptions, DesignDocument, DesignWarning, Frame } from "./types.js";
-import { layoutWarnings } from "./warnings.js";
+import { exportWarnings } from "./text-warnings.js";
 
 export class ExportPatternError extends Error {
   constructor(message: string) {
@@ -104,7 +104,10 @@ export async function exportAllFrames(
       preparedFrames.set(frame.id, await prepareFrameForExport(frame, options.documentPath, options.assetRoots));
     }
   }
-  for (const warning of frames.flatMap((frame) => layoutWarnings(preparedFrames.get(frame.id)!.frame))) {
+  for (const warning of frames.flatMap((frame) => {
+    const prepared = preparedFrames.get(frame.id)!;
+    return exportWarnings(prepared.frame, prepared.fontFiles);
+  })) {
     const key = warningKey(warning);
     if (seenWarnings.has(key)) continue;
     seenWarnings.add(key);

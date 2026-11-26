@@ -43,6 +43,22 @@ export type DesignWarning =
       dy: number;
       suggest: { id: string; patch: { x?: number; y?: number } };
     }
+  | {
+      /** Text (with stroke and outer rings) crosses the frame edge. overflow is px past each edge. */
+      code: "text_overflow";
+      id: string;
+      box: [number, number, number, number];
+      overflow: { left: number; top: number; right: number; bottom: number };
+    }
+  | {
+      /** Text edge color is too close to the background behind it (WCAG contrast ratio). */
+      code: "low_contrast";
+      id: string;
+      ratio: number;
+      text: string;
+      background: string;
+      box: [number, number, number, number];
+    }
   | { code: "decor_all"; id: string }
   | { code: "decor_largest"; id: string; childId: string }
   | { code: "seam_no_effect"; id: string };

@@ -20,6 +20,13 @@ import {
   updateFrame as updateFrameInDoc,
   updateNodes as updateNodesInDoc,
 } from "./document.js";
+import {
+  alignNodes as alignNodesInDoc,
+  distributeNodes as distributeNodesInDoc,
+  type AlignRelativeTo,
+  type AlignTo,
+  type DistributeAxis,
+} from "./align.js";
 import { collectEditIds, parentIdOf, summarizeEdit, type EditResult } from "./edit-response.js";
 import { exportAllFrames } from "./export-batch.js";
 import { unchangedSincePrevious } from "./export-hash.js";
@@ -33,7 +40,8 @@ import { hasPaint } from "./paint.js";
 import { exportFramePngResult, writePngFile } from "./png.js";
 import { parseDocument } from "./schema.js";
 import { frameToSvg } from "./svg.js";
-import { collectNodeWarnings, layoutWarnings, seamNoEffectWarning } from "./warnings.js";
+import { collectNodeWarnings, seamNoEffectWarning } from "./warnings.js";
+import { exportWarnings } from "./text-warnings.js";
 import {
   previewVectorizeOp as runPreviewVectorize,
   vectorizeImageOp as runVectorizeImage,
@@ -83,8 +91,11 @@ export async function withDocument<T>(
 ): Promise<T> {
   const resolved = resolveDocumentPath(filePath);
   const doc = await loadDocumentFile(resolved);
+  const fontFiles = await documentFontFiles(resolved);
+  // Geometry edits (align, distribute) read text boxes, so measure before and after.
+  refreshDocumentTextMetrics(doc, fontFiles);
   const { document, result } = mutator(doc);
-  refreshDocumentTextMetrics(document, await documentFontFiles(resolved));
+  refreshDocumentTextMetrics(document, fontFiles);
   parseDocument(document);
   await saveDocumentFile(resolved, document);
   return result;
@@ -287,6 +298,36 @@ export async function previewVectorizeOp(
   return runPreviewVectorize(filePath, nodeId, options);
 }
 
+export async function alignNodesOp(
+  filePath: string,
+  ids: string[],
+  align: AlignTo,
+  relativeTo: AlignRelativeTo = "auto",
+  returnMode: ReturnMode = "ids",
+) {
+  return withDocument(filePath, (doc) => {
+    const parent = locationParentId(doc, ids[0]);
+    const document = alignNodesInDoc(doc, ids, align, relativeTo);
+    const nodes = ids.map((id) => findNode(document, id)).filter((node): node is DesignNode => Boolean(node));
+    return { document, result: summarizeEdit(nodes, parent, [], returnMode) };
+  });
+}
+
+export async function distributeNodesOp(
+  filePath: string,
+  ids: string[],
+  axis: DistributeAxis,
+  gap?: number,
+  returnMode: ReturnMode = "ids",
+) {
+  return withDocument(filePath, (doc) => {
+    const parent = locationParentId(doc, ids[0]);
+    const document = distributeNodesInDoc(doc, ids, axis, gap);
+    const nodes = ids.map((id) => findNode(document, id)).filter((node): node is DesignNode => Boolean(node));
+    return { document, result: summarizeEdit(nodes, parent, [], returnMode) };
+  });
+}
+
 export async function reorderNodesOp(
   filePath: string,
   ids: string[],
@@ -319,7 +360,7 @@ export async function exportSvgOp(
     overwrite?: boolean;
   } = {},
 ) {
-  const { frame } = await preparedFrame(filePath, options.frameId, options.assetRoots);
+  const { frame, fontFiles } = await preparedFrame(filePath, options.frameId, options.assetRoots);
   const svg = frameToSvg(frame, {
     selectionOnly: options.ids,
     transparent: options.transparent,
@@ -331,7 +372,7 @@ export async function exportSvgOp(
   return {
     outPath: resolvedOut,
     bytes: Buffer.byteLength(svg),
-    warnings: layoutWarnings(frame),
+    warnings: exportWarnings(frame, fontFiles),
     unchangedSincePrevious: unchanged,
   };
 }
@@ -378,7 +419,7 @@ export async function exportPngOp(
     height: result.size.height,
     scale: result.size.scale,
     size: result.size.spec,
-    warnings: layoutWarnings(frame),
+    warnings: exportWarnings(frame, fontFiles),
     unchangedSincePrevious: unchanged,
   };
 }
@@ -390,6 +431,7 @@ export async function exportAllOp(filePath: string, options: BatchExportOptions)
 }
 
 export type { VectorizeOptions, VectorizePreview } from "./vectorize.js";
+export { exportReviewOp, DEFAULT_REVIEW_SIZES } from "./review.js";
 export {
   VECTORIZE_MAX_PATHS,
   VECTORIZE_MAX_SUBPATHS,

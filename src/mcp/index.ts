@@ -13,6 +13,9 @@ import {
   exportAllOp,
   exportPngOp,
   exportSvgOp,
+  alignNodesOp,
+  distributeNodesOp,
+  exportReviewOp,
   getNodeOp,
   groupNodesOp,
   listFramesOp,
@@ -413,6 +416,50 @@ server.registerTool(
 );
 
 server.registerTool(
+  "align_nodes",
+  {
+    title: "Align nodes",
+    description: TOOL_DESCRIPTIONS.align_nodes,
+    inputSchema: {
+      path: z.string(),
+      ids: z.array(z.string()).min(1),
+      align: z.enum(["left", "center", "right", "top", "middle", "bottom"]),
+      relativeTo: z.enum(["auto", "parent", "selection"]).optional(),
+      return: returnShape,
+    },
+  },
+  async ({ path: filePath, ids, align, relativeTo, return: returnMode }) => {
+    try {
+      return ok(await alignNodesOp(filePath, ids, align, relativeTo ?? "auto", (returnMode as ReturnMode | undefined) ?? "ids"));
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+server.registerTool(
+  "distribute_nodes",
+  {
+    title: "Distribute nodes",
+    description: TOOL_DESCRIPTIONS.distribute_nodes,
+    inputSchema: {
+      path: z.string(),
+      ids: z.array(z.string()).min(2),
+      axis: z.enum(["horizontal", "vertical"]),
+      gap: z.number().optional(),
+      return: returnShape,
+    },
+  },
+  async ({ path: filePath, ids, axis, gap, return: returnMode }) => {
+    try {
+      return ok(await distributeNodesOp(filePath, ids, axis, gap, (returnMode as ReturnMode | undefined) ?? "ids"));
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+server.registerTool(
   "add_frame",
   {
     title: "Add frame",
@@ -542,6 +589,36 @@ server.registerTool(
       return ok(
         await exportAllOp(filePath, { outDir, formats, sizes, frameIds, pattern, transparent, assetRoots }),
       );
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+server.registerTool(
+  "export_review",
+  {
+    title: "Review at small sizes",
+    description: TOOL_DESCRIPTIONS.export_review,
+    inputSchema: {
+      path: z.string(),
+      frameId: z.string().optional(),
+      sizes: z.array(z.string()).optional(),
+      grayscale: z.boolean().optional(),
+      outPath: z.string().optional(),
+      assetRoots: z.array(z.string()).optional(),
+    },
+  },
+  async ({ path: filePath, frameId, sizes, grayscale, outPath, assetRoots }) => {
+    try {
+      const result = await exportReviewOp(filePath, { frameId, sizes, grayscale, outPath, assetRoots });
+      const { png, ...summary } = result;
+      return {
+        content: [
+          { type: "image" as const, data: png.toString("base64"), mimeType: "image/png" },
+          { type: "text" as const, text: toMcpJson(summary) },
+        ],
+      };
     } catch (error) {
       return fail(error);
     }

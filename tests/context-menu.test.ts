@@ -112,6 +112,16 @@ describe("contextMenuItems", () => {
     expect(item(entries, "sendBackward").disabled).toBe(true);
   });
 
+  it("siblings get align (2+) and distribute (3+) with Figma shortcuts", () => {
+    const { document, nodes } = twoRects();
+    const two = menu({ document, selectedIds: nodes.map((node) => node.id) });
+    expect(idsOf(two)).toEqual(expect.arrayContaining(["alignLeft", "alignCenter", "alignRight", "alignTop", "alignMiddle", "alignBottom"]));
+    expect(idsOf(two)).not.toContain("distributeHorizontal");
+    expect(item(two, "alignLeft").shortcut).toBe("⌥A");
+    const single = menu({ document, selectedIds: [nodes[0].id] });
+    expect(idsOf(single)).not.toContain("alignLeft");
+  });
+
   it("group target shows ungroup and hides boolean ops", () => {
     const { document, nodes } = twoRects();
     const grouped = groupNodes(
