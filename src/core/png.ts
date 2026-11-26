@@ -4,7 +4,7 @@ import { requireFrame } from "./document.js";
 import { exportCanvasBox } from "./export-bounds.js";
 import { isExportTransparent } from "./export-flags.js";
 import { DEFAULT_EXPORT_SIZE, resolveExportSize, type ResolvedExportSize } from "./export-size.js";
-import { embedFrameImages } from "./images.js";
+import { prepareFrameForExport } from "./export-prepare.js";
 import { frameToSvg } from "./svg.js";
 import type { DesignDocument, Frame } from "./types.js";
 
@@ -17,6 +17,8 @@ export interface PngExportOptions {
   transparent?: boolean;
   documentPath?: string;
   assetRoots?: string[];
+  /** Extra .ttf/.otf files for resvg (document-local fonts). */
+  fontFiles?: string[];
 }
 
 export interface PngExportResult {
@@ -33,12 +35,14 @@ export function svgNeedsFonts(svg: string): boolean {
   return svg.includes("<text");
 }
 
-export function rasterizeSvg(svg: string, scale = 1, background?: string): Buffer {
+export function rasterizeSvg(svg: string, scale = 1, background?: string, fontFiles: string[] = []): Buffer {
+  const needsFonts = svgNeedsFonts(svg);
   const resvg = new Resvg(svg, {
     fitTo: { mode: "zoom", value: scale },
     background,
     font: {
-      loadSystemFonts: svgNeedsFonts(svg),
+      loadSystemFonts: needsFonts,
+      fontFiles: needsFonts ? fontFiles : [],
       defaultFontFamily: "sans-serif",
     },
   });
@@ -57,7 +61,7 @@ export function exportFramePngResult(frame: Frame, options: PngExportOptions = {
     imageHrefMode: "embed",
   });
   const background = transparent ? undefined : (frame.fill ?? undefined);
-  const png = rasterizeSvg(svg, resolved.scale, background);
+  const png = rasterizeSvg(svg, resolved.scale, background, options.fontFiles);
   return { png, size: resolved };
 }
 
@@ -66,10 +70,8 @@ export function exportFramePng(frame: Frame, options: PngExportOptions = {}): Bu
 }
 
 export async function exportFramePngAsync(frame: Frame, options: PngExportOptions = {}): Promise<Buffer> {
-  const prepared = options.documentPath
-    ? await embedFrameImages(frame, options.documentPath, options.assetRoots)
-    : frame;
-  return exportFramePng(prepared, { ...options, documentPath: undefined });
+  const prepared = await prepareFrameForExport(frame, options.documentPath, options.assetRoots);
+  return exportFramePng(prepared.frame, { ...options, documentPath: undefined, fontFiles: prepared.fontFiles });
 }
 
 export function exportDocumentPng(doc: DesignDocument, options: PngExportOptions = {}): Buffer {

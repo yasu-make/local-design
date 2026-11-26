@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DEFAULTS } from "../constants.js";
 import { listFrames, requireFrame } from "./document.js";
-import { embedFrameImages } from "./images.js";
+import { prepareFrameForExport } from "./export-prepare.js";
 import { DEFAULT_EXPORT_SIZE, DEFAULT_EXPORT_SIZES, formatExportNumber, parseExportSizeList, resolveExportSize } from "./export-size.js";
 import { ExportCollisionError, assertWritableFiles } from "./export-write.js";
 import { exportFramePngResult } from "./png.js";
@@ -72,6 +72,7 @@ function warningKey(warning: DesignWarning): string {
 interface PlannedFile {
   frame: Frame;
   prepared: Frame;
+  fontFiles: string[];
   format: "png" | "svg";
   sizeSpec: string;
   scale: number;
@@ -97,7 +98,13 @@ export async function exportAllFrames(
     : listed.map((item) => item.frame);
   const warnings: DesignWarning[] = [];
   const seenWarnings = new Set<string>();
-  for (const warning of frames.flatMap((frame) => layoutWarnings(frame))) {
+  const preparedFrames = new Map<string, Awaited<ReturnType<typeof prepareFrameForExport>>>();
+  for (const frame of frames) {
+    if (!preparedFrames.has(frame.id)) {
+      preparedFrames.set(frame.id, await prepareFrameForExport(frame, options.documentPath, options.assetRoots));
+    }
+  }
+  for (const warning of frames.flatMap((frame) => layoutWarnings(preparedFrames.get(frame.id)!.frame))) {
     const key = warningKey(warning);
     if (seenWarnings.has(key)) continue;
     seenWarnings.add(key);
@@ -108,9 +115,7 @@ export async function exportAllFrames(
   const seenPaths = new Set<string>();
   let index = 0;
   for (const frame of frames) {
-    const prepared = options.documentPath
-      ? await embedFrameImages(frame, options.documentPath, options.assetRoots)
-      : frame;
+    const { frame: prepared, fontFiles } = preparedFrames.get(frame.id)!;
     for (const format of formats) {
       if (format === "svg") {
         const fileName = applyExportPattern(pattern, {
@@ -132,6 +137,7 @@ export async function exportAllFrames(
         planned.push({
           frame,
           prepared,
+          fontFiles,
           format,
           sizeSpec: DEFAULT_EXPORT_SIZE,
           scale: 1,
@@ -162,6 +168,7 @@ export async function exportAllFrames(
         planned.push({
           frame,
           prepared,
+          fontFiles,
           format,
           sizeSpec: resolved.spec,
           scale: resolved.scale,
@@ -201,6 +208,7 @@ export async function exportAllFrames(
       const result = exportFramePngResult(item.prepared, {
         size: item.sizeSpec,
         transparent: options.transparent,
+        fontFiles: item.fontFiles,
       });
       unchanged = await unchangedSincePrevious(item.outPath, result.png);
       await writeFile(item.outPath, result.png);

@@ -13,6 +13,7 @@ import {
   unionSilhouettePathData,
 } from "./boolean.js";
 import { localContentBox, nodePivot } from "./transform.js";
+import { textBodyXml, textFontAttrs, textMetricsOrEstimate } from "./text-layout.js";
 import { floodFromColor } from "./color.js";
 import { isExportTransparent } from "./export-flags.js";
 import type {
@@ -21,10 +22,12 @@ import type {
   Effect,
   Frame,
   GroupNode,
+  OuterStrokeEffect,
   Paint,
   StrokeAlign,
   StrokeLineCap,
   StrokeLineJoin,
+  TextNode,
 } from "./types.js";
 
 export interface SvgRenderOptions {
@@ -337,6 +340,61 @@ function renderOuterEffectLayers(
     .join("");
 }
 
+function renderText(ctx: SvgRenderContext, node: TextNode): string {
+  const metrics = textMetricsOrEstimate(node);
+  let pathId: string | undefined;
+  if (node.textPath) {
+    pathId = ctx.uid("tpath");
+    ctx.defs.push(`<path id="${pathId}" d="${escapeXml(node.textPath.d)}"/>`);
+  }
+  const font = textFontAttrs(node);
+  const inner = textBodyXml(node, metrics.lineX, pathId);
+  const fill = fillAttr(ctx, node.fill ?? DEFAULTS.textFill);
+  const width = node.strokeWidth;
+  if (!hasPaint(node.stroke) || !(width > 0)) {
+    return `<text${font}${fill}>${inner}</text>`;
+  }
+  const stroke = strokePaintAttr(ctx, node.stroke);
+  const joinCap = strokeJoinCap(node);
+  const align: StrokeAlign = node.strokeAlign ?? "center";
+  if (align === "inside") {
+    // Stroke on top of the fill, clipped to the glyphs: only the inner half shows.
+    const clipId = ctx.uid("tclip");
+    ctx.defs.push(`<clipPath id="${clipId}" clipPathUnits="userSpaceOnUse"><text${font}>${inner}</text></clipPath>`);
+    return `<text${font}${fill}>${inner}</text><g clip-path="url(#${clipId})"><text${font}${attr("fill", "none")}${stroke}${attr("stroke-width", width * 2)}${joinCap}>${inner}</text></g>`;
+  }
+  // Stroke behind the fill so letters keep their full weight. center shows width/2 outside,
+  // outside shows the full width outside (same visible ring as shapes with strokeAlign outside).
+  const drawn = align === "outside" ? width * 2 : width;
+  return `<text${font}${fill}${stroke}${attr("stroke-width", drawn)}${joinCap} paint-order="stroke">${inner}</text>`;
+}
+
+/** outerStroke rings, widest first so narrower rings sit on top. Drawn behind the node body. */
+function renderOuterStrokes(ctx: SvgRenderContext, node: DesignNode, silhouettePad: number): string {
+  const rings = (node.effects ?? [])
+    .filter((effect): effect is OuterStrokeEffect => effect.type === "outerStroke" && effect.width > 0)
+    .sort((a, b) => b.width - a.width);
+  if (rings.length === 0) return "";
+  return rings
+    .map((ring) => {
+      const { color, opacity } = floodFromColor(ring.color, ring.opacity ?? 1);
+      const paint = `${attr("fill", color)}${attr("stroke", color)}${attr("stroke-width", ring.width * 2)}${attr("stroke-linejoin", ring.join ?? "round")} stroke-linecap="round"${opacity < 1 ? attr("opacity", opacity) : ""}`;
+      if (node.type === "text") {
+        let pathId: string | undefined;
+        if (node.textPath) {
+          pathId = ctx.uid("tpath");
+          ctx.defs.push(`<path id="${pathId}" d="${escapeXml(node.textPath.d)}"/>`);
+        }
+        const inner = textBodyXml(node, textMetricsOrEstimate(node).lineX, pathId);
+        return `<text${textFontAttrs(node)}${paint}>${inner}</text>`;
+      }
+      const geom = filledExteriorPathData(node, silhouettePad, false);
+      if (!geom) return "";
+      return `<path transform="translate(${geom.x} ${geom.y})" d="${escapeXml(geom.d)}"${paint}/>`;
+    })
+    .join("");
+}
+
 function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolean): string {
   if (!node.visible) return "";
   const open = nodeGroupOpen(node, interactive);
@@ -349,14 +407,9 @@ function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolea
     case "line":
       body = paintShape(ctx, node, node.fill, node.stroke, node.strokeWidth);
       break;
-    case "text": {
-      const fill = fillAttr(ctx, node.fill ?? DEFAULTS.textFill);
-      const stroke = hasPaint(node.stroke)
-        ? `${strokePaintAttr(ctx, node.stroke)}${attr("stroke-width", node.strokeWidth)}${strokeJoinCap(node)}`
-        : "";
-      body = `<text x="0" y="${node.fontSize}" font-family="${escapeXml(node.fontFamily)}" font-size="${node.fontSize}" font-weight="${node.fontWeight}"${fill}${stroke}>${escapeXml(node.content)}</text>`;
+    case "text":
+      body = renderText(ctx, node);
       break;
-    }
     case "image": {
       const href = ctx.imageHref(node.src);
       const stroke = hasPaint(node.stroke)
@@ -397,13 +450,19 @@ function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolea
   const restEffects = outerXml
     ? effects.filter((effect) => effect.type !== "outerGlow" && effect.type !== "dropShadow")
     : effects;
-  const filtered = ctx.wrapFilters(body, restEffects, extent.width, extent.height);
+  const rings = renderOuterStrokes(ctx, node, ownOutlinePad);
+  const filtered = ctx.wrapFilters(`${rings}${body}`, restEffects, extent.width, extent.height);
   return `${open}${outerXml}${filtered}</g>`;
 }
 
 function filterExtent(node: DesignNode): { width: number; height: number } {
   let width = Math.max(1, node.width);
   let height = Math.max(1, node.height);
+  if (node.type === "text") {
+    const box = localContentBox(node);
+    width = Math.max(width, box.maxX + node.strokeWidth);
+    height = Math.max(height, box.maxY + node.strokeWidth);
+  }
   if (node.type === "path") {
     const bounds = pathDBounds(node.d);
     if (bounds) {

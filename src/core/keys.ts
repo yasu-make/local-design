@@ -35,7 +35,17 @@ const TYPE_ADD_KEYS: Record<NodeType, readonly string[]> = {
   ellipse: [...BASE_ADD_KEYS],
   line: [...BASE_ADD_KEYS, "x1", "y1", "x2", "y2"],
   path: [...BASE_ADD_KEYS, "d"],
-  text: [...BASE_ADD_KEYS, "content", "fontFamily", "fontSize", "fontWeight"],
+  text: [
+    ...BASE_ADD_KEYS,
+    "content",
+    "fontFamily",
+    "fontSize",
+    "fontWeight",
+    "textAlign",
+    "letterSpacing",
+    "lineHeight",
+    "textPath",
+  ],
   image: [...BASE_ADD_KEYS, "src"],
   group: [...BASE_ADD_KEYS, "outline", "clip", "children"],
 };
@@ -55,7 +65,7 @@ const TYPE_PATCH_KEYS: Record<NodeType, readonly string[]> = {
 const LINEAR_PAINT_KEYS = ["type", "angle", "x1", "y1", "x2", "y2", "stops"] as const;
 const RADIAL_PAINT_KEYS = ["type", "cx", "cy", "r", "fx", "fy", "stops"] as const;
 const STOP_KEYS = ["offset", "color"] as const;
-const EFFECT_KEYS = ["type", "x", "y", "blur", "spread", "color", "opacity"] as const;
+const EFFECT_KEYS = ["type", "x", "y", "blur", "spread", "color", "opacity", "width", "join"] as const;
 const OUTLINE_KEYS = ["stroke", "strokeWidth", "strokeLineJoin", "detail", "detailWidth"] as const;
 const FRAME_PATCH_KEYS = ["name", "x", "y", "width", "height", "fill"] as const;
 

@@ -26,7 +26,8 @@ import { unchangedSincePrevious } from "./export-hash.js";
 import { exportCanvasBox } from "./export-bounds.js";
 import { DEFAULT_EXPORT_SIZE, resolveExportSize } from "./export-size.js";
 import { assertWritableFiles } from "./export-write.js";
-import { embedFrameImages } from "./images.js";
+import { prepareFrameForExport } from "./export-prepare.js";
+import { documentFontFiles, refreshDocumentTextMetrics } from "./text-measure.js";
 import { loadDocumentFile, resolveDocumentPath, saveDocumentFile } from "./io.js";
 import { hasPaint } from "./paint.js";
 import { exportFramePngResult, writePngFile } from "./png.js";
@@ -83,6 +84,7 @@ export async function withDocument<T>(
   const resolved = resolveDocumentPath(filePath);
   const doc = await loadDocumentFile(resolved);
   const { document, result } = mutator(doc);
+  refreshDocumentTextMetrics(document, await documentFontFiles(resolved));
   parseDocument(document);
   await saveDocumentFile(resolved, document);
   return result;
@@ -302,8 +304,8 @@ export async function reorderNodesOp(
 async function preparedFrame(filePath: string, frameId?: string, extraRoots: string[] = []) {
   const resolved = resolveDocumentPath(filePath);
   const doc = await openDocumentFile(resolved);
-  const frame = requireFrame(doc, frameId);
-  return { doc, frame: await embedFrameImages(frame, resolved, extraRoots), resolved };
+  const prepared = await prepareFrameForExport(requireFrame(doc, frameId), resolved, extraRoots);
+  return { doc, frame: prepared.frame, fontFiles: prepared.fontFiles, resolved };
 }
 
 export async function exportSvgOp(
@@ -338,11 +340,12 @@ export async function previewPngOp(
   filePath: string,
   options: { frameId?: string; ids?: string[]; size?: string; transparent?: boolean } = {},
 ) {
-  const { frame } = await preparedFrame(filePath, options.frameId);
+  const { frame, fontFiles } = await preparedFrame(filePath, options.frameId);
   return exportFramePngResult(frame, {
     nodeIds: options.ids,
     size: options.size ?? DEFAULT_EXPORT_SIZE,
     transparent: options.transparent,
+    fontFiles,
   });
 }
 
@@ -358,11 +361,12 @@ export async function exportPngOp(
     overwrite?: boolean;
   } = {},
 ) {
-  const { frame } = await preparedFrame(filePath, options.frameId, options.assetRoots);
+  const { frame, fontFiles } = await preparedFrame(filePath, options.frameId, options.assetRoots);
   const result = exportFramePngResult(frame, {
     nodeIds: options.ids,
     size: options.size ?? DEFAULT_EXPORT_SIZE,
     transparent: options.transparent,
+    fontFiles,
   });
   const resolvedOut = resolveDocumentPath(outPath);
   await assertWritableFiles([resolvedOut], options.overwrite !== false);

@@ -102,7 +102,7 @@ Built install:
 }
 ```
 
-Editing tools return `{ "ids": [{ "id", "parent" }], "warnings" }` by default. Pass `return: "full"` for node bodies. Use the `help` tool (`topic`: `coordinates`, `gradients`, `effects`, `shine`, `clip`, `outline`, `responses`, `export`) for recipes.
+Editing tools return `{ "ids": [{ "id", "parent" }], "warnings" }` by default. Pass `return: "full"` for node bodies. Use the `help` tool (`topic`: `coordinates`, `gradients`, `effects`, `shine`, `clip`, `outline`, `responses`, `export`, `text`) for recipes.
 
 ## Document format
 
@@ -116,6 +116,14 @@ One file is one document. Extension: `.design.json`. JSON close to SVG. `version
 - Paint (`fill` / `stroke`): `#RGB` / `#RRGGBB` / `#RRGGBBAA`, `null`, linear `{ "type": "linear", "angle": 90, "stops": [...] }` (0 = left→right, 90 = top→bottom), or radial `{ "type": "radial", "cx", "cy", "r", "stops": [...] }`
 - Hard highlight: two stops at the same `offset` (for example `0.4` white then `0.4` transparent)
 - `image.src`: data URL or a **local path inside the document folder**. `file:` is rejected. Remote `http(s)` may show in the editor; export does not fetch it.
+
+### Text
+
+- `content` (`\n` starts a new line), `fontFamily`, `fontSize`, `fontWeight`, `textAlign` (`left` / `center` / `right`), `letterSpacing` (px), `lineHeight` (multiple of `fontSize`, default `1.2`), `textPath` (`{ "d": "M0 100 Q200 0 400 100", "startOffset": 0.5 }` puts the glyphs on a node-local path).
+- `width` / `height` / `metrics` are measured with resvg (the renderer export uses) whenever the document is saved or exported. They are the glyph ink box without stroke, so selection, the rotation pivot, effect regions, `ids` export, and layout warnings follow the real letters. Old files without `metrics` are measured on export.
+- Stroke is drawn behind the fill (`paint-order="stroke"`), so a thick game-style outline never eats into the letters. `strokeAlign: "center"` shows `strokeWidth / 2` outside the glyph, `"outside"` shows the full `strokeWidth`, `"inside"` keeps it within the glyph.
+- A second (or third) outline is an effect: `{ "type": "outerStroke", "width": 23, "color": "#B8FFF4" }` (width from the glyph edge). One text node replaces the old "same text three times" stack.
+- Fonts: system fonts plus `.ttf` / `.otf` / `.ttc` files in the document folder, its `fonts/` folder, and asset roots. Use the font's family name in `fontFamily`. The editor canvas uses the browser's fonts.
 
 Origin is the parent (frame or group) top-left. Node `x`,`y` default to **0,0**. `path.d` and line `x1,y1,x2,y2` are node-local. New nodes have `stroke: null` unless you set it. Defaults live in `src/constants.ts`.
 

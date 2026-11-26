@@ -25,7 +25,7 @@ import {
   vectorizeImageOp,
 } from "../core/ops.js";
 import { toMcpJson } from "../core/serialize.js";
-import { blendModeSchema, effectSchema, outlineSchema, paintSchema } from "../core/schema.js";
+import { blendModeSchema, effectSchema, outlineSchema, paintSchema, textPathSchema } from "../core/schema.js";
 import type { AddNodeInput, BooleanOp, FrameInput, ReorderAction, ReturnMode } from "../core/types.js";
 import { TOOL_DESCRIPTIONS } from "./descriptions.js";
 import { HELP_TOPICS, helpTopic } from "./help.js";
@@ -72,6 +72,10 @@ const addNodeShape: z.ZodType<AddNodeInput> = z.lazy(() =>
       fontFamily: z.string().optional(),
       fontSize: z.number().optional(),
       fontWeight: z.number().optional(),
+      textAlign: z.enum(["left", "center", "right"]).optional(),
+      letterSpacing: z.number().optional(),
+      lineHeight: z.number().optional(),
+      textPath: textPathSchema.nullable().optional(),
       src: z.string().optional(),
       x1: z.number().optional(),
       y1: z.number().optional(),

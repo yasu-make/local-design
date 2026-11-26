@@ -8,6 +8,7 @@ import { ExportSizeError } from "../core/export-size.js";
 import { ExportCollisionError, ExportExistsError, ExportTargetError } from "../core/export-write.js";
 import { AssetPathError, readLocalImage, resolveDocumentAssetPath } from "../core/images.js";
 import { loadDocumentFile, saveDocumentFile, serializeDocument } from "../core/io.js";
+import { documentFontFiles, refreshDocumentTextMetrics } from "../core/text-measure.js";
 import { resolveRealPath } from "../core/paths.js";
 import { exportAllOp, exportPngOp, exportSvgOp, previewPngOp, previewVectorizeOp, vectorizeImageOp } from "../core/ops.js";
 import { formatValidationError, parseDocument } from "../core/schema.js";
@@ -145,8 +146,12 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
     try {
       const filePath = requireDocumentPath(req.body?.path ?? req.query.file, config);
       const document = parseDocument(req.body.document);
+      const measured = refreshDocumentTextMetrics(document, await documentFontFiles(filePath));
       await saveDocumentFile(filePath, document);
-      res.json({ path: filePath, revision: document.revision });
+      const textMetrics = Object.fromEntries(
+        measured.map((node) => [node.id, { metrics: node.metrics, width: node.width, height: node.height }]),
+      );
+      res.json({ path: filePath, revision: document.revision, textMetrics });
     } catch (error) {
       sendError(res, error);
     }

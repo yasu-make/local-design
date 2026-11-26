@@ -4,6 +4,7 @@ import {
   addFrame,
   addNodes,
   booleanNodes,
+  applyMeasuredText,
   cloneDocument,
   deleteFrame,
   deleteNodes,
@@ -310,8 +311,13 @@ export function App() {
       setSaving(true);
       try {
         skipWatch.current = true;
-        await putDocument(filePath, next);
-        lastWritten.current = fingerprint(next);
+        const measured = await putDocument(filePath, next);
+        const withSizes = applyMeasuredText(next, measured);
+        lastWritten.current = fingerprint(withSizes);
+        if (withSizes !== next) {
+          // Same edit, now with resvg's text box: update in place so undo history is unchanged.
+          setDoc((current) => (current ? applyMeasuredText(current, measured) : current));
+        }
         setDirty(false);
         setStatus(COPY.saved);
         setError(null);

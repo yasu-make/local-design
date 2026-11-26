@@ -6,7 +6,7 @@ export const TOOL_DESCRIPTIONS = {
   list_nodes: "List nodes, optionally in one frame.",
   get_node: "Get one node by id.",
   add_nodes:
-    'Add nodes to a frame or group. Default response {ids, warnings}; return:"full" for nodes. Coordinates: parent origin top-left; x,y is local origin (default 0,0); path d and line x1..y2 are local. New stroke is null. Omit group/path width/height to size from content. Image src: data URL or a path in the document folder. See help topic coordinates, gradients, effects, shine, clip, outline.',
+    'Add nodes to a frame or group. Default response {ids, warnings}; return:"full" for nodes. Coordinates: parent origin top-left; x,y is local origin (default 0,0); path d and line x1..y2 are local. New stroke is null. Omit group/path width/height to size from content. Image src: data URL or a path in the document folder. Text width/height are measured from the glyphs (help topic text). See help topic coordinates, gradients, effects, shine, clip, outline, text.',
   update_nodes:
     'Patch nodes by id. Same coordinates as add_nodes. Unknown keys error with a suggestion. Default {ids, warnings} of patched nodes only; return:"full" for nodes. Cannot change type. Patching d or line endpoints recomputes width/height.',
   delete_nodes: "Delete nodes by ids. Returns {ids, warnings} including nested children.",
@@ -26,5 +26,5 @@ export const TOOL_DESCRIPTIONS = {
     "Export SVG. Size does not affect SVG. ids crops to the selection visual bounds, not the frame. warnings are near_edge/off_center objects. unchangedSincePrevious is true when the file hash matches.",
   export_all:
     "Batch-export frames. formats default png; sizes default [1x, 2x] (2x / 0.5x / 64w / 128h). SVG is one file per frame, size ignored. Pattern {name}@{size}.{ext}. Duplicate filenames error. Each file has unchangedSincePrevious.",
-  help: "Recipes for coordinates, gradients, effects, shine, clip, outline, responses, export. Omit topic for the list.",
+  help: "Recipes for coordinates, gradients, effects, shine, clip, outline, responses, export, text. Omit topic for the list.",
 } as const;

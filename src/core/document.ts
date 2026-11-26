@@ -29,7 +29,50 @@ import type {
   Paint,
   PathNode,
   ReorderAction,
+  TextNode,
 } from "./types.js";
+import { textMetricsKey, textMetricsOrEstimate } from "./text-layout.js";
+
+/** width/height of a text node follow its ink box (measured, or estimated until resvg measures it). */
+function withEstimatedTextSize(node: TextNode): TextNode {
+  const box = textMetricsOrEstimate(node).box;
+  return {
+    ...node,
+    width: Math.round(Math.max(1, box[2]) * 100) / 100,
+    height: Math.round(Math.max(1, box[3]) * 100) / 100,
+  };
+}
+
+export interface MeasuredText {
+  metrics?: TextNode["metrics"];
+  width: number;
+  height: number;
+}
+
+/**
+ * Apply text sizes measured by the server. Skips nodes edited since (their layout key moved on).
+ * Returns the same document when nothing applies.
+ */
+export function applyMeasuredText(doc: DesignDocument, measured: Record<string, MeasuredText>): DesignDocument {
+  let changed = false;
+  const visit = (nodes: DesignNode[]): DesignNode[] =>
+    nodes.map((node) => {
+      if (node.type === "group") {
+        const children = visit(node.children);
+        return children.some((child, index) => child !== node.children[index]) ? { ...node, children } : node;
+      }
+      const hit = node.type === "text" ? measured[node.id] : undefined;
+      if (!hit?.metrics || node.type !== "text" || hit.metrics.key !== textMetricsKey(node)) return node;
+      if (node.metrics?.key === hit.metrics.key && node.width === hit.width && node.height === hit.height) return node;
+      changed = true;
+      return { ...node, metrics: hit.metrics, width: hit.width, height: hit.height };
+    });
+  const pages = doc.pages.map((page) => ({
+    ...page,
+    frames: page.frames.map((frame) => ({ ...frame, children: visit(frame.children) })),
+  }));
+  return changed ? { ...doc, pages } : doc;
+}
 
 function commitValid(doc: DesignDocument): DesignDocument {
   return parseDocument(doc);
@@ -388,23 +431,30 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
         ...strokeFromInput(input),
       };
     }
-    case "text":
-      return {
+    case "text": {
+      if (input.textPath) assertPathD(input.textPath.d);
+      const text: TextNode = {
         id,
         name,
         x,
         y,
-        width: input.width ?? 160,
-        height: input.height ?? 24,
+        width: 1,
+        height: 1,
         ...appearance,
         type: "text",
         content: input.content ?? DEFAULTS.textContent,
         fontFamily: input.fontFamily ?? DEFAULTS.fontFamily,
         fontSize: input.fontSize ?? DEFAULTS.fontSize,
         fontWeight: input.fontWeight ?? DEFAULTS.fontWeight,
+        textAlign: input.textAlign,
+        letterSpacing: input.letterSpacing,
+        lineHeight: input.lineHeight,
+        textPath: input.textPath ?? undefined,
         fill: input.fill === undefined ? DEFAULTS.textFill : input.fill,
         ...strokeFromInput(input),
       };
+      return withEstimatedTextSize(text);
+    }
     case "image": {
       const src = input.src?.trim() ?? "";
       if (!src) {
@@ -539,6 +589,10 @@ function applyPatch(node: DesignNode, patch: Record<string, unknown>): DesignNod
     const extent = lineContentExtent(x1, y1, x2, y2);
     if (!widthPatched) next.width = extent.width;
     if (!heightPatched) next.height = extent.height;
+  }
+  if (next.type === "text") {
+    if (next.textPath) assertPathD(next.textPath.d);
+    return withEstimatedTextSize(next as TextNode);
   }
   if (typeof next.width === "number" && typeof next.height === "number" && typeof next.x === "number" && typeof next.y === "number") {
     const box = normalizeBox(next.x, next.y, next.width, next.height);

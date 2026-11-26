@@ -414,11 +414,46 @@ export function PropertyPanel({
                     />
                   </Field>
                 </div>
+                <div className="prop-grid">
+                  <Field label={COPY.letterSpacing} htmlFor="prop-ls">
+                    <Num
+                      id="prop-ls"
+                      testId="prop-letter-spacing"
+                      label={COPY.letterSpacing}
+                      value={node.letterSpacing ?? 0}
+                      onChange={(letterSpacing) => onChange(node.id, { letterSpacing })}
+                    />
+                  </Field>
+                  <Field label={COPY.lineHeight} htmlFor="prop-lh">
+                    <Num
+                      id="prop-lh"
+                      testId="prop-line-height"
+                      label={COPY.lineHeight}
+                      step={0.05}
+                      min={0.5}
+                      value={node.lineHeight ?? 1.2}
+                      onChange={(lineHeight) => onChange(node.id, { lineHeight })}
+                    />
+                  </Field>
+                </div>
+                <Field label={COPY.textAlign} htmlFor="prop-ta" wide>
+                  <select
+                    id="prop-ta"
+                    data-testid="prop-text-align"
+                    value={node.textAlign ?? "left"}
+                    onChange={(event) => onChange(node.id, { textAlign: event.target.value })}
+                  >
+                    <option value="left">{COPY.textAlignLeft}</option>
+                    <option value="center">{COPY.textAlignCenter}</option>
+                    <option value="right">{COPY.textAlignRight}</option>
+                  </select>
+                </Field>
                 <Field label={COPY.content} htmlFor="prop-content" wide>
-                  <input
+                  <textarea
                     id="prop-content"
                     data-testid="prop-content"
                     data-doc-content
+                    rows={Math.min(6, Math.max(1, node.content.split("\n").length))}
                     value={node.content}
                     onChange={(event) => onChange(node.id, { content: event.target.value })}
                   />

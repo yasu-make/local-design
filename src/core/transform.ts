@@ -1,4 +1,5 @@
 import { pathDBounds } from "./path-shape.js";
+import { textInkBox } from "./text-layout.js";
 import type { DesignNode } from "./types.js";
 
 /** SVG-style 2D affine: x' = a*x + c*y + e, y' = b*x + d*y + f */
@@ -88,6 +89,7 @@ export function localContentBox(node: DesignNode): { minX: number; minY: number;
       };
     }
   }
+  if (node.type === "text") return textInkBox(node);
   if (node.type === "line") {
     return {
       minX: Math.min(node.x1, node.x2),

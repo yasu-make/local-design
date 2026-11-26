@@ -119,7 +119,18 @@ export interface LayerBlurEffect {
   blur: number;
 }
 
+/** Extra solid ring outside the node edge (text glyphs or shape), drawn behind it. Stack several for double outlines. */
+export interface OuterStrokeEffect {
+  type: "outerStroke";
+  /** Distance from the node edge to the ring's outer edge. */
+  width: number;
+  color: string;
+  opacity?: number;
+  join?: StrokeLineJoin;
+}
+
 export type Effect =
+  | OuterStrokeEffect
   | DropShadowEffect
   | OuterGlowEffect
   | InnerShadowEffect
@@ -197,6 +208,24 @@ export interface PathNode extends BaseNode {
   strokeWidth: number;
 }
 
+export type TextAlign = "left" | "center" | "right";
+
+export interface TextPathSpec {
+  /** Path in the text node's local coordinates. Glyphs sit on this line. */
+  d: string;
+  /** 0–1 along the path where the text anchor sits. Default 0 (or 0.5 with textAlign center). */
+  startOffset?: number;
+}
+
+/** Measured by resvg on save/export. Read-only; recomputed when `key` no longer matches. */
+export interface TextMetrics {
+  key: string;
+  /** Ink box in local space: [minX, minY, maxX, maxY], without stroke. */
+  box: [number, number, number, number];
+  /** Per-line x offset that implements textAlign. */
+  lineX: number[];
+}
+
 export interface TextNode extends BaseNode {
   type: "text";
   content: string;
@@ -206,6 +235,13 @@ export interface TextNode extends BaseNode {
   fill: Paint;
   stroke: Paint;
   strokeWidth: number;
+  textAlign?: TextAlign;
+  /** Extra px between letters (negative tightens). */
+  letterSpacing?: number;
+  /** Line height as a multiple of fontSize. Default 1.2. */
+  lineHeight?: number;
+  textPath?: TextPathSpec | null;
+  metrics?: TextMetrics;
 }
 
 export interface ImageNode extends BaseNode {
@@ -331,6 +367,10 @@ export interface AddNodeInput {
   fontFamily?: string;
   fontSize?: number;
   fontWeight?: number;
+  textAlign?: TextAlign;
+  letterSpacing?: number;
+  lineHeight?: number;
+  textPath?: TextPathSpec | null;
   src?: string;
   x1?: number;
   y1?: number;

@@ -80,6 +80,8 @@ function expandEffects(box: Box, effects: Effect[] | undefined): Box {
       out = expandUniform(out, effect.blur * 3 + (effect.spread ?? 0));
     } else if (effect.type === "layerBlur") {
       out = expandUniform(out, effect.blur * 3);
+    } else if (effect.type === "outerStroke") {
+      out = expandUniform(out, effect.width);
     }
   }
   return out;

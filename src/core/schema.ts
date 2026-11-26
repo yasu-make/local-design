@@ -79,7 +79,16 @@ const layerBlurSchema = z.object({
   blur: z.number().finite().nonnegative(),
 });
 
+const outerStrokeSchema = z.object({
+  type: z.literal("outerStroke"),
+  width: z.number().finite().nonnegative(),
+  color: hexColor,
+  opacity: z.number().finite().min(0).max(1).default(1),
+  join: z.enum(["miter", "round", "bevel"]).default("round"),
+});
+
 export const effectSchema = z.discriminatedUnion("type", [
+  outerStrokeSchema,
   dropShadowSchema,
   outerGlowSchema,
   innerShadowSchema,
@@ -94,6 +103,19 @@ export const outlineSchema = z.object({
   detail: z.boolean().optional(),
   detailWidth: z.number().finite().nonnegative().optional(),
 });
+
+export const textPathSchema = z.object({
+  d: z.string().min(1),
+  startOffset: z.number().finite().min(0).max(1).optional(),
+});
+
+const textMetricsSchema = z.object({
+  key: z.string(),
+  box: z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()]),
+  lineX: z.array(z.number().finite()),
+});
+
+export const textAlignSchema = z.enum(["left", "center", "right"]);
 
 export const blendModeSchema = z.enum([
   "normal",
@@ -181,6 +203,11 @@ export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
       fontFamily: z.string().min(1),
       fontSize: z.number().finite().positive(),
       fontWeight: z.number().finite().positive(),
+      textAlign: textAlignSchema.optional(),
+      letterSpacing: z.number().finite().optional(),
+      lineHeight: z.number().finite().positive().optional(),
+      textPath: textPathSchema.nullable().optional(),
+      metrics: textMetricsSchema.optional(),
       fill: paintSchema,
       stroke: paintSchema,
       strokeWidth: z.number().finite().nonnegative(),

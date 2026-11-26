@@ -668,6 +668,7 @@ html[data-editor-cursor] * {
 }
 
 .props input,
+.props textarea,
 .props select,
 .modal input,
 .modal select,
@@ -682,6 +683,7 @@ html[data-editor-cursor] * {
 }
 
 .props input:focus-visible,
+.props textarea:focus-visible,
 .props select:focus-visible,
 .modal input:focus-visible,
 .modal select:focus-visible,
@@ -1150,4 +1152,9 @@ html[data-editor-cursor] * {
   height: 1px;
   margin: 6px 8px;
   background: var(--border);
+}
+
+.props textarea {
+  resize: vertical;
+  line-height: 1.35;
 }

@@ -9,14 +9,16 @@ export const HELP_TOPICS = [
   "outline",
   "responses",
   "export",
+  "text",
 ] as const;
 
 export type HelpTopic = (typeof HELP_TOPICS)[number];
 
 const TOPICS: Record<HelpTopic, string> = {
+  text: `Text nodes: content (\\n = new line), fontFamily, fontSize, fontWeight, textAlign left|center|right (aligns lines to each other), letterSpacing (px), lineHeight (multiple of fontSize, default 1.2), textPath {d, startOffset 0–1} puts glyphs on a local path (textAlign picks the anchor). width/height are measured by resvg on save and export (glyph ink box, no stroke) and drive selection, rotation pivot, effects, ids export, and layout warnings; you cannot set them. Stroke is drawn behind the fill: strokeAlign center shows strokeWidth/2 outside the glyph, outside shows the full strokeWidth, inside keeps it within the glyph. Extra rings: effects [{type:"outerStroke", width, color}] (width from the glyph edge; stack several for double outlines). Fonts: system fonts plus .ttf/.otf/.ttc in the document folder, its fonts/ folder, and assetRoots (use the font's family name in fontFamily).`,
   coordinates: `${COORDINATE_SYSTEM} ${STROKE_DEFAULT_HELP} Path d with x=116..396 reports width 280. Line endpoints set the box from the segment, not from the origin. Clip groups report the clipped mask box.`,
   gradients: `fill/stroke: hex (#RRGGBBAA is translucent), null, or a gradient. Linear: {type:"linear", angle, stops} (0=left→right, 90=top→bottom) or x1,y1,x2,y2 in 0–1. Radial: {type:"radial", cx, cy, r, stops}. Hard edge: two stops at the same offset, e.g. {offset:0.4,color:"#ffffff"} then {offset:0.4,color:"#ffffff00"}.`,
-  effects: `effects: dropShadow {x,y,blur,spread?,color,opacity?}, outerGlow {blur,spread?,color,opacity?}, innerShadow, innerGlow, layerBlur {blur}. dropShadow/outerGlow work on clip groups, including inside an outlined parent. blendMode: multiply|screen|overlay|...`,
+  effects: `effects: dropShadow {x,y,blur,spread?,color,opacity?}, outerGlow {blur,spread?,color,opacity?}, innerShadow, innerGlow, layerBlur {blur}, outerStroke {width,color,opacity?,join?} (solid ring behind text/shapes, width from the edge). dropShadow/outerGlow work on clip groups, including inside an outlined parent. blendMode: multiply|screen|overlay|...`,
   shine: `Clipped highlight: add a clip group (first child = mask) with a linear/radial fill. Hard shine uses duplicate stop offsets. Put highlights on role:"decor" so they skip outline and seams. Do not mark the body decor.`,
   clip: `clip:true on a group: first child is the clip path and is not painted. Nothing draws outside it. Outer outline of a parent is the union silhouette, painted behind children.`,
   outline: `Group outline is a filled ring outside each visible part (same holes as before: boolean-subtract interiors stay seam-only; open shackle/handle bays keep a thick ring). Overlapping sibling interiors are subtracted so a ring cannot show through translucent glass. outline.detail draws seams on inner part edges; outline.detailWidth is seam width. seam:false skips that part's seams only (outer ring stays). role:"decor" skips outline, seams, and the union. If outline.detail is off, a seam patch has no visual effect and update_nodes warns.`,
