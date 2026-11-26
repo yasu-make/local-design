@@ -20,11 +20,13 @@ import {
 } from "./export-destination.js";
 import { RecentFilesStore, defaultRecentPath } from "./recent-files.js";
 import {
+  ASSET_CONTENT_SECURITY_POLICY,
   apiCredentialGuard,
   hostOriginGuard,
   jsonWriteGuard,
   requireDocumentPath,
   RequestPathError,
+  securityHeaders,
   type LocalServerConfig,
 } from "./security.js";
 
@@ -74,6 +76,7 @@ export function createLocalApp(config: LocalServerConfig): express.Express {
   config.workspaceRoot = resolveRealPath(config.workspaceRoot);
   const app = express();
   app.disable("x-powered-by");
+  app.use(securityHeaders());
   app.use(hostOriginGuard(config));
   app.use("/api", createApiRouter(config));
   return app;
@@ -306,6 +309,7 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
       }
       const resolved = resolveDocumentAssetPath(src, filePath);
       const image = await readLocalImage(resolved);
+      res.setHeader("Content-Security-Policy", ASSET_CONTENT_SECURITY_POLICY);
       res.type(image.mime).send(image.bytes);
     } catch (error) {
       sendError(res, error);

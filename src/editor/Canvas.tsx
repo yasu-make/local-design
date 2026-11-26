@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { ancestorTransformAttr, nodeTransformAttr } from "../core/document";
 import type { DesignNode, Frame } from "../core/types";
 import { frameInnerSvg } from "../core/svg";
@@ -76,6 +76,12 @@ export function Canvas({
     return () => viewport.removeEventListener("wheel", handleWheel);
   }, []);
 
+  // Pan, zoom, hover, and cursor changes rerender this component; only a new frame needs new SVG.
+  const frameSvg = useMemo(
+    () => ({ __html: frameInnerSvg(frame, { interactive: true, documentPath, imageHrefMode: "browser" }) }),
+    [frame, documentPath],
+  );
+
   return (
     <div
       ref={viewportRef}
@@ -112,13 +118,7 @@ export function Canvas({
               height={frame.height}
               viewBox={`0 0 ${frame.width} ${frame.height}`}
               style={{ width: frame.width, height: frame.height, display: "block" }}
-              dangerouslySetInnerHTML={{
-                __html: frameInnerSvg(frame, {
-                  interactive: true,
-                  documentPath,
-                  imageHrefMode: "browser",
-                }),
-              }}
+              dangerouslySetInnerHTML={frameSvg}
             />
           </div>
         </div>

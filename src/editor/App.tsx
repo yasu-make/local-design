@@ -121,6 +121,8 @@ export function App() {
   const [view, setView] = useState({ zoom: 1, pan: { x: 80, y: 80 } });
   const { zoom, pan } = view;
   const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string>(COPY.ready);
@@ -187,8 +189,22 @@ export function App() {
     setVectorizeOpts(options);
   }, []);
 
+  const vectorizeTarget = selectedItems[0]?.node.type === "image" ? selectedItems[0] : null;
+  const vectorizeTargetRef = useRef(vectorizeTarget);
+  vectorizeTargetRef.current = vectorizeTarget;
+  // Tracing is expensive on the server: rerun it only when the traced pixels or the node size change,
+  // not on every document edit. Moving or rotating the image reuses the layers (see the Canvas prop).
+  const vectorizeTargetKey = vectorizeTarget
+    ? JSON.stringify([
+        vectorizeTarget.node.id,
+        (vectorizeTarget.node as { src: string }).src,
+        vectorizeTarget.node.width,
+        vectorizeTarget.node.height,
+      ])
+    : "";
+
   useEffect(() => {
-    const item = selectedItems[0];
+    const item = vectorizeTargetRef.current;
     if (!filePath || item?.node.type !== "image" || !vectorizeOpts || !vectorizePreviewing) {
       setVectorizePreview(null);
       if (item?.node.type !== "image") setVectorizeStats(null);
@@ -212,7 +228,7 @@ export function App() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [filePath, selectedItems, vectorizeOpts, vectorizePreviewing]);
+  }, [filePath, vectorizeTargetKey, vectorizeOpts, vectorizePreviewing]);
 
   const fingerprint = (value: DesignDocument) => hashString(JSON.stringify(value));
 
@@ -268,7 +284,7 @@ export function App() {
         try {
           const result = await fetchDocument(filePath);
           if (fingerprint(result.document) === lastWritten.current) return;
-          if (dirty) {
+          if (dirtyRef.current) {
             setConflict(true);
             setError(COPY.conflict);
             return;
@@ -286,7 +302,7 @@ export function App() {
         }
       })();
     });
-  }, [filePath, dirty]);
+  }, [filePath]);
 
   const save = useCallback(
     async (next = doc): Promise<boolean> => {
@@ -1037,7 +1053,11 @@ export function App() {
             commit(updateNodes(doc, [{ id: editingText.id, patch: { content: editingText.value } }]));
             setEditingText(null);
           }}
-          vectorizePreview={vectorizePreviewing ? vectorizePreview : null}
+          vectorizePreview={
+            vectorizePreviewing && vectorizePreview && vectorizeTarget?.node.id === vectorizePreview.node.id
+              ? { ...vectorizePreview, node: vectorizeTarget.node, ancestors: vectorizeTarget.ancestors }
+              : null
+          }
         />
         {preview ? null : (
           <PropertyPanel
