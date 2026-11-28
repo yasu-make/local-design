@@ -23,3 +23,55 @@ jobs:
       - run: npm run typecheck
       - run: npm run test:unit
       - run: npm run test:e2e
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:unit
+      - name: Smoke test start-windows.cmd
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'launcher-out.log'
+          $err = Join-Path $env:RUNNER_TEMP 'launcher-err.log'
+          $proc = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', 'start-windows.cmd', '--no-open' `
+            -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+          $ok = $false
+          try {
+            # The launcher runs npm run build first; wait for it before timing the server start.
+            $buildDeadline = (Get-Date).AddMinutes(10)
+            while (-not ((Test-Path 'dist/server/prod.js') -and (Test-Path 'dist/client/index.html'))) {
+              if ($proc.HasExited) { throw "launcher exited during build with code $($proc.ExitCode)" }
+              if ((Get-Date) -gt $buildDeadline) { throw 'build did not finish in 10 minutes' }
+              Start-Sleep -Seconds 2
+            }
+            $deadline = (Get-Date).AddSeconds(60)
+            while ((Get-Date) -lt $deadline) {
+              if ($proc.HasExited) { throw "launcher exited with code $($proc.ExitCode)" }
+              try {
+                $res = Invoke-WebRequest -Uri 'http://127.0.0.1:4173/' -UseBasicParsing -TimeoutSec 5
+                if ($res.StatusCode -eq 200 -and $res.Content -match '<div id="root">') { $ok = $true; break }
+              } catch {
+                Start-Sleep -Seconds 1
+              }
+            }
+            if (-not $ok) { throw 'editor did not respond with HTTP 200 and the root element within 60 seconds' }
+            Write-Host 'Smoke test passed'
+          } finally {
+            if (-not $proc.HasExited) { & taskkill /PID $proc.Id /T /F | Out-Null }
+            if (-not $ok) {
+              Write-Host '--- launcher stdout ---'
+              if (Test-Path $out) { Get-Content $out }
+              Write-Host '--- launcher stderr ---'
+              if (Test-Path $err) { Get-Content $err }
+            }
+          }
+      - run: npx playwright install chromium
+      - run: npm run test:e2e

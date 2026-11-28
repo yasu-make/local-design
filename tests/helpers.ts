@@ -14,6 +14,7 @@ const execFileAsync = promisify(execFile);
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const CLI = path.join(ROOT, "src/cli/index.ts");
 export const MCP = path.join(ROOT, "src/mcp/index.ts");
+const TSX_CLI = path.join(ROOT, "node_modules/tsx/dist/cli.mjs");
 
 export async function tempDir(prefix = "local-design-"): Promise<string> {
   return mkdtemp(path.join(os.tmpdir(), prefix));
@@ -26,7 +27,7 @@ export async function tempFile(name: string): Promise<string> {
 }
 
 export async function runCli(args: string[], cwd = ROOT): Promise<{ stdout: string; stderr: string }> {
-  return execFileAsync("npx", ["tsx", CLI, ...args], { cwd, encoding: "utf8" });
+  return execFileAsync(process.execPath, [TSX_CLI, CLI, ...args], { cwd, encoding: "utf8" });
 }
 
 export function readPngSize(buffer: Buffer): { width: number; height: number } {

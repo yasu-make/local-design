@@ -32,6 +32,17 @@ node dist/cli/index.js open ./example.design.json
 
 Then open `http://127.0.0.1:4173/?file=/absolute/path/example.design.json`. Without `?file=`, the start screen can create a file (New) or open one through the system file dialog. The header shows the file name; the full path is on the title tooltip. Recent files (last 8) are listed from the file name menu and stored in the OS user config directory (`~/.config/local-design/recent.json`, or the platform equivalent). The URL `?file=` updates when you switch files so a reload reopens the same document.
 
+## Windows で起動する
+
+1. [Node.js](https://nodejs.org) 20 以上（LTS）をインストールする。
+2. リポジトリを取得する（`git clone`、または ZIP をダウンロードして展開）。
+3. `start-windows.cmd` をダブルクリックする。初回は `npm ci` とビルドで数分かかる。
+4. 起動するとブラウザでエディタが開く。
+
+- 保存先の既定は `%USERPROFILE%\Documents\local-design`（環境変数 `LOCAL_DESIGN_WORKSPACE` で変更できる）。
+- 終了するにはコンソールウィンドウを閉じる。
+- サーバーは `127.0.0.1` だけで待ち受ける。他の PC からは接続できない。
+
 ## CLI
 
 ```bash
