@@ -19,6 +19,8 @@ function defaultEffect(type: Effect["type"]): Effect {
       return { type, blur: 8, spread: 0, color: "#FFFFFF", opacity: 0.55 };
     case "layerBlur":
       return { type, blur: 4 };
+    case "outerStroke":
+      return { type, width: 8, color: "#1B1033", opacity: 1, join: "round" };
     default: {
       const exhaustive: never = type;
       throw new Error(String(exhaustive));
@@ -32,6 +34,7 @@ const LABELS: Record<Effect["type"], string> = {
   innerShadow: COPY.innerShadow,
   innerGlow: COPY.innerGlow,
   layerBlur: COPY.layerBlur,
+  outerStroke: COPY.outerStroke,
 };
 
 export function EffectsField({ value, onChange }: Props) {
@@ -53,6 +56,7 @@ export function EffectsField({ value, onChange }: Props) {
         <option value="innerShadow">{COPY.innerShadow}</option>
         <option value="innerGlow">{COPY.innerGlow}</option>
         <option value="layerBlur">{COPY.layerBlur}</option>
+        <option value="outerStroke">{COPY.outerStroke}</option>
       </select>
       {value.map((effect, index) => (
         <div key={`${effect.type}-${index}`} className="effect-card" data-testid={`prop-effect-${index}`}>
@@ -79,6 +83,21 @@ export function EffectsField({ value, onChange }: Props) {
 function EffectFields({ effect, onChange }: { effect: Effect; onChange: (effect: Effect) => void }) {
   if (effect.type === "layerBlur") {
     return <Num label={COPY.blur} value={effect.blur} onChange={(blur) => onChange({ ...effect, blur })} />;
+  }
+  if (effect.type === "outerStroke") {
+    return (
+      <div className="prop-stack">
+        <Num label={COPY.strokeWidth} value={effect.width} onChange={(width) => onChange({ ...effect, width })} />
+        <ColorRow
+          id="fx-color-outerStroke"
+          testId="fx-color-outerStroke"
+          value={effect.color}
+          onChange={(color) => {
+            if (typeof color === "string") onChange({ ...effect, color });
+          }}
+        />
+      </div>
+    );
   }
   const withColor = effect;
   return (

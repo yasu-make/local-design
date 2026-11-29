@@ -43,6 +43,22 @@ export type DesignWarning =
       dy: number;
       suggest: { id: string; patch: { x?: number; y?: number } };
     }
+  | {
+      /** Text (with stroke and outer rings) crosses the frame edge. overflow is px past each edge. */
+      code: "text_overflow";
+      id: string;
+      box: [number, number, number, number];
+      overflow: { left: number; top: number; right: number; bottom: number };
+    }
+  | {
+      /** Text edge color is too close to the background behind it (WCAG contrast ratio). */
+      code: "low_contrast";
+      id: string;
+      ratio: number;
+      text: string;
+      background: string;
+      box: [number, number, number, number];
+    }
   | { code: "decor_all"; id: string }
   | { code: "decor_largest"; id: string; childId: string }
   | { code: "seam_no_effect"; id: string };
@@ -75,8 +91,34 @@ export interface RadialGradient {
   stops: ColorStop[];
 }
 
-/** Solid hex (`#RGB` / `#RRGGBB` / `#RRGGBBAA`), a gradient, or no paint. */
-export type Paint = string | LinearGradient | RadialGradient | null;
+/** Repeating screen tone: dots (網点), lines (斜線 with angle), or a grid. Tiles in the node's local space. */
+export interface PatternPaint {
+  type: "pattern";
+  kind: "dots" | "lines" | "grid";
+  color: string;
+  /** Behind the marks. Default transparent. */
+  background?: string | null;
+  /** Tile size in px. Default 12. */
+  size?: number;
+  /** 0–1: dot diameter or line thickness as a fraction of the tile. Default 0.5 (dots) / 0.3 (lines). */
+  weight?: number;
+  /** Degrees. Default 45 for dots and lines. */
+  angle?: number;
+}
+
+/** Base color with film-grain style noise (feTurbulence) overlaid. */
+export interface NoisePaint {
+  type: "noise";
+  color: string;
+  /** 0–1 grain strength. Default 0.35. */
+  amount?: number;
+  /** Grain size in px. Default 2. */
+  scale?: number;
+  seed?: number;
+}
+
+/** Solid hex (`#RGB` / `#RRGGBB` / `#RRGGBBAA`), a gradient, a pattern, noise, or no paint. */
+export type Paint = string | LinearGradient | RadialGradient | PatternPaint | NoisePaint | null;
 
 export interface DropShadowEffect {
   type: "dropShadow";
@@ -119,12 +161,49 @@ export interface LayerBlurEffect {
   blur: number;
 }
 
+/** Extra solid ring outside the node edge (text glyphs or shape), drawn behind it. Stack several for double outlines. */
+export interface OuterStrokeEffect {
+  type: "outerStroke";
+  /** Distance from the node edge to the ring's outer edge. */
+  width: number;
+  color: string;
+  opacity?: number;
+  join?: StrokeLineJoin;
+}
+
 export type Effect =
+  | OuterStrokeEffect
   | DropShadowEffect
   | OuterGlowEffect
   | InnerShadowEffect
   | InnerGlowEffect
   | LayerBlurEffect;
+
+/** Color grading. 0 / absent = unchanged. Applied after effects, so shadows are graded too. */
+export interface ColorAdjust {
+  /** -1..1, adds to every channel. */
+  brightness?: number;
+  /** -1..1, scales around mid gray (1 = double). */
+  contrast?: number;
+  /** -1..1, -1 = grayscale, 1 = double saturation. */
+  saturation?: number;
+  /** Hue rotation in degrees. */
+  hue?: number;
+  /** Mix every pixel toward a color, keeping alpha. amount 0..1. */
+  tint?: { color: string; amount: number } | null;
+}
+
+/** Darkens (or tints) the frame corners, drawn over everything. */
+export interface Vignette {
+  /** 0..1 opacity of the color at the corners. */
+  amount: number;
+  /** 0..1 radius (fraction of the frame half-diagonal) where darkening starts. Default 0.5. */
+  size?: number;
+  color?: string;
+}
+
+export type ImageFit = "fill" | "cover" | "contain";
+export type GroupMask = "alpha" | "luminance";
 
 export interface Outline {
   stroke: Paint;
@@ -161,6 +240,7 @@ export interface BaseNode {
   seam?: boolean;
   role?: NodeRole;
   blendMode?: BlendMode;
+  adjust?: ColorAdjust | null;
 }
 
 export interface RectNode extends BaseNode {
@@ -189,12 +269,52 @@ export interface LineNode extends BaseNode {
   y2: number;
 }
 
+/** Parametric comic shapes. `d` is regenerated from these and the node's width/height. */
+export type ShapeSpec =
+  | { kind: "rays"; count?: number; spread?: number; inner?: number; rotation?: number }
+  | { kind: "speedLines"; count?: number; inner?: number; jitter?: number; thickness?: number; seed?: number }
+  | { kind: "burst"; points?: number; inner?: number; jitter?: number; rotation?: number; seed?: number }
+  | { kind: "sparkle"; pinch?: number }
+  | {
+      kind: "bubble";
+      body?: "ellipse" | "box";
+      /** Corner radius as a fraction of the short side (box body). */
+      radius?: number;
+      tailX?: number;
+      tailY?: number;
+      tailWidth?: number;
+    };
+
 export interface PathNode extends BaseNode {
   type: "path";
   d: string;
   fill: Paint;
   stroke: Paint;
   strokeWidth: number;
+  shape?: ShapeSpec;
+  /**
+   * Stroke width multipliers from start to end of each subpath (linear in between),
+   * e.g. [0.2, 1, 0.3] for a brush stroke that swells in the middle.
+   */
+  widthProfile?: number[];
+}
+
+export type TextAlign = "left" | "center" | "right";
+
+export interface TextPathSpec {
+  /** Path in the text node's local coordinates. Glyphs sit on this line. */
+  d: string;
+  /** 0–1 along the path where the text anchor sits. Default 0 (or 0.5 with textAlign center). */
+  startOffset?: number;
+}
+
+/** Measured by resvg on save/export. Read-only; recomputed when `key` no longer matches. */
+export interface TextMetrics {
+  key: string;
+  /** Ink box in local space: [minX, minY, maxX, maxY], without stroke. */
+  box: [number, number, number, number];
+  /** Per-line x offset that implements textAlign. */
+  lineX: number[];
 }
 
 export interface TextNode extends BaseNode {
@@ -206,6 +326,13 @@ export interface TextNode extends BaseNode {
   fill: Paint;
   stroke: Paint;
   strokeWidth: number;
+  textAlign?: TextAlign;
+  /** Extra px between letters (negative tightens). */
+  letterSpacing?: number;
+  /** Line height as a multiple of fontSize. Default 1.2. */
+  lineHeight?: number;
+  textPath?: TextPathSpec | null;
+  metrics?: TextMetrics;
 }
 
 export interface ImageNode extends BaseNode {
@@ -214,6 +341,9 @@ export interface ImageNode extends BaseNode {
   fill: null;
   stroke: Paint;
   strokeWidth: number;
+  /** fill stretches (default), cover crops to fill the box, contain letterboxes. */
+  fit?: ImageFit;
+  cornerRadius?: number;
 }
 
 export interface GroupNode extends BaseNode {
@@ -226,6 +356,17 @@ export interface GroupNode extends BaseNode {
   outline?: Outline | null;
   /** When true, the first child clips (masks) the remaining children and is not painted. */
   clip?: boolean;
+  /**
+   * Soft mask: the first child is not painted; its alpha ("alpha") or brightness ("luminance")
+   * sets how visible the other children are. A gradient fill fades them out. Wins over clip.
+   */
+  mask?: GroupMask | null;
+  /** Master component: instances copy these children. */
+  component?: boolean;
+  /** Instance of a master group id; children are regenerated from it. */
+  instanceOf?: string | null;
+  /** Per-instance patches keyed by a master descendant's id or name. */
+  overrides?: Record<string, Record<string, unknown>> | null;
 }
 
 export type DesignNode =
@@ -246,6 +387,8 @@ export interface Frame {
   height: number;
   fill: string | null;
   children: DesignNode[];
+  adjust?: ColorAdjust | null;
+  vignette?: Vignette | null;
 }
 
 export interface Page {
@@ -297,6 +440,8 @@ export interface FrameInput {
   width?: number;
   height?: number;
   fill?: string | null;
+  adjust?: ColorAdjust | null;
+  vignette?: Vignette | null;
 }
 
 export interface CreateDocumentOptions {
@@ -327,10 +472,16 @@ export interface AddNodeInput {
   strokeLineCap?: StrokeLineCap;
   cornerRadius?: number;
   d?: string;
+  shape?: ShapeSpec;
+  widthProfile?: number[];
   content?: string;
   fontFamily?: string;
   fontSize?: number;
   fontWeight?: number;
+  textAlign?: TextAlign;
+  letterSpacing?: number;
+  lineHeight?: number;
+  textPath?: TextPathSpec | null;
   src?: string;
   x1?: number;
   y1?: number;
@@ -339,6 +490,12 @@ export interface AddNodeInput {
   effects?: Effect[];
   outline?: Outline | null;
   clip?: boolean;
+  mask?: GroupMask | null;
+  component?: boolean;
+  instanceOf?: string | null;
+  overrides?: Record<string, Record<string, unknown>> | null;
+  adjust?: ColorAdjust | null;
+  fit?: ImageFit;
   children?: AddNodeInput[];
   pivotX?: number;
   pivotY?: number;

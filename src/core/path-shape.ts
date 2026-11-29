@@ -1,5 +1,6 @@
 import paper from "paper";
 import type { DesignNode } from "./types.js";
+import { escapeXml } from "./xml.js";
 
 let boundsScope: paper.PaperScope | null = null;
 
@@ -100,13 +101,4 @@ export function clipPathShape(node: DesignNode, transform: string): string {
   const el = clipElementForNode(node, t);
   if (el) return el;
   return `<rect x="0" y="0" width="${node.width}" height="${node.height}"${t}/>`;
-}
-
-function escapeXml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&apos;");
 }

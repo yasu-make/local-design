@@ -10,6 +10,9 @@ import {
   createDocumentFile,
   deleteNodesOp,
   duplicateNodesOp,
+  alignNodesOp,
+  distributeNodesOp,
+  exportReviewOp,
   exportAllOp,
   exportPngOp,
   exportSvgOp,
@@ -177,13 +180,19 @@ function frameInputFromFlags(args: string[]): FrameInput {
     return value === undefined ? undefined : Number(value);
   };
   const fillRaw = argValue(args, "--fill");
+  const json = parseJsonFlag(args, "--json") as FrameInput | undefined;
+  const adjust = parseJsonFlag(args, "--adjust") as FrameInput["adjust"] | undefined;
+  const vignette = parseJsonFlag(args, "--vignette") as FrameInput["vignette"] | undefined;
   return {
-    name: argValue(args, "--name"),
-    x: num("--x"),
-    y: num("--y"),
-    width: num("--width"),
-    height: num("--height"),
-    fill: fillRaw === undefined ? undefined : fillRaw === "none" || fillRaw === "null" ? null : fillRaw,
+    ...(json ?? {}),
+    name: argValue(args, "--name") ?? json?.name,
+    x: num("--x") ?? json?.x,
+    y: num("--y") ?? json?.y,
+    width: num("--width") ?? json?.width,
+    height: num("--height") ?? json?.height,
+    fill: fillRaw === undefined ? json?.fill : fillRaw === "none" || fillRaw === "null" ? null : fillRaw,
+    adjust: adjust ?? json?.adjust,
+    vignette: vignette ?? json?.vignette,
   };
 }
 
@@ -229,7 +238,10 @@ Commands:
   reorder <file> <id...> --to forward|backward|front|back|index [--index 0]
   vectorize <file> --node <id> [--colors 8] [--detail 4] [--smooth 2] [--remove-background]
   add-frame <file> [--name Frame] [--width 512] [--height 512] [--fill none]
-  update-frame <file> <id> [--width 512] [--height 512] [--fill none]
+  update-frame <file> <id> [--width 512] [--height 512] [--fill none] [--adjust '{"contrast":0.1}'] [--vignette '{"amount":0.5}'] [--json '{...}']
+  align <file> <id...> --to left|center|right|top|middle|bottom [--relative-to auto|parent|selection]
+  distribute <file> <id...> --axis horizontal|vertical [--gap 24]
+  review <file> --out <png> [--frame <id>] [--sizes 640w,320w,160w] [--no-gray]
   export-png <file> --out <png> [--frame <id>] [--size 1x] [--transparent] [--ids id,id] [--asset-root <dir>]
   export-svg <file> --out <svg> [--frame <id>] [--transparent] [--ids id,id] [--asset-root <dir>]
   export-all <file> --out-dir <dir> [--formats png,svg] [--sizes 1x,2x] [--pattern '{name}@{size}.{ext}'] [--asset-root <dir>]
@@ -405,6 +417,46 @@ async function main(): Promise<void> {
         const action: ReorderAction =
           to === "index" ? { to: "index", index: Number(indexRaw ?? 0) } : { to };
         printJson(await reorderNodesOp(file, ids, action, returnMode(rest)));
+        break;
+      }
+      case "align": {
+        const file = rest[0];
+        const to = argValue(rest, "--to");
+        const skip = flagValuesOf(rest, ["--to", "--relative-to", "--return"]);
+        const ids = rest.slice(1).filter((item) => !item.startsWith("--") && !skip.has(item));
+        if (!file || ids.length === 0 || !to) fail("align requires <file> <id...> --to left|center|right|top|middle|bottom");
+        const relativeTo = (argValue(rest, "--relative-to") ?? "auto") as "auto" | "parent" | "selection";
+        printJson(
+          await alignNodesOp(file, ids, to as "left" | "center" | "right" | "top" | "middle" | "bottom", relativeTo, returnMode(rest)),
+        );
+        break;
+      }
+      case "distribute": {
+        const file = rest[0];
+        const axis = argValue(rest, "--axis");
+        const gapRaw = argValue(rest, "--gap");
+        const skip = flagValuesOf(rest, ["--axis", "--gap", "--return"]);
+        const ids = rest.slice(1).filter((item) => !item.startsWith("--") && !skip.has(item));
+        if (!file || ids.length === 0 || (axis !== "horizontal" && axis !== "vertical")) {
+          fail("distribute requires <file> <id...> --axis horizontal|vertical [--gap 24]");
+        }
+        printJson(
+          await distributeNodesOp(file, ids, axis, gapRaw === undefined ? undefined : Number(gapRaw), returnMode(rest)),
+        );
+        break;
+      }
+      case "review": {
+        const file = rest[0];
+        const out = argValue(rest, "--out");
+        if (!file || !out) fail("review requires <file> --out <png>");
+        const { png: _png, ...summary } = await exportReviewOp(file, {
+          frameId: argValue(rest, "--frame"),
+          sizes: argValue(rest, "--sizes")?.split(",").map((part) => part.trim()).filter(Boolean),
+          grayscale: !flag(rest, "--no-gray"),
+          outPath: out,
+          assetRoots: argValues(rest, "--asset-root"),
+        });
+        printJson(summary);
         break;
       }
       case "export-png": {

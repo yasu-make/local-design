@@ -14,6 +14,9 @@ import {
   exportAllOp,
   exportPngOp,
   exportSvgOp,
+  alignNodesOp,
+  distributeNodesOp,
+  exportReviewOp,
   getNodeOp,
   groupNodesOp,
   listFramesOp,
@@ -26,7 +29,16 @@ import {
   vectorizeImageOp,
 } from "../core/ops.js";
 import { toMcpJson } from "../core/serialize.js";
-import { blendModeSchema, effectSchema, outlineSchema, paintSchema } from "../core/schema.js";
+import {
+  blendModeSchema,
+  colorAdjustSchema,
+  effectSchema,
+  outlineSchema,
+  paintSchema,
+  shapeSpecSchema,
+  textPathSchema,
+  vignetteSchema,
+} from "../core/schema.js";
 import type { AddNodeInput, BooleanOp, FrameInput, ReorderAction, ReturnMode } from "../core/types.js";
 import { TOOL_DESCRIPTIONS } from "./descriptions.js";
 import { HELP_TOPICS, helpTopic } from "./help.js";
@@ -79,10 +91,16 @@ const addNodeShape: z.ZodType<AddNodeInput> = z.lazy(() =>
       strokeLineCap: z.enum(["butt", "round", "square"]).optional(),
       cornerRadius: z.number().optional(),
       d: z.string().optional(),
+      shape: shapeSpecSchema.optional(),
+      widthProfile: z.array(z.number()).optional(),
       content: z.string().optional(),
       fontFamily: z.string().optional(),
       fontSize: z.number().optional(),
       fontWeight: z.number().optional(),
+      textAlign: z.enum(["left", "center", "right"]).optional(),
+      letterSpacing: z.number().optional(),
+      lineHeight: z.number().optional(),
+      textPath: textPathSchema.nullable().optional(),
       src: z.string().optional(),
       x1: z.number().optional(),
       y1: z.number().optional(),
@@ -91,6 +109,12 @@ const addNodeShape: z.ZodType<AddNodeInput> = z.lazy(() =>
       effects: z.array(effectSchema).optional(),
       outline: outlineSchema.nullable().optional(),
       clip: z.boolean().optional(),
+      mask: z.enum(["alpha", "luminance"]).nullable().optional(),
+      component: z.boolean().optional(),
+      instanceOf: z.string().nullable().optional(),
+      overrides: z.record(z.string(), z.record(z.string(), z.unknown())).nullable().optional(),
+      adjust: colorAdjustSchema.nullable().optional(),
+      fit: z.enum(["fill", "cover", "contain"]).optional(),
       children: z.array(addNodeShape).optional(),
       pivotX: z.number().optional(),
       pivotY: z.number().optional(),
@@ -108,6 +132,8 @@ const frameInputShape = strictInput("frame", {
   width: z.number().optional(),
   height: z.number().optional(),
   fill: z.string().nullable().optional(),
+  adjust: colorAdjustSchema.nullable().optional(),
+  vignette: vignetteSchema.nullable().optional(),
 });
 
 const server = new McpServer({ name: TOOL_NAME, version: TOOL_VERSION });
@@ -419,6 +445,50 @@ registerTool(
 );
 
 registerTool(
+  "align_nodes",
+  {
+    title: "Align nodes",
+    description: TOOL_DESCRIPTIONS.align_nodes,
+    inputSchema: {
+      path: z.string(),
+      ids: z.array(z.string()).min(1),
+      align: z.enum(["left", "center", "right", "top", "middle", "bottom"]),
+      relativeTo: z.enum(["auto", "parent", "selection"]).optional(),
+      return: returnShape,
+    },
+  },
+  async ({ path: filePath, ids, align, relativeTo, return: returnMode }) => {
+    try {
+      return ok(await alignNodesOp(filePath, ids, align, relativeTo ?? "auto", (returnMode as ReturnMode | undefined) ?? "ids"));
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+registerTool(
+  "distribute_nodes",
+  {
+    title: "Distribute nodes",
+    description: TOOL_DESCRIPTIONS.distribute_nodes,
+    inputSchema: {
+      path: z.string(),
+      ids: z.array(z.string()).min(2),
+      axis: z.enum(["horizontal", "vertical"]),
+      gap: z.number().optional(),
+      return: returnShape,
+    },
+  },
+  async ({ path: filePath, ids, axis, gap, return: returnMode }) => {
+    try {
+      return ok(await distributeNodesOp(filePath, ids, axis, gap, (returnMode as ReturnMode | undefined) ?? "ids"));
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+registerTool(
   "add_frame",
   {
     title: "Add frame",
@@ -431,11 +501,13 @@ registerTool(
       width: z.number().optional(),
       height: z.number().optional(),
       fill: z.string().nullable().optional(),
+      adjust: colorAdjustSchema.nullable().optional(),
+      vignette: vignetteSchema.nullable().optional(),
     },
   },
-  async ({ path: filePath, name, x, y, width, height, fill }) => {
+  async ({ path: filePath, name, x, y, width, height, fill, adjust, vignette }) => {
     try {
-      return ok(await addFrameOp(filePath, { name, x, y, width, height, fill }));
+      return ok(await addFrameOp(filePath, { name, x, y, width, height, fill, adjust, vignette }));
     } catch (error) {
       return fail(error);
     }
@@ -456,11 +528,15 @@ registerTool(
       width: z.number().optional(),
       height: z.number().optional(),
       fill: z.string().nullable().optional(),
+      adjust: colorAdjustSchema.nullable().optional(),
+      vignette: vignetteSchema.nullable().optional(),
     },
   },
-  async ({ path: filePath, id, name, x, y, width, height, fill }) => {
+  async ({ path: filePath, id, name, x, y, width, height, fill, adjust, vignette }) => {
     try {
       const patch: Record<string, unknown> = {};
+      if (adjust !== undefined) patch.adjust = adjust;
+      if (vignette !== undefined) patch.vignette = vignette;
       if (name !== undefined) patch.name = name;
       if (x !== undefined) patch.x = x;
       if (y !== undefined) patch.y = y;
@@ -542,6 +618,36 @@ registerTool(
       return ok(
         await exportAllOp(filePath, { outDir, formats, sizes, frameIds, pattern, transparent, assetRoots }),
       );
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+registerTool(
+  "export_review",
+  {
+    title: "Review at small sizes",
+    description: TOOL_DESCRIPTIONS.export_review,
+    inputSchema: {
+      path: z.string(),
+      frameId: z.string().optional(),
+      sizes: z.array(z.string()).optional(),
+      grayscale: z.boolean().optional(),
+      outPath: z.string().optional(),
+      assetRoots: z.array(z.string()).optional(),
+    },
+  },
+  async ({ path: filePath, frameId, sizes, grayscale, outPath, assetRoots }) => {
+    try {
+      const result = await exportReviewOp(filePath, { frameId, sizes, grayscale, outPath, assetRoots });
+      const { png, ...summary } = result;
+      return {
+        content: [
+          { type: "image" as const, data: png.toString("base64"), mimeType: "image/png" },
+          { type: "text" as const, text: toMcpJson(summary) },
+        ],
+      };
     } catch (error) {
       return fail(error);
     }

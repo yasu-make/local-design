@@ -1,4 +1,5 @@
 import { hasPaint } from "./paint.js";
+import { firstChildIsMask } from "./group-mask.js";
 import {
   ancestorMatrix,
   localContentBox,
@@ -57,6 +58,9 @@ function expandUniform(box: Box, pad: number): Box {
 
 function strokeOutset(node: DesignNode): number {
   if (!("stroke" in node) || !hasPaint(node.stroke) || !(node.strokeWidth > 0)) return 0;
+  if (node.type === "path" && node.widthProfile && node.widthProfile.length >= 2) {
+    return (node.strokeWidth * Math.max(...node.widthProfile)) / 2;
+  }
   const align = node.strokeAlign ?? "center";
   if (align === "inside") return 0;
   if (align === "outside") return node.strokeWidth;
@@ -80,6 +84,8 @@ function expandEffects(box: Box, effects: Effect[] | undefined): Box {
       out = expandUniform(out, effect.blur * 3 + (effect.spread ?? 0));
     } else if (effect.type === "layerBlur") {
       out = expandUniform(out, effect.blur * 3);
+    } else if (effect.type === "outerStroke") {
+      out = expandUniform(out, effect.width);
     }
   }
   return out;
@@ -89,7 +95,7 @@ export function visualBoxLocal(node: DesignNode): Box | null {
   if (!node.visible) return null;
   let box: Box;
   if (node.type === "group") {
-    if (node.clip && node.children.length > 0) {
+    if (firstChildIsMask(node)) {
       box = visualBoxInParent(node.children[0]) ?? { minX: 0, minY: 0, maxX: node.width, maxY: node.height };
     } else {
       const kids = node.children

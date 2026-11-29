@@ -32,6 +32,17 @@ node dist/cli/index.js open ./example.design.json
 
 Then open `http://127.0.0.1:4173/?file=/absolute/path/example.design.json`. Without `?file=`, the start screen can create a file (New) or open one through the system file dialog. The header shows the file name; the full path is on the title tooltip. Recent files (last 8) are listed from the file name menu and stored in the OS user config directory (`~/.config/local-design/recent.json`, or the platform equivalent). The URL `?file=` updates when you switch files so a reload reopens the same document.
 
+## Windows で起動する
+
+1. [Node.js](https://nodejs.org) 20 以上（LTS）をインストールする。
+2. リポジトリを取得する（`git clone`、または ZIP をダウンロードして展開）。
+3. `start-windows.cmd` をダブルクリックする。初回は `npm ci` とビルドで数分かかる。
+4. 起動するとブラウザでエディタが開く。
+
+- 保存先の既定は `%USERPROFILE%\Documents\local-design`（環境変数 `LOCAL_DESIGN_WORKSPACE` で変更できる）。
+- 終了するにはコンソールウィンドウを閉じる。
+- サーバーは `127.0.0.1` だけで待ち受ける。他の PC からは接続できない。
+
 ## CLI
 
 ```bash
@@ -102,7 +113,7 @@ Built install:
 }
 ```
 
-Editing tools return `{ "ids": [{ "id", "parent" }], "warnings" }` by default. Pass `return: "full"` for node bodies. Use the `help` tool (`topic`: `coordinates`, `gradients`, `effects`, `shine`, `clip`, `outline`, `responses`, `export`) for recipes.
+Editing tools return `{ "ids": [{ "id", "parent" }], "warnings" }` by default. Pass `return: "full"` for node bodies. Use the `help` tool (`topic`: `coordinates`, `gradients`, `effects`, `shine`, `clip`, `outline`, `responses`, `export`, `text`, `compositing`, `layout`, `comic`, `components`) for recipes.
 
 ## Document format
 
@@ -116,6 +127,32 @@ One file is one document. Extension: `.design.json`. JSON close to SVG. `version
 - Paint (`fill` / `stroke`): `#RGB` / `#RRGGBB` / `#RRGGBBAA`, `null`, linear `{ "type": "linear", "angle": 90, "stops": [...] }` (0 = left→right, 90 = top→bottom), or radial `{ "type": "radial", "cx", "cy", "r", "stops": [...] }`
 - Hard highlight: two stops at the same `offset` (for example `0.4` white then `0.4` transparent)
 - `image.src`: data URL or a **local path inside the document folder**. `file:` is rejected. Remote `http(s)` may show in the editor; export does not fetch it.
+
+### Text
+
+- `content` (`\n` starts a new line), `fontFamily`, `fontSize`, `fontWeight`, `textAlign` (`left` / `center` / `right`), `letterSpacing` (px), `lineHeight` (multiple of `fontSize`, default `1.2`), `textPath` (`{ "d": "M0 100 Q200 0 400 100", "startOffset": 0.5 }` puts the glyphs on a node-local path).
+- `width` / `height` / `metrics` are measured with resvg (the renderer export uses) whenever the document is saved or exported. They are the glyph ink box without stroke, so selection, the rotation pivot, effect regions, `ids` export, and layout warnings follow the real letters. Old files without `metrics` are measured on export.
+- Stroke is drawn behind the fill (`paint-order="stroke"`), so a thick game-style outline never eats into the letters. `strokeAlign: "center"` shows `strokeWidth / 2` outside the glyph, `"outside"` shows the full `strokeWidth`, `"inside"` keeps it within the glyph.
+- A second (or third) outline is an effect: `{ "type": "outerStroke", "width": 23, "color": "#B8FFF4" }` (width from the glyph edge). One text node replaces the old "same text three times" stack.
+- Fonts: system fonts plus `.ttf` / `.otf` / `.ttc` files in the document folder, its `fonts/` folder, and asset roots. Use the font's family name in `fontFamily`. The editor canvas uses the browser's fonts.
+
+### Compositing
+
+- Soft mask: a group with `"mask": "alpha"` (or `"luminance"`) uses its first child as the mask and does not paint it. A gradient on that child fades the other children out smoothly; `clip` stays the hard cut.
+- Color grading: `"adjust": { "brightness", "contrast", "saturation", "hue", "tint": { "color", "amount" } }` on a node, a group, or a frame (`update_frame`). Ranges are -1..1 (hue in degrees, tint amount 0..1). It applies after the node's effects. A frame `adjust` also grades the background.
+- Frame `"vignette": { "amount": 0.5, "size": 0.5, "color": "#000000" }` darkens the corners on top of everything.
+- Images: `"fit": "fill"` (stretch, default) / `"cover"` (fill the box and crop) / `"contain"` (letterbox), `cornerRadius`.
+
+Editor: mask, image fit / corner radius, and node adjust are in the properties panel. Frame `adjust` / `vignette` are MCP / CLI only (`update-frame --adjust '{...}' --vignette '{...}'`) because they are one-off finishing settings an agent sets with exact numbers.
+
+### Comic shapes, fills, and components
+
+- Path nodes take `"shape"` instead of `"d"`: `rays` (light rays), `speedLines` (集中線), `burst` (star explosion), `sparkle` (four-point twinkle), `bubble` (speech bubble with a tail to `tailX`, `tailY`). `d` is rebuilt from the shape and the node size, so resizing redraws it; writing `d` by hand drops `shape`. Rays and speed lines run past the box corners: put them in a clip group.
+- Fills: `{ "type": "pattern", "kind": "dots" | "lines" | "grid", "color", "background", "size", "weight", "angle" }` (screen tone) and `{ "type": "noise", "color", "amount", "scale" }` (grain). Both work for `fill` and `stroke`, and the editor's paint field offers them.
+- `"widthProfile": [0.2, 1, 0.3]` on a path multiplies `strokeWidth` from start to end, for brush-like outlines.
+- Components: a group with `"component": true` is a master. A group with `"instanceOf": "<master id>"` copies the master's children on every edit, so one change to the master updates every instance. `"overrides": { "hat": { "fill": "#ff0000" } }` patches a master descendant by id or name for that instance. Instance children are locked; the editor shows which master an instance follows and can detach it.
+
+Editor: pattern / noise fills, the component checkbox, and instance detach are in the properties panel. Shapes, `widthProfile`, and overrides are MCP / CLI only. Their parameters are numeric recipes an agent sets precisely, and the editor already shows and moves the resulting nodes. Resizing a shape in the editor redraws it.
 
 Origin is the parent (frame or group) top-left. Node `x`,`y` default to **0,0**. `path.d` and line `x1,y1,x2,y2` are node-local. New nodes have `stroke: null` unless you set it. Defaults live in `src/constants.ts`.
 
@@ -134,6 +171,12 @@ npx tsx src/cli/index.ts export-png ./icon.design.json --out ./icon.png --size 6
 npx tsx src/cli/index.ts export-svg ./icon.design.json --out ./icon.svg --transparent
 npx tsx src/cli/index.ts export-all ./icon.design.json --out-dir ./out --formats png,svg --sizes 1x,2x --pattern '{name}@{size}.{ext}'
 ```
+
+### Review, align, and warnings
+
+- `export_review` (CLI `review <file> --out sheet.png [--frame id] [--sizes 640w,320w,160w] [--no-gray]`) renders one frame at small sizes side by side plus a grayscale copy in one PNG. The MCP tool returns it as an image together with the warnings. Thumbnails are seen small; check the title at 160w and the value contrast in the gray copy.
+- `align_nodes` / `distribute_nodes` (CLI `align`, `distribute`) move siblings by their drawn box (glyphs for text). One node aligns to its parent (frame or group); several align to their union. In the editor: Option/Alt + A, H, D, W, V, S (left, center, right, top, middle, bottom) and Option/Alt + Shift + H / V to distribute; multi-selections also have these in the context menu.
+- Export warnings add `text_overflow` (text crosses the frame edge, with how many px per side) and `low_contrast` (text vs what is painted behind it, WCAG ratio below 3). A text passes when any boundary from fill → stroke → outer rings → background reaches 3:1, so a dark outline around light letters counts.
 
 PNG is rasterized with resvg. Frame `fill: null` exports transparent by default. The `{name}` `{id}` `{size}` `{scale}` `{ext}` `{index}` pattern must be a relative path without `..`; output stays inside `--out-dir`.
 

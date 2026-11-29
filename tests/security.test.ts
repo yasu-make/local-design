@@ -75,6 +75,59 @@ describe("local API host, origin, and token", () => {
   });
 });
 
+describe("response headers", () => {
+  it("forbids framing and referrers on every response, including errors", async () => {
+    const dir = await tempDir("ld-sec-headers-");
+    const api = await listenApi(dir);
+    try {
+      for (const token of [api.token, null]) {
+        const res = await apiFetch(`${api.url}/api/health`, token);
+        expect(res.headers.get("x-frame-options")).toBe("DENY");
+        expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+        expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+        expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      }
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("serves SVG assets sandboxed so they cannot run script as a page", async () => {
+    const dir = await tempDir("ld-sec-svg-asset-");
+    const file = await writeDoc(dir);
+    await writeFile(
+      path.join(dir, "evil.svg"),
+      `<svg xmlns="http://www.w3.org/2000/svg"><script>fetch("/")</script></svg>`,
+    );
+    const api = await listenApi(dir);
+    try {
+      const res = await apiFetch(
+        `${api.url}/api/asset?file=${encodeURIComponent(file)}&src=${encodeURIComponent("evil.svg")}`,
+        api.token,
+      );
+      expect(res.status).toBe(200);
+      const csp = res.headers.get("content-security-policy") ?? "";
+      expect(csp).toMatch(/(^|;\s*)sandbox(;|$)/);
+      expect(csp).toContain("default-src 'none'");
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("rejects a token that differs only in length or one character", async () => {
+    const dir = await tempDir("ld-sec-token-cmp-");
+    const api = await listenApi(dir);
+    try {
+      const flipped = `${api.token.slice(0, -1)}${api.token.endsWith("A") ? "B" : "A"}`;
+      for (const bad of [flipped, `${api.token}x`, api.token.slice(1)]) {
+        expect((await apiFetch(`${api.url}/api/health`, bad)).status).toBe(403);
+      }
+    } finally {
+      await api.close();
+    }
+  });
+});
+
 describe("document path rules", () => {
   it("GET /document on a missing file returns 404 and creates nothing", async () => {
     const dir = await tempDir("ld-sec-missing-");

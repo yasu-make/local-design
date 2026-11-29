@@ -1,4 +1,5 @@
 import paper from "paper";
+import { firstChildIsMask } from "./group-mask.js";
 import { hasPaint } from "./paint.js";
 import { createId } from "./ids.js";
 import { nodeLocalPathD } from "./path-shape.js";
@@ -46,10 +47,10 @@ function pathItemFromNode(node: DesignNode, forSilhouette = false, local = false
   const s = getScope();
   if (node.type === "group") {
     const kids = node.children.filter((child) =>
-      forSilhouette && !node.clip ? contributesToOutline(child) : child.visible,
+      forSilhouette && !firstChildIsMask(node) ? contributesToOutline(child) : child.visible,
     );
     if (kids.length === 0) return null;
-    if (node.clip && kids.length > 0) {
+    if (firstChildIsMask(node) && kids.length > 0) {
       const mask = pathItemFromNode(kids[0], forSilhouette);
       const rest = (forSilhouette ? kids.slice(1).filter(contributesToOutline) : kids.slice(1))
         .map((child) => pathItemFromNode(child, forSilhouette))
@@ -302,29 +303,32 @@ export function booleanPathData(
   return itemToGeometry(filletItem(combine(items, op), radius));
 }
 
-function geometryKey(nodes: DesignNode[]): string {
-  const walk = (node: DesignNode): unknown => ({
-    t: node.type,
-    x: node.x,
-    y: node.y,
-    w: node.width,
-    h: node.height,
-    r: node.rotation,
-    sx: node.scaleX,
-    sy: node.scaleY,
-    v: node.visible,
-    d: node.type === "path" ? node.d : undefined,
-    cr: node.type === "rect" ? node.cornerRadius : undefined,
-    ln: node.type === "line" ? [node.x1, node.y1, node.x2, node.y2] : undefined,
-    st: "stroke" in node ? [node.stroke, node.strokeWidth, node.strokeLineJoin, node.strokeLineCap] : undefined,
-    fl: "fill" in node ? node.fill : undefined,
-    clip: node.type === "group" ? node.clip : undefined,
-    seam: node.seam,
-    role: node.role,
-    ch: node.type === "group" ? node.children.map(walk) : undefined,
-  });
-  return JSON.stringify(nodes.map(walk));
+const GEOMETRY_CACHE_LIMIT = 48;
+
+/** Every field that can affect shape, minus image bytes and labels (cheap enough to stringify on each render). */
+function fullGeometryKey(nodes: DesignNode[], extra: unknown[]): string {
+  return JSON.stringify([extra, nodes], (key, value) => (key === "src" || key === "name" ? undefined : value));
 }
+
+/** Small insertion-ordered LRU for paper.js results; outlined groups rerender on every canvas update. */
+function cachedGeometry<T>(cache: Map<string, T>, key: string, compute: () => T): T {
+  const hit = cache.get(key);
+  if (hit !== undefined || cache.has(key)) {
+    cache.delete(key);
+    cache.set(key, hit as T);
+    return hit as T;
+  }
+  const value = compute();
+  if (cache.size >= GEOMETRY_CACHE_LIMIT) {
+    const first = cache.keys().next().value;
+    if (first !== undefined) cache.delete(first);
+  }
+  cache.set(key, value);
+  return value;
+}
+
+const coverCache = new Map<string, { d: string; x: number; y: number; width: number; height: number } | null>();
+const ringCache = new Map<string, RingGeom[]>();
 
 const silhouetteCache = new Map<string, { d: string; x: number; y: number; width: number; height: number } | null>();
 
@@ -376,22 +380,14 @@ export function unionSilhouettePathData(
 ): { d: string; x: number; y: number; width: number; height: number } | null {
   const visible = nodes.filter((node) => node.visible);
   if (visible.length === 0) return null;
-  const key = `${clip ? "c:" : ""}${geometryKey(visible)}`;
-  if (silhouetteCache.has(key)) return silhouetteCache.get(key) ?? null;
-  let result: { d: string; x: number; y: number; width: number; height: number } | null = null;
-  try {
-    const item = silhouetteItem(visible, clip);
-    if (!item) result = null;
-    else result = itemToGeometry(item);
-  } catch {
-    result = null;
-  }
-  if (silhouetteCache.size >= 48) {
-    const first = silhouetteCache.keys().next().value;
-    if (first !== undefined) silhouetteCache.delete(first);
-  }
-  silhouetteCache.set(key, result);
-  return result;
+  return cachedGeometry(silhouetteCache, fullGeometryKey(visible, [clip]), () => {
+    try {
+      const item = silhouetteItem(visible, clip);
+      return item ? itemToGeometry(item) : null;
+    } catch {
+      return null;
+    }
+  });
 }
 
 /** Union of visible paints (including decor) in parent space. Used to hide covered seams. */
@@ -400,16 +396,18 @@ export function unionCoverPathData(
 ): { d: string; x: number; y: number; width: number; height: number } | null {
   const visible = nodes.filter((node) => node.visible);
   if (visible.length === 0) return null;
-  const items = visible
-    .map((node) => pathItemFromNode(node, false))
-    .filter((item): item is paper.PathItem => Boolean(item));
-  if (items.length === 0) return null;
-  try {
-    return itemToGeometry(combine(items, "union"));
-  } catch {
-    for (const item of items) item.remove();
-    return null;
-  }
+  return cachedGeometry(coverCache, fullGeometryKey(visible, []), () => {
+    const items = visible
+      .map((node) => pathItemFromNode(node, false))
+      .filter((item): item is paper.PathItem => Boolean(item));
+    if (items.length === 0) return null;
+    try {
+      return itemToGeometry(combine(items, "union"));
+    } catch {
+      for (const item of items) item.remove();
+      return null;
+    }
+  });
 }
 
 function collectPaths(item: paper.Item): paper.Path[] {
@@ -604,13 +602,15 @@ export function exteriorRingPathData(
   clip = false,
 ): RingGeom[] {
   if (strokeWidth <= 0) return [];
-  if (clip) {
-    const sil = silhouetteItem(nodes, true);
-    if (!sil) return [];
-    const geom = geometryFromRing(ringAroundItem(sil, strokeWidth, join, cap));
-    return geom ? [geom] : [];
-  }
-  return ringsForChildren(nodes, strokeWidth, join, cap);
+  return cachedGeometry(ringCache, fullGeometryKey(nodes, [strokeWidth, join, cap, clip]), () => {
+    if (clip) {
+      const sil = silhouetteItem(nodes, true);
+      if (!sil) return [];
+      const geom = geometryFromRing(ringAroundItem(sil, strokeWidth, join, cap));
+      return geom ? [geom] : [];
+    }
+    return ringsForChildren(nodes, strokeWidth, join, cap);
+  });
 }
 
 export { pathDBounds } from "./path-shape.js";
