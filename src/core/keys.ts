@@ -95,7 +95,14 @@ export function editDistance(a: string, b: string): number {
   return dp[rows - 1][cols - 1];
 }
 
+const KEY_ALIASES = new Map([
+  ["scales", "sizes"],
+  ["scale", "size"],
+]);
+
 export function suggestKey(unknown: string, allowed: readonly string[]): string | undefined {
+  const alias = KEY_ALIASES.get(unknown);
+  if (alias && allowed.includes(alias)) return alias;
   const corpus = [...new Set([...allowed, ...SUGGEST_EXTRA])];
   let best: string | undefined;
   let bestDistance = Infinity;
@@ -115,6 +122,10 @@ export function unknownKeyError(key: string, allowed: readonly string[], where: 
   const suggestion = suggestKey(key, allowed);
   const suffix = suggestion ? ` Did you mean "${suggestion}"?` : "";
   return new Error(`Unknown key "${key}" on ${where}.${suffix}`);
+}
+
+export function unknownKeysMessage(keys: readonly string[], allowed: readonly string[], where: string): string {
+  return keys.map((key) => unknownKeyError(key, allowed, where).message).join(" ");
 }
 
 export function assertKnownKeys(

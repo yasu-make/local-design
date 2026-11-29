@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer, type ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { TOOL_NAME, TOOL_VERSION } from "../constants.js";
+import { unknownKeysMessage } from "../core/keys.js";
 import {
   addFrameOp,
   addNodesOp,
@@ -41,6 +42,16 @@ function fail(error: unknown) {
     content: [{ type: "text" as const, text: message }],
   };
 }
+
+function strictInput<Shape extends z.ZodRawShape>(where: string, shape: Shape) {
+  const allowed = Object.keys(shape);
+  return z.strictObject(shape, {
+    error: (issue) =>
+      issue.code === "unrecognized_keys" ? unknownKeysMessage(issue.keys, allowed, where) : undefined,
+  });
+}
+
+type StrictInput<Shape extends z.ZodRawShape> = ReturnType<typeof strictInput<Shape>>;
 
 const returnShape = z.enum(["ids", "full"]).optional();
 
@@ -90,7 +101,7 @@ const addNodeShape: z.ZodType<AddNodeInput> = z.lazy(() =>
     .passthrough() as z.ZodType<AddNodeInput>,
 );
 
-const frameInputShape = z.object({
+const frameInputShape = strictInput("frame", {
   name: z.string().optional(),
   x: z.number().optional(),
   y: z.number().optional(),
@@ -101,7 +112,19 @@ const frameInputShape = z.object({
 
 const server = new McpServer({ name: TOOL_NAME, version: TOOL_VERSION });
 
-server.registerTool(
+function registerTool<Shape extends z.ZodRawShape>(
+  name: string,
+  config: { title: string; description: string; inputSchema: Shape },
+  handler: ToolCallback<StrictInput<Shape>>,
+) {
+  server.registerTool<z.ZodRawShape, StrictInput<Shape>>(
+    name,
+    { ...config, inputSchema: strictInput(name, config.inputSchema) },
+    handler,
+  );
+}
+
+registerTool(
   "create_document",
   {
     title: "Create document",
@@ -134,7 +157,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+registerTool(
   "open_document",
   {
     title: "Open document",
@@ -150,7 +173,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+registerTool(
   "list_frames",
   {
     title: "List frames",
@@ -166,7 +189,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+registerTool(
   "list_nodes",
   {
     title: "List nodes",
@@ -182,7 +205,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+registerTool(
   "get_node",
   {
     title: "Get node",
@@ -198,7 +221,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+registerTool(
   "add_nodes",
   {
     title: "Add nodes",
@@ -219,14 +242,14 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+registerTool(
   "update_nodes",
   {
     title: "Update nodes",
     description: TOOL_DESCRIPTIONS.update_nodes,
     inputSchema: {
       path: z.string(),
-      updates: z.array(z.object({ id: z.string(), patch: z.record(z.string(), z.unknown()) })).min(1),
+      updates: z.array(strictInput("update", { id: z.string(), patch: z.record(z.string(), z.unknown()) })).min(1),
       return: returnShape,
     },
   },
@@ -239,7 +262,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+registerTool(
   "delete_nodes",
   {
     title: "Delete nodes",
@@ -255,7 +278,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+registerTool(
   "group_nodes",
   {
     title: "Group nodes",
@@ -271,7 +294,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+registerTool(
   "ungroup_node",
   {
     title: "Ungroup node",
@@ -287,7 +310,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+registerTool(
   "duplicate_nodes",
   {
     title: "Duplicate nodes",
@@ -309,7 +332,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+registerTool(
   "boolean_op",
   {
     title: "Boolean operation",
@@ -339,7 +362,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+registerTool(
   "vectorize_image",
   {
     title: "Vectorize image",
@@ -371,7 +394,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+registerTool(
   "reorder_nodes",
   {
     title: "Reorder nodes",
@@ -395,7 +418,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+registerTool(
   "add_frame",
   {
     title: "Add frame",
@@ -419,7 +442,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+registerTool(
   "update_frame",
   {
     title: "Update frame",
@@ -451,7 +474,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+registerTool(
   "export_png",
   {
     title: "Export PNG",
@@ -475,7 +498,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+registerTool(
   "export_svg",
   {
     title: "Export SVG",
@@ -498,7 +521,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+registerTool(
   "export_all",
   {
     title: "Export all frames",
@@ -525,7 +548,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+registerTool(
   "help",
   {
     title: "Help",

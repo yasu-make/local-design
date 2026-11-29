@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { addNodes, createEmptyDocument } from "../src/core/document.js";
@@ -128,4 +128,19 @@ test("new, open, recent, SSE after switch, and add frame", async ({ page }) => {
   await page.getByTestId("add-frame").click();
   await expect(page.getByTestId("frame-list")).toContainText("Frame 2");
   await expect(page.locator(".frame-tab")).toHaveCount(2);
+});
+
+test("?file= outside the workspace points to Open", async ({ page }) => {
+  const dir = await mkdtemp(path.join(os.homedir(), ".ld-e2e-outside-"));
+  try {
+    expect(path.relative(os.tmpdir(), dir).startsWith("..")).toBe(true);
+    const file = path.join(dir, "outside.design.json");
+    await saveDocumentFile(file, createEmptyDocument("Outside"));
+    await page.goto(`/?file=${encodeURIComponent(file)}`);
+    await expect(page.getByTestId("error-text")).toHaveText("This file is outside the workspace. Use Open to load it.");
+    await expect(page.getByTestId("open-button")).toBeVisible();
+    await expect(page.getByTestId("new-button")).toBeVisible();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

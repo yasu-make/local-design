@@ -180,6 +180,9 @@ describe("3: strict patches and suggestions", () => {
     await expect(addNodesOp(file, [{ type: "rect", fil: "#00ff00" } as never])).rejects.toThrow(/Unknown key "fil".*fill/);
     expect(suggestKey("fil", ["fill", "stroke"])).toBe("fill");
     expect(suggestKey("colour", ["fill", "color"])).toBe("color");
+    expect(suggestKey("scales", ["path", "outDir", "sizes"])).toBe("sizes");
+    expect(suggestKey("scale", ["path", "outPath", "size"])).toBe("size");
+    expect(suggestKey("scale", ["path"])).toBeUndefined();
   });
 });
 

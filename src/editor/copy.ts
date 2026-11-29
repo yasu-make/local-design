@@ -24,6 +24,7 @@ export const COPY = {
   vectorizeCancel: "Cancel",
   vectorizeRemoveBackground: "Remove bg",
   loadFailed: "Failed to load",
+  outsideWorkspace: "This file is outside the workspace. Use Open to load it.",
   saveFailedShort: "Failed to save",
   startHint: "Create a new file or open an existing .design.json document.",
   new: "New",
