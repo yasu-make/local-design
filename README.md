@@ -58,7 +58,7 @@ npx tsx src/cli/index.ts export-all ./icon.design.json --out-dir ./out --formats
 npx tsx src/cli/index.ts open ./icon.design.json
 ```
 
-`create --no-frame` makes an empty page; add a frame with `add-frame`. After `npm run build`, replace `npx tsx src/cli/index.ts` with `node dist/cli/index.js`.
+`create --template "Game icon 512"` (512×512 transparent) or `--template "App Store 1024"` (1024×1024 white) starts from an icon template; `Blank` is the 800×600 default, and `--width`/`--height`/`--fill` override the template. MCP `create_document` takes `template` too, and the editor's New asks for one. Icon-sized frames show a dashed safe-area guide 4% in from each edge (the same inset as the `near_edge` warning); toggle it with Safe area in the toolbar. `create --no-frame` makes an empty page; add a frame with `add-frame`. After `npm run build`, replace `npx tsx src/cli/index.ts` with `node dist/cli/index.js`.
 
 ## MCP setup
 
@@ -190,11 +190,12 @@ Origin is the parent (frame or group) top-left. Node `x`,`y` default to **0,0**.
 
 ## Export PNG / SVG
 
-Size specs are Figma-style and case-insensitive: `2x`, `0.5x`, `64w`, `128h` (whitespace allowed). PNG uses one uniform scale on both axes (`64w` on a 100-wide frame is scale `0.64`, not a stretch). The specified side is exact PNG pixels; the other side is rounded to an integer (minimum 1). Scale is limited to 0.01–16; pixel sizes to 1–8192. SVG ignores size (one file per frame). Default pattern: `{name}@{size}.{ext}` (`{scale}` is still the numeric scale). Duplicate output names error.
+Size specs are Figma-style and case-insensitive: `2x`, `0.5x`, `64w`, `128h` (whitespace allowed). PNG uses one uniform scale on both axes (`64w` on a 100-wide frame is scale `0.64`, not a stretch). The specified side is exact PNG pixels; the other side is rounded to an integer (minimum 1). Scale is limited to 0.01–16; pixel sizes to 1–8192. SVG ignores size (one file per frame). Default pattern: `{name}@{size}.{ext}` (`{scale}` is still the numeric scale). Duplicate output names error. Presets (`--preset`, MCP `preset`, and buttons in the export dialog): `Roblox 512` = `512w`, `App Store 1024` = `1024w`, `1x, 2x` (export-all only). An explicit `--size`/`--sizes` wins over the preset.
 
 ```bash
 npx tsx src/cli/index.ts export-png ./icon.design.json --out ./icon.png --size 2x --transparent
 npx tsx src/cli/index.ts export-png ./icon.design.json --out ./icon.png --size 64w
+npx tsx src/cli/index.ts export-png ./icon.design.json --out ./icon.png --preset "Roblox 512"
 npx tsx src/cli/index.ts export-svg ./icon.design.json --out ./icon.svg --transparent
 npx tsx src/cli/index.ts export-all ./icon.design.json --out-dir ./out --formats png,svg --sizes 1x,2x --pattern '{name}@{size}.{ext}'
 ```
@@ -204,6 +205,9 @@ npx tsx src/cli/index.ts export-all ./icon.design.json --out-dir ./out --formats
 - `export_review` (CLI `review <file> --out sheet.png [--frame id] [--sizes 640w,320w,160w] [--no-gray]`) renders one frame at small sizes side by side plus a grayscale copy in one PNG. The MCP tool returns it as an image together with the warnings. Thumbnails are seen small; check the title at 160w and the value contrast in the gray copy.
 - `align_nodes` / `distribute_nodes` (CLI `align`, `distribute`) move siblings by their drawn box (glyphs for text). One node aligns to its parent (frame or group); several align to their union. In the editor: Option/Alt + A, H, D, W, V, S (left, center, right, top, middle, bottom) and Option/Alt + Shift + H / V to distribute; multi-selections also have these in the context menu.
 - Export warnings add `text_overflow` (text crosses the frame edge, with how many px per side) and `low_contrast` (text vs what is painted behind it, WCAG ratio below 3). A text passes when any boundary from fill → stroke → outer rings → background reaches 3:1, so a dark outline around light letters counts.
+- `contact_sheet` (CLI `contact-sheet <file...> --out sheet.png [--frames a,b] [--size 160w] [--columns N] [--gray]`) puts up to 48 frames from one or more documents in one grid PNG, labeled, with each frame's warnings. Use it to compare an icon set or thumbnail variants in one look. A frame that cannot be rendered keeps its tile and gets an `error` field.
+- MCP `export_png` returns a 256px-wide preview image of the exported PNG after its JSON.
+- The editor lists the current frame's warnings in the properties panel and the Export window as short fixes ("Too close to edge — move 12px right"). Click one to select the node. The list refreshes after autosave. The Export window also shows the frame at 320w, 160w, and 160w gray.
 
 PNG is rasterized with resvg. Frame `fill: null` exports transparent by default. The `{name}` `{id}` `{size}` `{scale}` `{ext}` `{index}` pattern must be a relative path without `..`; output stays inside `--out-dir`.
 

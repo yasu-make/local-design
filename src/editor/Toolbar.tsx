@@ -12,6 +12,7 @@ import {
   Redo2,
   Save,
   Square,
+  SquareDashed,
   Type,
   Undo2,
   Ungroup,
@@ -50,6 +51,8 @@ interface Props {
   onNew: () => void;
   onOpen: () => void;
   onOpenRecent: (path: string) => void;
+  safeArea: boolean;
+  onToggleSafeArea: () => void;
 }
 
 function fileNameOf(filePath: string): string {
@@ -74,6 +77,8 @@ export function Toolbar({
   onNew,
   onOpen,
   onOpenRecent,
+  safeArea,
+  onToggleSafeArea,
 }: Props) {
   return (
     <header className="toolbar">
@@ -126,6 +131,11 @@ export function Toolbar({
         </IconButton>
         <IconButton label={COPY.export} data-testid="export-button" onClick={onExport}>
           <Download size={16} strokeWidth={1.75} aria-hidden />
+        </IconButton>
+      </div>
+      <div className="group">
+        <IconButton label={COPY.safeArea} data-testid="safe-area-toggle" active={safeArea} onClick={onToggleSafeArea}>
+          <SquareDashed size={16} strokeWidth={1.75} aria-hidden />
         </IconButton>
       </div>
       <RecentMenu filePath={filePath} recent={recent} onOpenRecent={onOpenRecent} />

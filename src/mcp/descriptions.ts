@@ -1,6 +1,6 @@
 export const TOOL_DESCRIPTIONS = {
   create_document:
-    "Create a JSON document. frame sets the first artboard (fill null = transparent). frame:false creates no frames.",
+    "Create a JSON document. frame sets the first artboard (fill null = transparent). frame:false creates no frames. template: Blank (800x600 white), Game icon 512 (512x512 transparent), App Store 1024 (1024x1024 white); frame fields override it.",
   open_document: "Load a document from disk.",
   list_frames: "List frames (artboards).",
   list_nodes: "List nodes, optionally in one frame.",
@@ -21,17 +21,19 @@ export const TOOL_DESCRIPTIONS = {
   distribute_nodes:
     "Space sibling nodes evenly along horizontal or vertical by their drawn boxes. Without gap the outermost two stay put (3+ nodes); with gap they are packed from the first node with that spacing.",
   export_review:
-    "Render one frame at small sizes side by side (default 640w, 320w, 160w) plus a grayscale copy, and return it as one image with the export warnings. Use it to judge a thumbnail at the size people see it. outPath also writes the PNG.",
+    "Render one frame at small sizes side by side (default 640w, 320w, 160w) plus a grayscale copy, and return it as one image with the frame warnings (export warnings plus decor_all/decor_largest). Use it to judge a thumbnail at the size people see it. outPath also writes the PNG.",
+  contact_sheet:
+    "Render many frames as small tiles in one image (label under each) with each frame's warnings. path plus optional paths for more documents; frameIds (default every frame, in order); cellSize per tile (default 160w); columns (default up to 6); grayscale adds a gray copy under each row. Up to 48 frames. A frame that fails keeps its tile and gets an error field. outPath also writes the PNG.",
   vectorize_image:
     "Trace an image node into a group of filled path layers (same bounds). colors: palette size 2–32 (default 8). detail: 0.2–20, higher keeps more vertices (default 4). smooth: 0–8, higher fits smoother curves (default 2). Lower colors, detail, or smooth reduces size. Anti-aliased edges use 50% coverage; glow is not merged into outlines. removeBackground drops the corner color (default false). Fails if the result is too large; try fewer colors or lower detail. Image src: data URL or a path in the document folder.",
   add_frame: "Add a frame. Defaults 800x600 and #ffffff. adjust grades the whole frame; vignette darkens the corners (help topic compositing).",
   update_frame: "Patch a frame by id: name, x, y, width, height, fill, adjust, vignette (null removes).",
   export_png:
-    "Export PNG. size is Figma-style 2x / 0.5x / 64w / 128h (default 1x), uniform scale, returns width/height/scale. ids crops to the selection visual bounds (stroke/effects/group transforms), not the frame. warnings: near_edge, off_center, text_overflow (text crosses the frame edge), low_contrast (text vs what is behind it, WCAG ratio < 3). unchangedSincePrevious is true when the file hash matches.",
+    "Export PNG. size is Figma-style 2x / 0.5x / 64w / 128h (default 1x), uniform scale, returns width/height/scale. preset Roblox 512 (512w) or App Store 1024 (1024w); size overrides it. ids crops to the selection visual bounds (stroke/effects/group transforms), not the frame. warnings: near_edge, off_center, text_overflow (text crosses the frame edge), low_contrast (text vs what is behind it, WCAG ratio < 3). unchangedSincePrevious is true when the file hash matches. Also returns a 256px-wide preview image of the exported PNG.",
   export_svg:
     "Export SVG. Size does not affect SVG. ids crops to the selection visual bounds, not the frame. warnings: near_edge, off_center, text_overflow, low_contrast. unchangedSincePrevious is true when the file hash matches.",
   export_all:
-    "Batch-export frames. formats default png; sizes default [1x, 2x] (2x / 0.5x / 64w / 128h). SVG is one file per frame, size ignored. Pattern {name}@{size}.{ext}. Duplicate filenames error. Each file has unchangedSincePrevious.",
+    "Batch-export frames. formats default png; sizes default [1x, 2x] (2x / 0.5x / 64w / 128h). preset Roblox 512, App Store 1024, or 1x, 2x; sizes overrides it. SVG is one file per frame, size ignored. Pattern {name}@{size}.{ext}. Duplicate filenames error. Each file has unchangedSincePrevious.",
   set_style:
     'Merge document style tokens: colors {name:"#hex"}, outlines {name:{width,color}}, glows {name:{color,blur,spread?,opacity?}} (color = hex or color token). null deletes (errors if still used). Bind nodes with add_nodes/update_nodes use {fill,stroke,outline,glow}. Returns {style, changed} (node ids whose values changed). help topic style.',
   get_style: "Style tokens with the ids of nodes using each (missing lists bindings to absent tokens).",

@@ -3,6 +3,7 @@ import express from "express";
 import path from "node:path";
 import { DEFAULTS, TOOL_VERSION } from "../constants.js";
 import { ExportPatternError } from "../core/export-batch.js";
+import { frameWarningsOp } from "../core/frame-warnings.js";
 import { ExportSelectionError } from "../core/export-bounds.js";
 import { ExportSizeError } from "../core/export-size.js";
 import { ExportCollisionError, ExportExistsError, ExportTargetError } from "../core/export-write.js";
@@ -10,7 +11,15 @@ import { AssetPathError, readLocalImage, resolveDocumentAssetPath } from "../cor
 import { loadDocumentFile, saveDocumentFile, serializeDocument } from "../core/io.js";
 import { documentFontFiles, refreshDocumentTextMetrics } from "../core/text-measure.js";
 import { resolveRealPath } from "../core/paths.js";
-import { exportAllOp, exportPngOp, exportSvgOp, previewPngOp, previewVectorizeOp, vectorizeImageOp } from "../core/ops.js";
+import {
+  exportAllOp,
+  exportPngOp,
+  exportReviewOp,
+  exportSvgOp,
+  previewPngOp,
+  previewVectorizeOp,
+  vectorizeImageOp,
+} from "../core/ops.js";
 import { formatValidationError, parseDocument } from "../core/schema.js";
 import { syncStyle } from "../core/style.js";
 import { DocumentSessionStore } from "./document-session.js";
@@ -107,7 +116,11 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
 
   router.post("/document/new", async (req, res) => {
     try {
-      res.json(await documents.chooseNew({ defaultDirectory: dialogDirectory(req.body?.path, config) }));
+      const template = req.body?.template;
+      if (template !== undefined && typeof template !== "string") {
+        throw new RequestPathError(400, "template must be a string");
+      }
+      res.json(await documents.chooseNew({ defaultDirectory: dialogDirectory(req.body?.path, config), template }));
     } catch (error) {
       sendError(res, error);
     }
@@ -206,6 +219,31 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
       res.setHeader("X-Export-Scale", String(result.size.scale));
       res.setHeader("X-Export-Size", result.size.spec);
       res.type("image/png").send(result.png);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.post("/export/review", async (req, res) => {
+    try {
+      const filePath = requireDocumentPath(req.body?.path, config);
+      const result = await exportReviewOp(filePath, {
+        frameId: optionalString(req.body.frameId),
+        sizes: EDITOR_REVIEW_SIZES,
+        grayscale: true,
+      });
+      res.setHeader("X-Export-Width", String(result.width));
+      res.setHeader("X-Export-Height", String(result.height));
+      res.type("image/png").send(result.png);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.post("/warnings", async (req, res) => {
+    try {
+      const filePath = requireDocumentPath(req.body?.path, config);
+      res.json(await frameWarningsOp(filePath, optionalString(req.body.frameId)));
     } catch (error) {
       sendError(res, error);
     }
@@ -364,6 +402,13 @@ function dialogDirectory(currentPath: unknown, config: LocalServerConfig): strin
     }
   }
   return config.workspaceRoot;
+}
+
+/** Sizes in the export dialog's small-size preview (plus a gray copy of the second). */
+const EDITOR_REVIEW_SIZES = ["320w", "160w"];
+
+function optionalString(value: unknown): string | undefined {
+  return typeof value === "string" && value ? value : undefined;
 }
 
 function optionalFiniteNumber(value: unknown): number | undefined {

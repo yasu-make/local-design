@@ -29,10 +29,12 @@ import {
   updateNodesOp,
   vectorizeImageOp,
 } from "../core/ops.js";
+import { contactSheetOp } from "../core/contact-sheet.js";
 import { STYLE_KINDS } from "../core/keys.js";
 import { resolveRealPath } from "../core/paths.js";
 import { toMcpJson } from "../core/serialize.js";
 import { checkSet, type SetCheckResult } from "../core/set-check.js";
+import { DOCUMENT_TEMPLATES, EXPORT_PRESETS } from "../core/templates.js";
 import type {
   AddNodeInput,
   BooleanOp,
@@ -236,8 +238,9 @@ function usage(): string {
   return `Usage: ${TOOL_NAME} <command> [options]
 
 Commands:
-  create <file> [--name Name] [--width 512] [--height 512] [--fill none] [--no-frame]
+  create <file> [--name Name] [--template "Game icon 512"] [--width 512] [--height 512] [--fill none] [--no-frame]
                               Create a new ${FILE_EXTENSION} document
+                              Templates: ${DOCUMENT_TEMPLATES.map((item) => item.label).join(", ")}
   open <file>                   Open the editor for a document
   list-frames <file>
   list-nodes <file> [--frame <id>]
@@ -257,9 +260,11 @@ Commands:
   align <file> <id...> --to left|center|right|top|middle|bottom [--relative-to auto|parent|selection]
   distribute <file> <id...> --axis horizontal|vertical [--gap 24]
   review <file> --out <png> [--frame <id>] [--sizes 640w,320w,160w] [--no-gray]
-  export-png <file> --out <png> [--frame <id>] [--size 1x] [--transparent] [--ids id,id] [--asset-root <dir>]
+  contact-sheet <file...> --out <png> [--frames a,b] [--size 160w] [--columns N] [--gray]
+  export-png <file> --out <png> [--frame <id>] [--size 1x] [--preset "Roblox 512"] [--transparent] [--ids id,id] [--asset-root <dir>]
   export-svg <file> --out <svg> [--frame <id>] [--transparent] [--ids id,id] [--asset-root <dir>]
-  export-all <file> --out-dir <dir> [--formats png,svg] [--sizes 1x,2x] [--pattern '{name}@{size}.{ext}'] [--asset-root <dir>]
+  export-all <file> --out-dir <dir> [--formats png,svg] [--sizes 1x,2x] [--preset "1x, 2x"] [--pattern '{name}@{size}.{ext}'] [--asset-root <dir>]
+                              Presets: ${EXPORT_PRESETS.map((item) => item.label).join(", ")} (--size/--sizes override)
   style show <file>             Style tokens and the nodes using each
   style set <file> [--color ink=#1b1b2f] [--outline thick=12:ink] [--glow soft=#ffd34d:16[:spread[:opacity]]] [--delete name]
                               Merge tokens (repeat flags); bind nodes with update-node --use
@@ -285,7 +290,7 @@ async function main(): Promise<void> {
         const file = rest[0];
         if (!file) fail("create requires a file path");
         const frame = flag(rest, "--no-frame") ? false : frameInputFromFlags(rest.slice(1));
-        const doc = await createDocumentFile(file, argValue(rest, "--name"), frame);
+        const doc = await createDocumentFile(file, argValue(rest, "--name"), frame, argValue(rest, "--template"));
         printJson({
           path: resolveRealPath(file),
           id: doc.name,
@@ -483,6 +488,26 @@ async function main(): Promise<void> {
         printJson(summary);
         break;
       }
+      case "contact-sheet": {
+        const valueFlags = new Set(["--out", "--frames", "--size", "--columns", "--asset-root"]);
+        const files = rest.filter(
+          (item, index) => !item.startsWith("--") && !(index > 0 && valueFlags.has(rest[index - 1])),
+        );
+        const out = argValue(rest, "--out");
+        if (files.length === 0 || !out) fail("contact-sheet requires <file...> --out <png>");
+        const columns = argValue(rest, "--columns");
+        const { png: _png, ...summary } = await contactSheetOp(files[0], {
+          paths: files.slice(1),
+          frameIds: argValue(rest, "--frames")?.split(",").map((part) => part.trim()).filter(Boolean),
+          cellSize: argValue(rest, "--size"),
+          columns: columns === undefined ? undefined : Number(columns),
+          grayscale: flag(rest, "--gray"),
+          outPath: out,
+          assetRoots: argValues(rest, "--asset-root"),
+        });
+        printJson(summary);
+        break;
+      }
       case "export-png": {
         const file = rest[0];
         const out = argValue(rest, "--out");
@@ -494,6 +519,7 @@ async function main(): Promise<void> {
             frameId: argValue(rest, "--frame"),
             ids: argValue(rest, "--ids")?.split(",").map((part) => part.trim()).filter(Boolean),
             size: argValue(rest, "--size") ?? undefined,
+            preset: argValue(rest, "--preset"),
             transparent: flag(rest, "--transparent"),
             assetRoots: argValues(rest, "--asset-root"),
           }),
@@ -527,6 +553,7 @@ async function main(): Promise<void> {
             outDir,
             formats,
             sizes,
+            preset: argValue(rest, "--preset"),
             frameIds: argValue(rest, "--frames")?.split(","),
             pattern: argValue(rest, "--pattern"),
             transparent: flag(rest, "--transparent"),

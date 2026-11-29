@@ -1,12 +1,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { syncDocument } from "./components.js";
-import { requireFrame } from "./document.js";
-import { prepareFrameForExport } from "./export-prepare.js";
 import { assertWritableFiles } from "./export-write.js";
-import { loadDocumentFile, resolveDocumentPath } from "./io.js";
+import { frameWarnings, loadPreparedFrame } from "./frame-warnings.js";
+import { resolveDocumentPath } from "./io.js";
 import { exportFramePngResult, rasterizeSvg } from "./png.js";
-import { exportWarnings } from "./text-warnings.js";
 import { escapeXml } from "./xml.js";
 import type { DesignWarning } from "./types.js";
 
@@ -33,60 +30,81 @@ export interface ReviewResult {
   outPath?: string;
 }
 
-const PAD = 24;
-const GAP = 24;
-const LABEL = 22;
+export const SHEET_PAD = 24;
+export const SHEET_GAP = 24;
+export const SHEET_LABEL = 22;
+
+export interface SheetTile {
+  png: Buffer;
+  width: number;
+  height: number;
+  gray: boolean;
+}
+
+export function sheetLabelSvg(text: string, x: number, y: number): string {
+  return `<text x="${x}" y="${y}" font-family="sans-serif" font-size="13" fill="#d8d8d8">${escapeXml(text)}</text>`;
+}
+
+/** Image with a thin border; gray tiles use the backdrop's saturate filter. */
+export function sheetImageSvg(tile: SheetTile, x: number, y: number): string {
+  const href = `data:image/png;base64,${tile.png.toString("base64")}`;
+  const filter = tile.gray ? ` filter="url(#gray)"` : "";
+  return (
+    `<image href="${href}" x="${x}" y="${y}" width="${tile.width}" height="${tile.height}"${filter}/>` +
+    `<rect x="${x - 0.5}" y="${y - 0.5}" width="${tile.width + 1}" height="${tile.height + 1}" fill="none" stroke="#555555"/>`
+  );
+}
+
+/** Rasterize tiles on the neutral dark backdrop shared by review and contact sheets. */
+export function rasterizeSheet(parts: string[], width: number, height: number): Buffer {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><filter id="gray" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/></filter></defs><rect width="${width}" height="${height}" fill="#2b2b2b"/>${parts.join("")}</svg>`;
+  return rasterizeSvg(svg, 1);
+}
+
+/** Write a sheet PNG. Overwrites unless overwrite is false. Returns the resolved path. */
+export async function writeSheetPng(outPath: string, png: Buffer, overwrite?: boolean): Promise<string> {
+  const resolved = resolveDocumentPath(outPath);
+  await assertWritableFiles([resolved], overwrite !== false);
+  await mkdir(path.dirname(resolved), { recursive: true });
+  await writeFile(resolved, png);
+  return resolved;
+}
 
 /**
  * One PNG with the frame rendered at several small sizes side by side (plus a grayscale copy),
  * on a neutral dark backdrop, so the agent can judge readability at thumbnail scale in one look.
  */
 export async function exportReviewOp(filePath: string, options: ReviewOptions = {}): Promise<ReviewResult> {
-  const resolved = resolveDocumentPath(filePath);
-  const doc = syncDocument(await loadDocumentFile(resolved));
-  const source = requireFrame(doc, options.frameId);
-  const { frame, fontFiles } = await prepareFrameForExport(source, resolved, options.assetRoots);
+  const { frame, fontFiles, frameId } = await loadPreparedFrame(filePath, options.frameId, options.assetRoots);
   const sizes = options.sizes?.length ? options.sizes : DEFAULT_REVIEW_SIZES;
-  const renders = sizes.map((size) => {
+  const renders: Array<SheetTile & { label: string; spec: string }> = sizes.map((size) => {
     const result = exportFramePngResult(frame, { size, fontFiles });
-    return { label: `${result.size.spec} · ${result.size.width}×${result.size.height}`, png: result.png, ...result.size, gray: false };
+    const { width, height, spec } = result.size;
+    return { label: `${spec} · ${width}×${height}`, png: result.png, width, height, spec, gray: false };
   });
   if (options.grayscale !== false && renders.length > 0) {
     const middle = renders[Math.floor(renders.length / 2)];
     renders.push({ ...middle, label: `${middle.spec} gray`, gray: true });
   }
   const tallest = Math.max(...renders.map((item) => item.height));
-  let x = PAD;
+  let x = SHEET_PAD;
   const parts: string[] = [];
   for (const item of renders) {
-    const y = PAD + LABEL + (tallest - item.height);
-    const href = `data:image/png;base64,${item.png.toString("base64")}`;
-    const filter = item.gray ? ` filter="url(#gray)"` : "";
-    parts.push(
-      `<text x="${x}" y="${PAD + 14}" font-family="sans-serif" font-size="13" fill="#d8d8d8">${escapeXml(item.label)}</text>`,
-      `<image href="${href}" x="${x}" y="${y}" width="${item.width}" height="${item.height}"${filter}/>`,
-      `<rect x="${x - 0.5}" y="${y - 0.5}" width="${item.width + 1}" height="${item.height + 1}" fill="none" stroke="#555555"/>`,
-    );
-    x += item.width + GAP;
+    const y = SHEET_PAD + SHEET_LABEL + (tallest - item.height);
+    parts.push(sheetLabelSvg(item.label, x, SHEET_PAD + 14), sheetImageSvg(item, x, y));
+    x += item.width + SHEET_GAP;
   }
-  const width = Math.max(1, Math.round(x - GAP + PAD));
-  const height = Math.round(PAD * 2 + LABEL + tallest);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><filter id="gray" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/></filter></defs><rect width="${width}" height="${height}" fill="#2b2b2b"/>${parts.join("")}</svg>`;
-  const png = rasterizeSvg(svg, 1);
-  let outPath: string | undefined;
-  if (options.outPath) {
-    outPath = resolveDocumentPath(options.outPath);
-    await assertWritableFiles([outPath], options.overwrite !== false);
-    await mkdir(path.dirname(outPath), { recursive: true });
-    await writeFile(outPath, png);
-  }
+  const width = Math.max(1, Math.round(x - SHEET_GAP + SHEET_PAD));
+  const height = Math.round(SHEET_PAD * 2 + SHEET_LABEL + tallest);
+  const png = rasterizeSheet(parts, width, height);
+  const outPath = options.outPath ? await writeSheetPng(options.outPath, png, options.overwrite) : undefined;
   return {
     png,
     width,
     height,
-    frameId: source.id,
+    frameId,
     items: renders.map((item) => ({ label: item.label, width: item.width, height: item.height })),
-    warnings: exportWarnings(frame, fontFiles),
+    warnings: frameWarnings(frame, fontFiles),
     outPath,
   };
 }

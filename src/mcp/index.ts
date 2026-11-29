@@ -3,7 +3,9 @@ import { McpServer, type ToolCallback } from "@modelcontextprotocol/sdk/server/m
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { TOOL_NAME, TOOL_VERSION } from "../constants.js";
+import { contactSheetOp } from "../core/contact-sheet.js";
 import { unknownKeysMessage } from "../core/keys.js";
+import { downscalePng } from "../core/png.js";
 import {
   addFrameOp,
   addNodesOp,
@@ -12,7 +14,7 @@ import {
   deleteNodesOp,
   duplicateNodesOp,
   exportAllOp,
-  exportPngOp,
+  exportPngWithImageOp,
   exportSvgOp,
   alignNodesOp,
   distributeNodesOp,
@@ -49,6 +51,13 @@ import { HELP_TOPICS, helpTopic } from "./help.js";
 function ok(value: unknown) {
   return { content: [{ type: "text" as const, text: toMcpJson(value) }] };
 }
+
+function imageBlock(png: Buffer) {
+  return { type: "image" as const, data: png.toString("base64"), mimeType: "image/png" };
+}
+
+/** Width of the preview image export_png returns next to its JSON. */
+const EXPORT_PREVIEW_WIDTH = 256;
 
 function fail(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
@@ -173,11 +182,12 @@ registerTool(
       path: z.string(),
       name: z.string().optional(),
       frame: z.union([frameInputShape, z.literal(false)]).optional(),
+      template: z.string().optional(),
     },
   },
-  async ({ path: filePath, name, frame }) => {
+  async ({ path: filePath, name, frame, template }) => {
     try {
-      const doc = await createDocumentFile(filePath, name, frame as FrameInput | false | undefined);
+      const doc = await createDocumentFile(filePath, name, frame as FrameInput | false | undefined, template);
       return ok({
         path: filePath,
         name: doc.name,
@@ -575,13 +585,20 @@ registerTool(
       frameId: z.string().optional(),
       ids: z.array(z.string()).optional(),
       size: z.string().optional(),
+      preset: z.string().optional(),
       transparent: z.boolean().optional(),
       assetRoots: z.array(z.string()).optional(),
     },
   },
-  async ({ path: filePath, outPath, frameId, ids, size, transparent, assetRoots }) => {
+  async ({ path: filePath, outPath, frameId, ids, size, preset, transparent, assetRoots }) => {
     try {
-      return ok(await exportPngOp(filePath, outPath, { frameId, ids, size, transparent, assetRoots }));
+      const { png, ...summary } = await exportPngWithImageOp(filePath, outPath, { frameId, ids, size, preset, transparent, assetRoots });
+      return {
+        content: [
+          { type: "text" as const, text: toMcpJson(summary) },
+          imageBlock(downscalePng(png, summary.width, summary.height, EXPORT_PREVIEW_WIDTH)),
+        ],
+      };
     } catch (error) {
       return fail(error);
     }
@@ -621,16 +638,17 @@ registerTool(
       outDir: z.string(),
       formats: z.array(z.enum(["png", "svg"])).optional(),
       sizes: z.array(z.string()).optional(),
+      preset: z.string().optional(),
       frameIds: z.array(z.string()).optional(),
       pattern: z.string().optional(),
       transparent: z.boolean().optional(),
       assetRoots: z.array(z.string()).optional(),
     },
   },
-  async ({ path: filePath, outDir, formats, sizes, frameIds, pattern, transparent, assetRoots }) => {
+  async ({ path: filePath, outDir, formats, sizes, preset, frameIds, pattern, transparent, assetRoots }) => {
     try {
       return ok(
-        await exportAllOp(filePath, { outDir, formats, sizes, frameIds, pattern, transparent, assetRoots }),
+        await exportAllOp(filePath, { outDir, formats, sizes, preset, frameIds, pattern, transparent, assetRoots }),
       );
     } catch (error) {
       return fail(error);
@@ -658,7 +676,7 @@ registerTool(
       const { png, ...summary } = result;
       return {
         content: [
-          { type: "image" as const, data: png.toString("base64"), mimeType: "image/png" },
+          imageBlock(png),
           { type: "text" as const, text: toMcpJson(summary) },
         ],
       };
@@ -736,6 +754,38 @@ registerTool(
   async ({ paths, ...options }) => {
     try {
       return ok(await checkSet({ files: paths, ...options }));
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+registerTool(
+  "contact_sheet",
+  {
+    title: "Contact sheet",
+    description: TOOL_DESCRIPTIONS.contact_sheet,
+    inputSchema: {
+      path: z.string(),
+      paths: z.array(z.string()).optional(),
+      frameIds: z.array(z.string()).optional(),
+      cellSize: z.string().optional(),
+      columns: z.number().int().min(1).optional(),
+      grayscale: z.boolean().optional(),
+      outPath: z.string().optional(),
+      assetRoots: z.array(z.string()).optional(),
+    },
+  },
+  async ({ path: filePath, ...options }) => {
+    try {
+      const { png, width, height, items, outPath } = await contactSheetOp(filePath, options);
+      const summary = {
+        width,
+        height,
+        items: items.map(({ file, frameId, name, warnings, error }) => ({ file, frameId, name, warnings, error })),
+        outPath,
+      };
+      return { content: [imageBlock(png), { type: "text" as const, text: toMcpJson(summary) }] };
     } catch (error) {
       return fail(error);
     }

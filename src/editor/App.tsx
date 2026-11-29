@@ -33,6 +33,7 @@ import {
 import { DocumentHistory } from "../core/history";
 import { styleUsage } from "../core/style";
 import { frameInnerSvg } from "../core/svg";
+import { showsSafeAreaByDefault } from "../core/templates";
 import type { AddNodeInput, BooleanOp, DesignDocument, DesignNode, Frame } from "../core/types";
 import {
   documentDialog,
@@ -66,6 +67,7 @@ import {
   type HoverTarget,
 } from "./cursor";
 import { ExportDialog } from "./ExportDialog";
+import { FrameWarnings } from "./FrameWarnings";
 import {
   boxFromPoints,
   hashString,
@@ -78,6 +80,8 @@ import { COPY } from "./copy";
 import { LayerPanel } from "./LayerPanel";
 import { PropertyPanel, type VectorizePanelOptions } from "./PropertyPanel";
 import { StyleSection } from "./StyleSection";
+import { TemplatePicker } from "./TemplatePicker";
+import { useFrameWarnings } from "./useFrameWarnings";
 import { Toolbar } from "./Toolbar";
 
 const BOOLEAN_ACTIONS: Partial<Record<ContextMenuActionId, BooleanOp>> = {
@@ -151,6 +155,8 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string>(COPY.ready);
   const [exportOpen, setExportOpen] = useState(false);
+  const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
+  const [safeAreaChoice, setSafeAreaChoice] = useState<boolean | null>(null);
   const [exportTarget, setExportTarget] = useState<"frame" | "selection">("frame");
   const [vectorizing, setVectorizing] = useState(false);
   const [vectorizeOpts, setVectorizeOpts] = useState<VectorizePanelOptions | null>(null);
@@ -199,6 +205,7 @@ export function App() {
     ? (selectedFrameId ? findFrame(doc, selectedFrameId) : undefined) ?? firstFrame(doc)
     : null;
   const frames = doc ? listFrames(doc).map((item) => item.frame) : [];
+  const warnings = useFrameWarnings(filePath, frame?.id ?? null, doc, dirty);
   const selectedItems: SelectedItem[] = useMemo(() => {
     if (!doc) return [];
     return selectedIds.flatMap((id) => {
@@ -363,14 +370,18 @@ export function App() {
     return save(doc);
   }, [conflict, dirty, doc, filePath, save]);
 
+  const closeTemplatePicker = useCallback(() => setTemplatePickerOpen(false), []);
+
   const runDocumentDialog = useCallback(
-    async (action: "new" | "open" | { recent: string }) => {
+    async (action: "open" | { template: string } | { recent: string }) => {
       if (!(await flushPending())) return;
       try {
         const result =
-          typeof action === "string"
-            ? await documentDialog(action, filePath ?? undefined)
-            : await documentDialog("open-recent", action.recent);
+          action === "open"
+            ? await documentDialog("open", filePath ?? undefined)
+            : "template" in action
+              ? await documentDialog("new", filePath ?? undefined, action.template)
+              : await documentDialog("open-recent", action.recent);
         if (result.status === "cancel") return;
         if (result.status === "unsupported") {
           setError(COPY.needFileDialog);
@@ -626,7 +637,7 @@ export function App() {
     }
     if (meta && event.key.toLowerCase() === "n") {
       event.preventDefault();
-      void runDocumentDialog("new");
+      setTemplatePickerOpen(true);
       return;
     }
     if (meta && event.key.toLowerCase() === "o") {
@@ -983,15 +994,28 @@ export function App() {
     setTool("select");
   };
 
+  const templatePicker = templatePickerOpen ? (
+    <TemplatePicker
+      onChoose={(template) => {
+        setTemplatePickerOpen(false);
+        void runDocumentDialog({ template });
+      }}
+      onCancel={closeTemplatePicker}
+    />
+  ) : null;
+
   if (!filePath || (error && !doc)) {
     return (
-      <StartScreen
-        recent={recent}
-        error={error}
-        onNew={() => void runDocumentDialog("new")}
-        onOpen={() => void runDocumentDialog("open")}
-        onOpenRecent={(path) => void runDocumentDialog({ recent: path })}
-      />
+      <>
+        <StartScreen
+          recent={recent}
+          error={error}
+          onNew={() => setTemplatePickerOpen(true)}
+          onOpen={() => void runDocumentDialog("open")}
+          onOpenRecent={(path) => void runDocumentDialog({ recent: path })}
+        />
+        {templatePicker}
+      </>
     );
   }
 
@@ -1003,6 +1027,8 @@ export function App() {
     return <div className="start">{COPY.noFrames}</div>;
   }
 
+  const safeArea = safeAreaChoice ?? showsSafeAreaByDefault(frame);
+
   return (
     <div className={`app ${preview ? "preview" : ""}`}>
       {preview ? null : (
@@ -1013,7 +1039,7 @@ export function App() {
           canUndo={history.canUndo}
           canRedo={history.canRedo}
           onTool={setTool}
-          onNew={() => void runDocumentDialog("new")}
+          onNew={() => setTemplatePickerOpen(true)}
           onOpen={() => void runDocumentDialog("open")}
           onOpenRecent={(path) => void runDocumentDialog({ recent: path })}
           onUndo={() => {
@@ -1045,6 +1071,8 @@ export function App() {
             setExportTarget("frame");
             setExportOpen(true);
           }}
+          safeArea={safeArea}
+          onToggleSafeArea={() => setSafeAreaChoice(!safeArea)}
         />
       )}
       <div className="workspace" onContextMenu={preview ? undefined : onWorkspaceContextMenu}>
@@ -1104,6 +1132,7 @@ export function App() {
           cursor={cursor}
           draftBox={draftBox}
           pathDraft={pathVertices}
+          safeArea={safeArea}
           editingText={editingText}
           onViewportPointerDown={onPointerDown}
           onViewportPointerMove={onPointerMove}
@@ -1138,6 +1167,9 @@ export function App() {
             vectorizeStats={vectorizeStats}
             onChange={(id, patch) => commit(updateNodes(doc, [{ id, patch }]))}
             onDetachInstance={(id) => commit(detachInstance(doc, id))}
+            warnings={
+              <FrameWarnings warnings={warnings} onSelect={(id) => setSelectedIds([id])} testId="panel-warnings" />
+            }
             instanceMasterName={
               (() => {
                 const panelNode = selectedItems[0]?.node;
@@ -1237,6 +1269,11 @@ export function App() {
           selectedIds={selectedIds}
           initialTarget={exportTarget}
           onClose={() => setExportOpen(false)}
+          warnings={warnings}
+          onSelectWarning={(id) => {
+            setExportOpen(false);
+            setSelectedIds([id]);
+          }}
           onExported={(outPath) => {
             setExportOpen(false);
             setStatus(COPY.exported(outPath));
@@ -1244,6 +1281,7 @@ export function App() {
           onError={setError}
         />
       ) : null}
+      {templatePicker}
       {contextMenu && !preview ? (
         <ContextMenu
           x={contextMenu.x}

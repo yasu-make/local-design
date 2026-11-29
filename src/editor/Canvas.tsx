@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import { ancestorTransformAttr, nodeTransformAttr } from "../core/document";
+import { SAFE_AREA_INSET } from "../core/safe-area";
 import type { DesignNode, Frame } from "../core/types";
 import { frameInnerSvg } from "../core/svg";
 import { clientToFrame, pathVerticesToD, type PathVertex, type Point } from "./geometry";
@@ -26,6 +27,7 @@ interface Props {
   cursor: string;
   draftBox: DraftBox | null;
   pathDraft: PathVertex[] | null;
+  safeArea: boolean;
   editingText: { id: string; value: string } | null;
   onViewportPointerDown: (event: React.PointerEvent<HTMLDivElement>) => void;
   onViewportPointerMove: (event: React.PointerEvent<HTMLDivElement>) => void;
@@ -51,6 +53,7 @@ export function Canvas({
   cursor,
   draftBox,
   pathDraft,
+  safeArea,
   editingText,
   onViewportPointerDown,
   onViewportPointerMove,
@@ -128,6 +131,18 @@ export function Canvas({
           height={frame.height}
           viewBox={`0 0 ${frame.width} ${frame.height}`}
         >
+          {safeArea ? (
+            <rect
+              className="safe-area-guide"
+              data-testid="safe-area-guide"
+              x={frame.width * SAFE_AREA_INSET}
+              y={frame.height * SAFE_AREA_INSET}
+              width={frame.width * (1 - 2 * SAFE_AREA_INSET)}
+              height={frame.height * (1 - 2 * SAFE_AREA_INSET)}
+              strokeWidth={1 / zoom}
+              strokeDasharray={`${4 / zoom} ${4 / zoom}`}
+            />
+          ) : null}
           {selected.map(({ node, ancestors }) => {
             const wrap = [ancestorTransformAttr(ancestors), nodeTransformAttr(node)].filter(Boolean).join(" ");
             const handleSize = 7 / zoom;
