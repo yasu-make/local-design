@@ -237,7 +237,7 @@ export async function checkSet(options: SetCheckOptions): Promise<SetCheckResult
   const palette = [...new Set([...tokens, ...extra].map(toHexRgb))];
   const notes: string[] = [];
   const stats: SetCheckResult["stats"] = {};
-  let outliers: SetOutlier[] = [];
+  const outliers: SetOutlier[] = [];
   if (palette.length === 0) {
     notes.push("Palette is empty (no color tokens, no palette option): off_palette skipped. stats.colors lists the most used colors.");
     stats.colors = colorStats(items);
@@ -245,10 +245,10 @@ export async function checkSet(options: SetCheckOptions): Promise<SetCheckResult
   if (items.length < 2) {
     notes.push(`Need at least 2 frames to compare; found ${items.length}.`);
   } else {
-    if (palette.length) outliers = checkColors(items, palette, options.colorTolerance ?? 12);
+    if (palette.length) outliers.push(...checkColors(items, palette, options.colorTolerance ?? 12));
     const outlines = checkOutlines(items, options.outlineTolerance ?? 0.25, options.outlineMinPx ?? 2);
     const silhouettes = checkSilhouettes(items, options.silhouetteTolerance ?? 0.15);
-    outliers = [...outliers, ...outlines.outliers, ...silhouettes.outliers];
+    outliers.push(...outlines.outliers, ...silhouettes.outliers);
     if (outlines.median === undefined) notes.push("Fewer than 2 outline or stroke widths: outline_width skipped.");
     else stats.outlineMedian = outlines.median;
     if (silhouettes.median === undefined) notes.push("Fewer than 2 frames with content: silhouette_size skipped.");

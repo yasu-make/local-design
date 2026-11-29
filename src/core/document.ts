@@ -36,7 +36,7 @@ import type {
 import { textMetricsKey, textMetricsOrEstimate } from "./text-layout.js";
 import { shapePathD } from "./shapes.js";
 import { detachInstanceNode, syncDocument } from "./components.js";
-import { applyStylePatch, bindingsFromInput, patchedUse, resolveStyle } from "./style.js";
+import { applyStylePatch, cleanUse, patchedUse, resolveStyle } from "./style.js";
 
 /** width/height of a text node follow its ink box (measured, or estimated until resvg measures it). */
 function withEstimatedTextSize(node: TextNode): TextNode {
@@ -305,7 +305,7 @@ function appearanceFromInput(input: AddNodeInput) {
     role: input.role,
     blendMode: input.blendMode,
     adjust: input.adjust ?? undefined,
-    use: bindingsFromInput(input.use),
+    use: cleanUse(input.use),
   };
 }
 

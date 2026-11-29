@@ -48,6 +48,10 @@ export function StyleSection({ style, usage, node, onStyleChange, onBind }: Prop
     outline: outlines.map(([key]) => key),
     glow: glows.map(([key]) => key),
   };
+  const otherTokens = [
+    ...outlines.map(([key, value]) => ({ kind: "outlines" as const, key, text: `${value.width}px ${value.color}` })),
+    ...glows.map(([key, value]) => ({ kind: "glows" as const, key, text: `${value.blur}px ${value.color}` })),
+  ];
   const count = (kind: keyof StyleUsage, key: string) => usage[kind][key]?.length ?? 0;
   // Only offer kinds that have tokens (or that the node is already bound to).
   const bindings = node ? bindable(node).filter((key) => options[key].length || node.use?.[key]) : [];
@@ -55,7 +59,7 @@ export function StyleSection({ style, usage, node, onStyleChange, onBind }: Prop
     <section className="prop-section" data-testid="style-section">
       <h3>{COPY.style}</h3>
       <div className="prop-stack">
-        {colors.length + outlines.length + glows.length === 0 ? <p className="hint">{COPY.styleEmpty}</p> : null}
+        {colors.length + otherTokens.length === 0 ? <p className="hint">{COPY.styleEmpty}</p> : null}
         {colors.map(([key, value]) => (
           <div className="style-token color-field" key={key} data-testid={`style-token-${key}`}>
             <input
@@ -72,8 +76,7 @@ export function StyleSection({ style, usage, node, onStyleChange, onBind }: Prop
             </span>
           </div>
         ))}
-        {[...outlines.map(([key, value]) => ["outlines", key, `${value.width}px ${value.color}`] as const),
-          ...glows.map(([key, value]) => ["glows", key, `${value.blur}px ${value.color}`] as const)].map(([kind, key, text]) => (
+        {otherTokens.map(({ kind, key, text }) => (
           <div className="style-token" key={`${kind}-${key}`} data-testid={`style-token-${key}`}>
             <span className="style-token-name">{key}</span>
             <span className="style-token-value">{text}</span>

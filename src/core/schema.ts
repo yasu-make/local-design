@@ -5,7 +5,7 @@ import type { DesignDocument, DesignNode, Paint } from "./types.js";
 export const HEX_COLOR = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const hexColor = z.string().regex(HEX_COLOR, "color must be #RGB, #RRGGBB, or #RRGGBBAA");
 
-export const TOKEN_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
+const TOKEN_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
 /** Valid by the pattern but also properties of plain objects or functions. */
 const RESERVED_TOKEN_NAMES = new Set(["constructor", "prototype"]);
 export const MAX_TOKENS = 256;

@@ -73,7 +73,7 @@ const EFFECT_KEYS = ["type", "x", "y", "blur", "spread", "color", "opacity", "wi
 const OUTLINE_KEYS = ["stroke", "strokeWidth", "strokeLineJoin", "detail", "detailWidth"] as const;
 const FRAME_PATCH_KEYS = ["name", "x", "y", "width", "height", "fill", "adjust", "vignette"] as const;
 const USE_KEYS = ["fill", "stroke", "outline", "glow"] as const;
-const STYLE_KINDS = ["colors", "outlines", "glows"] as const;
+export const STYLE_KINDS =["colors", "outlines", "glows"] as const;
 const OUTLINE_TOKEN_KEYS = ["width", "color"] as const;
 const GLOW_TOKEN_KEYS = ["color", "blur", "spread", "opacity"] as const;
 

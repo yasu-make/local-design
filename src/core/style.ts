@@ -1,4 +1,4 @@
-import { assertStylePatchKeys } from "./keys.js";
+import { assertStylePatchKeys, STYLE_KINDS } from "./keys.js";
 import { glowTokenSchema, HEX_COLOR, MAX_TOKENS, outlineTokenSchema, tokenNameIssue } from "./schema.js";
 import type {
   DesignDocument,
@@ -41,18 +41,15 @@ function bindingIssue(node: DesignNode, use: StyleUse): string | null {
   return null;
 }
 
-function cleanUse(use: StyleUsePatch): StyleUse | undefined {
+/** Bindings with null keys dropped; undefined when none are left. */
+export function cleanUse(use: StyleUsePatch | null | undefined): StyleUse | undefined {
+  if (!use) return undefined;
   const out: StyleUse = {};
   for (const key of ["fill", "stroke", "outline", "glow"] as const) {
     const name = use[key];
     if (typeof name === "string") out[key] = name;
   }
   return Object.keys(out).length ? out : undefined;
-}
-
-/** Bindings for a new node from add_nodes input. */
-export function bindingsFromInput(use: StyleUsePatch | null | undefined): StyleUse | undefined {
-  return use ? cleanUse(use) : undefined;
 }
 
 /**
@@ -133,11 +130,10 @@ function applyBindings(node: DesignNode, style: StyleTokens, missing: MissingTok
   }
   if (use.outline) {
     const outline = token(style.outlines, use.outline);
-    const color = outline ? resolveColorRef(style, outline.color, node.id, missing) : null;
     if (!outline) missing.add("outlines", use.outline, node.id);
-    else if (color && node.type === "group") {
-      node.outline = { ...node.outline, stroke: color, strokeWidth: outline.width };
-    } else if (color) {
+    const color = outline && resolveColorRef(style, outline.color, node.id, missing);
+    if (color && node.type === "group") node.outline = { ...node.outline, stroke: color, strokeWidth: outline.width };
+    else if (color) {
       target.stroke = color;
       target.strokeWidth = outline.width;
     }
@@ -152,6 +148,13 @@ function applyBindings(node: DesignNode, style: StyleTokens, missing: MissingTok
       node.effects = effects;
     }
   }
+}
+
+/** The color each outline and glow token refers to, labeled like `outline "line"`. */
+function tokenColorRefs(style: StyleTokens): Array<{ label: string; color: string }> {
+  return (["outlines", "glows"] as const).flatMap((kind) =>
+    Object.entries(style[kind] ?? {}).map(([name, value]) => ({ label: `${KIND_LABEL[kind]} "${name}"`, color: value.color })),
+  );
 }
 
 function resolvedKey(node: DesignNode): string {
@@ -171,11 +174,7 @@ export function resolveStyle(doc: DesignDocument): string[] {
   if (!bound.length && !doc.style) return [];
   const style = doc.style ?? {};
   const missing = new MissingTokens();
-  for (const kind of ["outlines", "glows"] as const) {
-    for (const [name, value] of Object.entries(style[kind] ?? {})) {
-      resolveColorRef(style, value.color, `${KIND_LABEL[kind]} "${name}"`, missing);
-    }
-  }
+  for (const { label, color } of tokenColorRefs(style)) resolveColorRef(style, color, label, missing);
   const changed: string[] = [];
   for (const node of bound) {
     const issue = bindingIssue(node, node.use!);
@@ -229,17 +228,6 @@ function assertTokenValue(kind: StyleKind, name: string, value: unknown): void {
   }
 }
 
-/** Token-to-token references: outline and glow tokens that name a color token. */
-function colorUsersInTokens(style: StyleTokens, color: string): string[] {
-  const users: string[] = [];
-  for (const kind of ["outlines", "glows"] as const) {
-    for (const [name, value] of Object.entries(style[kind] ?? {})) {
-      if (value.color === color) users.push(`${KIND_LABEL[kind]} "${name}"`);
-    }
-  }
-  return users;
-}
-
 /**
  * Merge a token patch into doc.style in place (null deletes). Deleting a token that nodes or
  * other tokens still use throws and lists them. Empty kinds and an empty style are removed.
@@ -248,7 +236,7 @@ export function applyStylePatch(doc: DesignDocument, patch: StylePatch): void {
   assertStylePatchKeys(patch as Record<string, unknown>);
   const style: StyleTokens = structuredClone(doc.style ?? {});
   const deleted: Array<[StyleKind, string]> = [];
-  for (const kind of ["colors", "outlines", "glows"] as const) {
+  for (const kind of STYLE_KINDS) {
     const changes = patch[kind];
     if (!changes) continue;
     const tokens: Record<string, unknown> = (style[kind] ??= {});
@@ -269,7 +257,8 @@ export function applyStylePatch(doc: DesignDocument, patch: StylePatch): void {
   if (deleted.length) {
     const usage = styleUsage(doc);
     const blocked = deleted.flatMap(([kind, name]) => {
-      const users = [...(usage[kind][name] ?? []), ...(kind === "colors" ? colorUsersInTokens(style, name) : [])];
+      const viaTokens = kind === "colors" ? tokenColorRefs(style).filter((ref) => ref.color === name) : [];
+      const users = [...(usage[kind][name] ?? []), ...viaTokens.map((ref) => ref.label)];
       return users.length ? [`${KIND_LABEL[kind]} "${name}" is used by ${users.join(", ")}`] : [];
     });
     if (blocked.length) throw new Error(`Cannot delete style tokens: ${blocked.join("; ")}. Unbind them first.`);

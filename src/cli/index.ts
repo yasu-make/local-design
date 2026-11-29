@@ -29,6 +29,7 @@ import {
   updateNodesOp,
   vectorizeImageOp,
 } from "../core/ops.js";
+import { STYLE_KINDS } from "../core/keys.js";
 import { resolveRealPath } from "../core/paths.js";
 import { toMcpJson } from "../core/serialize.js";
 import { checkSet, type SetCheckResult } from "../core/set-check.js";
@@ -676,7 +677,7 @@ async function stylePatchFromFlags(file: string, args: string[]): Promise<StyleP
   if (deletions.length) {
     const style = (await openDocumentFile(file)).style ?? {};
     for (const name of deletions) {
-      const kinds = (["colors", "outlines", "glows"] as const).filter((kind) => Object.hasOwn(style[kind] ?? {}, name));
+      const kinds = STYLE_KINDS.filter((kind) => Object.hasOwn(style[kind] ?? {}, name));
       if (!kinds.length) fail(`No style token named ${JSON.stringify(name)}`);
       for (const kind of kinds) patch[kind][name] = null;
     }

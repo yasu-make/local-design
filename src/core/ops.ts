@@ -36,6 +36,7 @@ import { DEFAULT_EXPORT_SIZE, resolveExportSize } from "./export-size.js";
 import { assertWritableFiles } from "./export-write.js";
 import { prepareFrameForExport } from "./export-prepare.js";
 import { syncDocument } from "./components.js";
+import { STYLE_KINDS } from "./keys.js";
 import { styleUsage } from "./style.js";
 import { documentFontFiles, refreshDocumentTextMetrics } from "./text-measure.js";
 import { loadDocumentFile, resolveDocumentPath, saveDocumentFile } from "./io.js";
@@ -117,10 +118,9 @@ export async function getStyleOp(filePath: string) {
   const doc = await openDocumentFile(filePath);
   const style = doc.style ?? {};
   const usage = styleUsage(doc);
-  const kinds = ["colors", "outlines", "glows"] as const;
   const out: Record<string, Record<string, unknown>> = {};
   const missing: Record<string, Record<string, string[]>> = {};
-  for (const kind of kinds) {
+  for (const kind of STYLE_KINDS) {
     const tokens: Record<string, unknown> = style[kind] ?? {};
     out[kind] = Object.fromEntries(
       Object.entries(tokens).map(([name, value]) => [
