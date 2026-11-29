@@ -10,6 +10,7 @@ import {
   resolveWorkspaceRoot,
 } from "./app.js";
 import { parseServerArgs } from "./args.js";
+import { openBrowser } from "./open-browser.js";
 
 const args = parseServerArgs();
 const config = {
@@ -49,12 +50,5 @@ app.use(vite.middlewares);
 httpServer.listen(args.port, args.host, () => {
   const url = `http://${args.host}:${args.port}${args.file ? `/?file=${encodeURIComponent(resolveRealPath(args.file))}` : ""}`;
   process.stderr.write(`Started local-design: ${url}\n`);
-  if (args.openBrowser) {
-    const start = process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
-    import("node:child_process")
-      .then(({ spawn }) => {
-        spawn(start, [url], { stdio: "ignore", detached: true }).unref();
-      })
-      .catch(() => undefined);
-  }
+  if (args.openBrowser) openBrowser(url);
 });
