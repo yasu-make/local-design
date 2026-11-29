@@ -161,6 +161,9 @@ describe("contactSheetOp", () => {
     await expect(contactSheetOp(small, { cellSize: "2048w" })).rejects.toThrow(/exceeds 1024px/);
     await expect(contactSheetOp(small, { cellSize: "1024w", columns: 1, paths: [small, small, small, small, small, small], grayscale: true })).rejects.toThrow(/too large/);
     await expect(contactSheetOp(small, { columns: 0 })).rejects.toThrow(/columns/);
+    const tooManyIds = Array.from({ length: CONTACT_MAX_CELLS + 1 }, (_, index) => `f${index}`);
+    await expect(contactSheetOp(small, { frameIds: tooManyIds })).rejects.toThrow(/limited to 48/);
+    await expect(contactSheetOp(small, { paths: Array(CONTACT_MAX_CELLS).fill(small) })).rejects.toThrow(/limited to 48/);
     await expect(contactSheetOp(small, { cellSize: "nope" })).rejects.toThrow();
     await expect(contactSheetOp(path.join(path.dirname(small), "none.design.json"))).rejects.toThrow();
   });

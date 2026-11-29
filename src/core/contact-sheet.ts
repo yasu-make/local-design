@@ -74,10 +74,6 @@ interface Cell {
   png?: Buffer;
 }
 
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 function clip(label: string, width: number): string {
   const max = Math.max(4, Math.floor(width / 7));
   return label.length > max ? `${label.slice(0, max - 1)}…` : label;
@@ -129,7 +125,7 @@ async function renderCell(planned: Planned, cellSize: string, assetRoots: string
     const result = exportFramePngResult(frame, { size: cellSize, fontFiles });
     return { item: { ...base, warnings: frameWarnings(frame, fontFiles) }, png: result.png };
   } catch (error) {
-    return { item: { ...base, warnings: [], error: message(error) } };
+    return { item: { ...base, warnings: [], error: error instanceof Error ? error.message : String(error) } };
   }
 }
 
@@ -150,8 +146,8 @@ export async function contactSheetOp(filePath: string, options: ContactSheetOpti
     throw new ContactSheetError("columns must be a positive integer.");
   }
   const files = [filePath, ...(options.paths ?? [])];
-  if (files.length > CONTACT_MAX_CELLS) {
-    throw new ContactSheetError(`Contact sheet is limited to ${CONTACT_MAX_CELLS} frames; pass fewer files.`);
+  if (files.length > CONTACT_MAX_CELLS || (options.frameIds?.length ?? 0) > CONTACT_MAX_CELLS) {
+    throw new ContactSheetError(`Contact sheet is limited to ${CONTACT_MAX_CELLS} frames; pass fewer files or frameIds.`);
   }
   const planned = await planCells(files, options);
   if (planned.length === 0) throw new ContactSheetError("No frames to show.");
