@@ -80,14 +80,24 @@ function token<T>(record: Record<string, T> | undefined, name: string): T | unde
   return record && Object.hasOwn(record, name) ? record[name] : undefined;
 }
 
+/** Error messages list at most this many tokens and users each, so huge documents keep short errors. */
+const LIST_LIMIT = 10;
+
+function listSome(items: Iterable<string>, separator = ", "): string {
+  const all = [...items];
+  const shown = all.slice(0, LIST_LIMIT).join(separator);
+  return all.length > LIST_LIMIT ? `${shown}${separator}… ${all.length - LIST_LIMIT} more` : shown;
+}
+
 class MissingTokens {
-  private readonly users = new Map<string, string[]>();
+  private readonly users = new Map<string, Set<string>>();
 
   add(kind: StyleKind, name: string, user: string): void {
-    const key = `${KIND_LABEL[kind]} "${name}"`;
-    const list = this.users.get(key) ?? [];
-    if (!list.includes(user)) list.push(user);
-    this.users.set(key, list);
+    // Bindings are resolved before the document schema checks names, so cut long ones here.
+    const key = `${KIND_LABEL[kind]} "${name.slice(0, 40)}"`;
+    const set = this.users.get(key) ?? new Set<string>();
+    set.add(user);
+    this.users.set(key, set);
   }
 
   get size(): number {
@@ -95,8 +105,8 @@ class MissingTokens {
   }
 
   message(): string {
-    const parts = [...this.users].map(([key, users]) => `${key} (used by ${users.join(", ")})`);
-    return `Missing style tokens: ${parts.join("; ")}. Add them with set_style or unbind with use.`;
+    const parts = [...this.users].map(([key, users]) => `${key} (used by ${listSome(users)})`);
+    return `Missing style tokens: ${listSome(parts, "; ")}. Add them with set_style or unbind with use.`;
   }
 }
 
@@ -201,7 +211,8 @@ export function styleUsage(doc: DesignDocument): StyleUsage {
   const style = doc.style ?? {};
   const add = (kind: StyleKind, name: string, id: string) => {
     const list = (usage[kind][name] ??= []);
-    if (!list.includes(id)) list.push(id);
+    // Each node is visited once, so a repeat can only be the node just added (constant time).
+    if (list[list.length - 1] !== id) list.push(id);
   };
   eachNode(doc, (node) => {
     if (!node.use) return;
@@ -259,9 +270,9 @@ export function applyStylePatch(doc: DesignDocument, patch: StylePatch): void {
     const blocked = deleted.flatMap(([kind, name]) => {
       const viaTokens = kind === "colors" ? tokenColorRefs(style).filter((ref) => ref.color === name) : [];
       const users = [...(usage[kind][name] ?? []), ...viaTokens.map((ref) => ref.label)];
-      return users.length ? [`${KIND_LABEL[kind]} "${name}" is used by ${users.join(", ")}`] : [];
+      return users.length ? [`${KIND_LABEL[kind]} "${name}" is used by ${listSome(users)}`] : [];
     });
-    if (blocked.length) throw new Error(`Cannot delete style tokens: ${blocked.join("; ")}. Unbind them first.`);
+    if (blocked.length) throw new Error(`Cannot delete style tokens: ${listSome(blocked, "; ")}. Unbind them first.`);
   }
   if (Object.keys(style).length) doc.style = style;
   else delete doc.style;

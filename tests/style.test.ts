@@ -281,6 +281,30 @@ describe("style tokens: components and frames", () => {
 });
 
 describe("style tokens: validation and security", () => {
+  it("lists usage and missing tokens in linear time with short errors on huge documents", () => {
+    const doc = addNodes(createEmptyDocument("Big"), [{ type: "rect" }]).document;
+    const frame = firstFrame(doc);
+    const template = frame.children[0];
+    const count = 60_000;
+    // fill and stroke both name "ink": each node must still be listed once.
+    frame.children = Array.from({ length: count }, (_, index) => ({ ...template, id: `n${index}`, use: { fill: "ink", stroke: "ink" } }));
+    const usageStarted = performance.now();
+    const usage = styleUsage(doc);
+    expect(performance.now() - usageStarted).toBeLessThan(1000);
+    expect(usage.colors.ink).toHaveLength(count);
+    expect(usage.colors.ink.slice(0, 2)).toEqual(["n0", "n1"]);
+    let message = "";
+    const resolveStarted = performance.now();
+    try {
+      syncStyle(doc);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(performance.now() - resolveStarted).toBeLessThan(1000);
+    expect(message).toMatch(/^Missing style tokens: color "ink" \(used by n0, n1, .*, n9, … 59990 more\)/);
+    expect(message.length).toBeLessThan(300);
+  });
+
   it("rejects prototype-like and malformed token names", () => {
     const doc = createEmptyDocument("S");
     for (const name of ["__proto__", "constructor", "prototype", "Brand", "1st", "a b", "x".repeat(33), ""]) {
