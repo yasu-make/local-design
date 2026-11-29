@@ -1,4 +1,6 @@
 import { pathDBounds } from "./path-shape.js";
+import { firstChildIsMask } from "./group-mask.js";
+import { textInkBox } from "./text-layout.js";
 import type { DesignNode } from "./types.js";
 
 /** SVG-style 2D affine: x' = a*x + c*y + e, y' = b*x + d*y + f */
@@ -88,6 +90,7 @@ export function localContentBox(node: DesignNode): { minX: number; minY: number;
       };
     }
   }
+  if (node.type === "text") return textInkBox(node);
   if (node.type === "line") {
     return {
       minX: Math.min(node.x1, node.x2),
@@ -145,7 +148,7 @@ export function transformBox(box: Box, matrix: Affine): Box {
 export function drawnLocalBox(node: DesignNode): Box | null {
   if (!node.visible) return null;
   if (node.type === "group") {
-    if (node.clip && node.children.length > 0) {
+    if (firstChildIsMask(node)) {
       return drawnBoxInParent(node.children[0]);
     }
     const kids = node.children.filter((child) => child.visible);

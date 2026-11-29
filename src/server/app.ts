@@ -8,6 +8,7 @@ import { ExportSizeError } from "../core/export-size.js";
 import { ExportCollisionError, ExportExistsError, ExportTargetError } from "../core/export-write.js";
 import { AssetPathError, readLocalImage, resolveDocumentAssetPath } from "../core/images.js";
 import { loadDocumentFile, saveDocumentFile, serializeDocument } from "../core/io.js";
+import { documentFontFiles, refreshDocumentTextMetrics } from "../core/text-measure.js";
 import { resolveRealPath } from "../core/paths.js";
 import { exportAllOp, exportPngOp, exportSvgOp, previewPngOp, previewVectorizeOp, vectorizeImageOp } from "../core/ops.js";
 import { formatValidationError, parseDocument } from "../core/schema.js";
@@ -20,11 +21,13 @@ import {
 } from "./export-destination.js";
 import { RecentFilesStore, defaultRecentPath } from "./recent-files.js";
 import {
+  ASSET_CONTENT_SECURITY_POLICY,
   apiCredentialGuard,
   hostOriginGuard,
   jsonWriteGuard,
   requireDocumentPath,
   RequestPathError,
+  securityHeaders,
   type LocalServerConfig,
 } from "./security.js";
 
@@ -74,6 +77,7 @@ export function createLocalApp(config: LocalServerConfig): express.Express {
   config.workspaceRoot = resolveRealPath(config.workspaceRoot);
   const app = express();
   app.disable("x-powered-by");
+  app.use(securityHeaders());
   app.use(hostOriginGuard(config));
   app.use("/api", createApiRouter(config));
   return app;
@@ -142,8 +146,12 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
     try {
       const filePath = requireDocumentPath(req.body?.path ?? req.query.file, config);
       const document = parseDocument(req.body.document);
+      const measured = refreshDocumentTextMetrics(document, await documentFontFiles(filePath));
       await saveDocumentFile(filePath, document);
-      res.json({ path: filePath, revision: document.revision });
+      const textMetrics = Object.fromEntries(
+        measured.map((node) => [node.id, { metrics: node.metrics, width: node.width, height: node.height }]),
+      );
+      res.json({ path: filePath, revision: document.revision, textMetrics });
     } catch (error) {
       sendError(res, error);
     }
@@ -306,6 +314,7 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
       }
       const resolved = resolveDocumentAssetPath(src, filePath);
       const image = await readLocalImage(resolved);
+      res.setHeader("Content-Security-Policy", ASSET_CONTENT_SECURITY_POLICY);
       res.type(image.mime).send(image.bytes);
     } catch (error) {
       sendError(res, error);

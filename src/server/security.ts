@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import path from "node:path";
 import { API_TOKEN_GLOBAL, API_TOKEN_HEADER, API_TOKEN_QUERY, FILE_EXTENSION } from "../constants.js";
@@ -58,6 +58,34 @@ function requestToken(req: Request): string | undefined {
   return undefined;
 }
 
+function tokenMatches(given: string, expected: string): boolean {
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/**
+ * Headers for every response. The editor page holds the API token, so it must not be
+ * framed by another site (clickjacking), and remote images in an untrusted document
+ * must not learn the editor URL (which carries the local file path) via Referer.
+ */
+export function securityHeaders() {
+  return (_req: Request, res: Response, next: NextFunction): void => {
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    next();
+  };
+}
+
+/**
+ * Image bytes from the document folder (including SVG) are served same-origin with the
+ * editor. If one is opened as a page, it must not run script or load anything.
+ */
+export const ASSET_CONTENT_SECURITY_POLICY =
+  "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'";
+
 export function hostOriginGuard(config: LocalServerConfig) {
   return (req: Request, res: Response, next: NextFunction): void => {
     const host = (req.headers.host ?? "").toLowerCase();
@@ -81,7 +109,7 @@ export function apiCredentialGuard(config: LocalServerConfig) {
       res.status(401).json({ error: "Missing API token" });
       return;
     }
-    if (token !== config.token) {
+    if (!tokenMatches(token, config.token)) {
       res.status(403).json({ error: "Invalid API token" });
       return;
     }

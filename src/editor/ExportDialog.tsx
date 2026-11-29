@@ -87,7 +87,7 @@ export function ExportDialog({ filePath, frame, frames, selectedIds, initialTarg
     } catch (error) {
       return error instanceof ExportSizeError ? [] : [];
     }
-  }, [batch, sizesText, size, frame, frames, source]);
+  }, [batch, sizesText, size, frames, source]);
 
   useEffect(() => {
     let cancelled = false;
@@ -115,6 +115,7 @@ export function ExportDialog({ filePath, frame, frames, selectedIds, initialTarg
 
     const firstSize = batch ? sizesText.split(",")[0]?.trim() || DEFAULT_EXPORT_SIZE : size;
     const previewFrame = batch ? frames[0] ?? frame : frame;
+    let stale = false;
     const timer = window.setTimeout(() => {
       void previewExport({
         path: filePath,
@@ -124,6 +125,7 @@ export function ExportDialog({ filePath, frame, frames, selectedIds, initialTarg
         transparent,
       })
         .then((result) => {
+          if (stale) return;
           setPreviewUrl((prev) => {
             if (prev) URL.revokeObjectURL(prev);
             return URL.createObjectURL(result.blob);
@@ -131,10 +133,14 @@ export function ExportDialog({ filePath, frame, frames, selectedIds, initialTarg
           setPreviewMeta(`${result.width} x ${result.height} px · ${result.size}`);
         })
         .catch((error: unknown) => {
+          if (stale) return;
           setInlineError(error instanceof Error ? error.message : COPY.exportFailed);
         });
     }, 200);
-    return () => window.clearTimeout(timer);
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+    };
   }, [batch, sizesText, size, kind, transparent, filePath, frame, frames, target, selectedIds]);
 
   useEffect(() => {

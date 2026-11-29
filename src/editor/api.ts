@@ -1,4 +1,5 @@
 import { API_TOKEN_GLOBAL, API_TOKEN_HEADER, API_TOKEN_QUERY } from "../constants";
+import type { MeasuredText } from "../core/document";
 import type { DesignDocument } from "../core/types";
 import { COPY } from "./copy";
 
@@ -80,7 +81,8 @@ export async function documentDialog(
   return body as DocumentDialogResult;
 }
 
-export async function putDocument(file: string, document: DesignDocument): Promise<void> {
+/** Saves the document. The server measures text with resvg and returns the new sizes. */
+export async function putDocument(file: string, document: DesignDocument): Promise<Record<string, MeasuredText>> {
   const res = await fetch("/api/document", {
     method: "PUT",
     headers: apiHeaders({ "Content-Type": "application/json" }),
@@ -88,6 +90,7 @@ export async function putDocument(file: string, document: DesignDocument): Promi
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error ?? COPY.saveFailedShort);
+  return (body.textMetrics ?? {}) as Record<string, MeasuredText>;
 }
 
 export async function fetchExportDialogSupport(): Promise<{ saveFile: boolean; folder: boolean }> {

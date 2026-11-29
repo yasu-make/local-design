@@ -25,6 +25,14 @@ export type ContextMenuActionId =
   | "show"
   | "lock"
   | "unlock"
+  | "alignLeft"
+  | "alignCenter"
+  | "alignRight"
+  | "alignTop"
+  | "alignMiddle"
+  | "alignBottom"
+  | "distributeHorizontal"
+  | "distributeVertical"
   | "delete"
   | "export";
 
@@ -47,7 +55,7 @@ export interface ContextMenuState {
   modKey: "⌘" | "Ctrl";
 }
 
-type SectionId = "history" | "edit" | "boolean" | "arrange" | "transform" | "visibility" | "delete" | "export";
+type SectionId = "history" | "edit" | "boolean" | "arrange" | "align" | "transform" | "visibility" | "delete" | "export";
 
 interface MenuContext {
   nodes: DesignNode[];
@@ -57,6 +65,8 @@ interface MenuContext {
   canBringForward: boolean;
   canSendBackward: boolean;
   canBoolean: boolean;
+  /** Siblings selected together: align (2+) and distribute (3+). */
+  siblingCount: number;
   allHidden: boolean;
   allLocked: boolean;
   hasGroup: boolean;
@@ -78,6 +88,7 @@ const SECTION_ORDER: SectionId[] = [
   "edit",
   "boolean",
   "arrange",
+  "align",
   "transform",
   "visibility",
   "delete",
@@ -88,7 +99,41 @@ const SECTION_ORDER: SectionId[] = [
  * Registry of context-menu rows. Other features add an entry here (and a
  * `ContextMenuActionId`) to show a new action for the matching target.
  */
+const ALIGN_ITEMS: Array<[ContextMenuActionId, string, string]> = [
+  ["alignLeft", COPY.alignNodesLeft, "⌥A"],
+  ["alignCenter", COPY.alignNodesCenter, "⌥H"],
+  ["alignRight", COPY.alignNodesRight, "⌥D"],
+  ["alignTop", COPY.alignNodesTop, "⌥W"],
+  ["alignMiddle", COPY.alignNodesMiddle, "⌥V"],
+  ["alignBottom", COPY.alignNodesBottom, "⌥S"],
+];
+
+const ALIGN_MENU: MenuItemDef[] = [
+  ...ALIGN_ITEMS.map(([id, label, shortcut]) => ({
+    id,
+    section: "align" as const,
+    label: () => label,
+    shortcut: (ctx: MenuContext) => (ctx.modKey === "⌘" ? shortcut : `Alt+${shortcut.slice(1)}`),
+    visible: (ctx: MenuContext) => ctx.siblingCount >= 2,
+  })),
+  {
+    id: "distributeHorizontal",
+    section: "align",
+    label: () => COPY.distributeHorizontal,
+    shortcut: (ctx) => (ctx.modKey === "⌘" ? "⌥⇧H" : "Alt+Shift+H"),
+    visible: (ctx) => ctx.siblingCount >= 3,
+  },
+  {
+    id: "distributeVertical",
+    section: "align",
+    label: () => COPY.distributeVertical,
+    shortcut: (ctx) => (ctx.modKey === "⌘" ? "⌥⇧V" : "Alt+Shift+V"),
+    visible: (ctx) => ctx.siblingCount >= 3,
+  },
+];
+
 const MENU_ITEMS: MenuItemDef[] = [
+  ...ALIGN_MENU,
   {
     id: "undo",
     section: "history",
@@ -282,6 +327,7 @@ function resolveMenuContext(state: ContextMenuState): MenuContext {
     canBringForward,
     canSendBackward,
     canBoolean,
+    siblingCount: sameParent ? locations.length : 0,
     allHidden: nodes.length > 0 && nodes.every((node) => !node.visible),
     allLocked: nodes.length > 0 && nodes.every((node) => node.locked),
     hasGroup: nodes.some((node) => node.type === "group"),

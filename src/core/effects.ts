@@ -1,14 +1,6 @@
 import { floodFromColor } from "./color.js";
 import type { Effect } from "./types.js";
-
-function escapeXml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&apos;");
-}
+import { escapeXml } from "./xml.js";
 
 export function effectPad(effects: Effect[]): number {
   let pad = 0;
@@ -21,6 +13,8 @@ export function effectPad(effects: Effect[]): number {
       pad = Math.max(pad, 4);
     } else if (effect.type === "layerBlur") {
       pad = Math.max(pad, effect.blur * 3);
+    } else if (effect.type === "outerStroke") {
+      pad = Math.max(pad, effect.width);
     }
   }
   return Math.ceil(pad);
@@ -84,7 +78,7 @@ export function effectsFilterXml(
   height: number,
   paintSource = true,
 ): string | null {
-  if (!effects.length) return null;
+  if (!effects.some((effect) => effect.type !== "outerStroke")) return null;
   const pad = effectPad(effects);
   const region = filterRegion(width, height, pad);
   const parts: string[] = [];
@@ -99,6 +93,7 @@ export function effectsFilterXml(
       layerBlur += effect.blur;
       continue;
     }
+    if (effect.type === "outerStroke") continue;
     if (effect.type === "dropShadow") {
       parts.push(dropShadowXml(effect, result));
       outer.push(result);

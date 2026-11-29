@@ -29,10 +29,66 @@ import type {
   Paint,
   PathNode,
   ReorderAction,
+  ShapeSpec,
+  TextNode,
 } from "./types.js";
+import { textMetricsKey, textMetricsOrEstimate } from "./text-layout.js";
+import { shapePathD } from "./shapes.js";
+import { detachInstanceNode, syncInstances } from "./components.js";
+
+/** width/height of a text node follow its ink box (measured, or estimated until resvg measures it). */
+function withEstimatedTextSize(node: TextNode): TextNode {
+  const box = textMetricsOrEstimate(node).box;
+  return {
+    ...node,
+    width: Math.round(Math.max(1, box[2]) * 100) / 100,
+    height: Math.round(Math.max(1, box[3]) * 100) / 100,
+  };
+}
+
+export interface MeasuredText {
+  metrics?: TextNode["metrics"];
+  width: number;
+  height: number;
+}
+
+/**
+ * Apply text sizes measured by the server. Skips nodes edited since (their layout key moved on).
+ * Returns the same document when nothing applies.
+ */
+export function applyMeasuredText(doc: DesignDocument, measured: Record<string, MeasuredText>): DesignDocument {
+  let changed = false;
+  const visit = (nodes: DesignNode[]): DesignNode[] =>
+    nodes.map((node) => {
+      if (node.type === "group") {
+        const children = visit(node.children);
+        return children.some((child, index) => child !== node.children[index]) ? { ...node, children } : node;
+      }
+      const hit = node.type === "text" ? measured[node.id] : undefined;
+      if (!hit?.metrics || node.type !== "text" || hit.metrics.key !== textMetricsKey(node)) return node;
+      if (node.metrics?.key === hit.metrics.key && node.width === hit.width && node.height === hit.height) return node;
+      changed = true;
+      return { ...node, metrics: hit.metrics, width: hit.width, height: hit.height };
+    });
+  const pages = doc.pages.map((page) => ({
+    ...page,
+    frames: page.frames.map((frame) => ({ ...frame, children: visit(frame.children) })),
+  }));
+  return changed ? { ...doc, pages } : doc;
+}
 
 function commitValid(doc: DesignDocument): DesignDocument {
-  return parseDocument(doc);
+  return parseDocument(syncInstances(doc));
+}
+
+/** Instance → plain group with unlocked children. */
+export function detachInstance(doc: DesignDocument, id: string): DesignDocument {
+  const next = cloneDocument(doc);
+  const location = findNodeLocation(next, id);
+  if (!location) throw new Error(`Node not found: ${id}`);
+  if (location.node.type !== "group" || !location.node.instanceOf) throw new Error(`Node is not an instance: ${id}`);
+  childrenOf(location.parent)[location.index] = detachInstanceNode(location.node);
+  return commitValid(bumpRevision(next));
 }
 
 export function createEmptyDocument(
@@ -69,6 +125,8 @@ export function createFrame(nameOrInput: string | FrameInput = DEFAULTS.frameNam
     height: input.height ?? DEFAULTS.frameHeight,
     fill: input.fill === undefined ? DEFAULTS.frameFill : input.fill,
     children: [],
+    ...(input.adjust ? { adjust: input.adjust } : {}),
+    ...(input.vignette ? { vignette: input.vignette } : {}),
   };
 }
 
@@ -232,6 +290,7 @@ function appearanceFromInput(input: AddNodeInput) {
     seam: input.seam,
     role: input.role,
     blendMode: input.blendMode,
+    adjust: input.adjust ?? undefined,
   };
 }
 
@@ -363,6 +422,23 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
     case "path": {
       const fallbackW = input.width ?? DEFAULTS.nodeWidth;
       const fallbackH = input.height ?? DEFAULTS.nodeHeight;
+      if (input.shape && !input.d) {
+        return {
+          id,
+          name: input.name ?? input.shape.kind,
+          x,
+          y,
+          width: fallbackW,
+          height: fallbackH,
+          ...appearance,
+          type: "path",
+          d: shapePathD(input.shape, fallbackW, fallbackH),
+          shape: structuredClone(input.shape),
+          widthProfile: input.widthProfile,
+          fill: input.fill === undefined ? null : input.fill,
+          ...strokeFromInput(input),
+        };
+      }
       const d = input.d ?? `M 0 0 L ${fallbackW} ${fallbackH}`;
       assertPathD(d);
       let width = input.width;
@@ -384,27 +460,35 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
         ...appearance,
         type: "path",
         d,
+        widthProfile: input.widthProfile,
         fill: input.fill === undefined ? null : input.fill,
         ...strokeFromInput(input),
       };
     }
-    case "text":
-      return {
+    case "text": {
+      if (input.textPath) assertPathD(input.textPath.d);
+      const text: TextNode = {
         id,
         name,
         x,
         y,
-        width: input.width ?? 160,
-        height: input.height ?? 24,
+        width: 1,
+        height: 1,
         ...appearance,
         type: "text",
         content: input.content ?? DEFAULTS.textContent,
         fontFamily: input.fontFamily ?? DEFAULTS.fontFamily,
         fontSize: input.fontSize ?? DEFAULTS.fontSize,
         fontWeight: input.fontWeight ?? DEFAULTS.fontWeight,
+        textAlign: input.textAlign,
+        letterSpacing: input.letterSpacing,
+        lineHeight: input.lineHeight,
+        textPath: input.textPath ?? undefined,
         fill: input.fill === undefined ? DEFAULTS.textFill : input.fill,
         ...strokeFromInput(input),
       };
+      return withEstimatedTextSize(text);
+    }
     case "image": {
       const src = input.src?.trim() ?? "";
       if (!src) {
@@ -422,6 +506,8 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
         type: "image",
         src,
         fill: null,
+        fit: input.fit,
+        cornerRadius: input.cornerRadius,
         ...strokeFromInput(input),
       };
     }
@@ -430,7 +516,7 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
       let gw = input.width;
       let gh = input.height;
       if (gw === undefined || gh === undefined) {
-        const extent = childrenExtent(children, input.clip ?? false);
+        const extent = childrenExtent(children, Boolean(input.clip || input.mask));
         gw = gw ?? extent.width;
         gh = gh ?? extent.height;
       }
@@ -448,6 +534,10 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
         strokeWidth: 0,
         outline: input.outline === undefined ? null : structuredClone(input.outline),
         clip: input.clip ?? false,
+        mask: input.mask ?? undefined,
+        component: input.component || undefined,
+        instanceOf: input.instanceOf ?? undefined,
+        overrides: input.overrides ?? undefined,
         children,
       };
     }
@@ -482,7 +572,9 @@ export function addNodes(
   const parent = resolveParentList(next, parentId);
   const nodes = inputs.map((input) => createNodeFromInput(input));
   parent.push(...nodes);
-  return { document: commitValid(bumpRevision(next)), nodes };
+  const document = commitValid(bumpRevision(next));
+  // Committed copies include synced instance children.
+  return { document, nodes: nodes.map((node) => findNode(document, node.id) ?? node) };
 }
 
 export function updateNodes(
@@ -521,6 +613,12 @@ function applyPatch(node: DesignNode, patch: Record<string, unknown>): DesignNod
   }
   const widthPatched = Object.hasOwn(patch, "width");
   const heightPatched = Object.hasOwn(patch, "height");
+  if (node.type === "path" && typeof patch.d === "string") {
+    // Hand-written d replaces the parametric shape.
+    delete next.shape;
+  } else if (next.type === "path" && next.shape && (Object.hasOwn(patch, "shape") || widthPatched || heightPatched)) {
+    next.d = shapePathD(next.shape as ShapeSpec, Number(next.width), Number(next.height));
+  }
   if (node.type === "path" && typeof patch.d === "string" && (!widthPatched || !heightPatched)) {
     const bounds = pathDBounds(patch.d);
     if (bounds) {
@@ -539,6 +637,10 @@ function applyPatch(node: DesignNode, patch: Record<string, unknown>): DesignNod
     const extent = lineContentExtent(x1, y1, x2, y2);
     if (!widthPatched) next.width = extent.width;
     if (!heightPatched) next.height = extent.height;
+  }
+  if (next.type === "text") {
+    if (next.textPath) assertPathD(next.textPath.d);
+    return withEstimatedTextSize(next as TextNode);
   }
   if (typeof next.width === "number" && typeof next.height === "number" && typeof next.x === "number" && typeof next.y === "number") {
     const box = normalizeBox(next.x, next.y, next.width, next.height);
@@ -739,7 +841,7 @@ export function deleteFrame(doc: DesignDocument, frameId: string): DesignDocumen
 export function updateFrame(
   doc: DesignDocument,
   frameId: string,
-  patch: Partial<Pick<Frame, "name" | "x" | "y" | "width" | "height" | "fill">>,
+  patch: Partial<Pick<Frame, "name" | "x" | "y" | "width" | "height" | "fill" | "adjust" | "vignette">>,
 ): DesignDocument {
   const next = cloneDocument(doc);
   const frame = findFrame(next, frameId);

@@ -1,4 +1,20 @@
-import type { ColorStop, LinearGradient, Paint, RadialGradient } from "./types.js";
+import type { ColorStop, LinearGradient, NoisePaint, Paint, PatternPaint, RadialGradient } from "./types.js";
+
+export function isPatternPaint(paint: Paint): paint is PatternPaint {
+  return typeof paint === "object" && paint !== null && paint.type === "pattern";
+}
+
+export function isNoisePaint(paint: Paint): paint is NoisePaint {
+  return typeof paint === "object" && paint !== null && paint.type === "noise";
+}
+
+/** One representative color (for contrast checks and fallbacks). */
+export function paintBaseColor(paint: Paint): string | null {
+  if (paint === null || paint === undefined) return null;
+  if (typeof paint === "string") return paint;
+  if (paint.type === "pattern" || paint.type === "noise") return paint.color;
+  return paint.stops[0]?.color ?? null;
+}
 
 export function isGradient(paint: Paint): paint is LinearGradient | RadialGradient {
   return typeof paint === "object" && paint !== null && (paint.type === "linear" || paint.type === "radial");
@@ -23,6 +39,7 @@ export function solidColorOf(paint: Paint): string | null {
 export function hasPaint(paint: Paint): paint is Exclude<Paint, null> {
   if (paint === null || paint === undefined) return false;
   if (typeof paint === "string") return paint.length > 0;
+  if (paint.type === "pattern" || paint.type === "noise") return true;
   return paint.stops.length >= 2;
 }
 

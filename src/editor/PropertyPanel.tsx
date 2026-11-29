@@ -4,6 +4,7 @@ import { DEFAULTS } from "../constants";
 import type { DesignNode, Frame, Outline, Paint } from "../core/types";
 import { COPY } from "./copy";
 import { ColorRow, PaintField } from "./PaintField";
+import { AdjustField } from "./AdjustField";
 import { EffectsField } from "./EffectsField";
 import { ExportSection } from "./ExportSection";
 
@@ -29,6 +30,9 @@ interface Props {
   onVectorize?: (options: VectorizePanelOptions) => void;
   onVectorizeOptions?: (options: VectorizePanelOptions) => void;
   onVectorizeCancel?: () => void;
+  onDetachInstance?: (id: string) => void;
+  /** Name of the master an instance follows, for the panel label. */
+  instanceMasterName?: string | null;
 }
 
 export function PropertyPanel({
@@ -46,6 +50,8 @@ export function PropertyPanel({
   onVectorize,
   onVectorizeOptions,
   onVectorizeCancel,
+  onDetachInstance,
+  instanceMasterName = null,
 }: Props) {
   const [colors, setColors] = useState<number>(DEFAULTS.vectorizeColors);
   const [detail, setDetail] = useState<number>(DEFAULTS.vectorizeDetail);
@@ -288,6 +294,41 @@ export function PropertyPanel({
                 />
                 {COPY.clip}
               </label>
+              {node.instanceOf ? (
+                <div className="prop-stack" data-testid="prop-instance">
+                  <p className="hint">
+                    {COPY.instanceOf} <strong>{instanceMasterName ?? node.instanceOf}</strong>. {COPY.instanceHelp}
+                  </p>
+                  <button type="button" data-testid="prop-detach-instance" onClick={() => onDetachInstance?.(node.id)}>
+                    {COPY.detachInstance}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      data-testid="prop-component"
+                      checked={Boolean(node.component)}
+                      onChange={(event) => onChange(node.id, { component: event.target.checked })}
+                    />
+                    {COPY.component}
+                  </label>
+                  {node.component ? <p className="hint">{COPY.componentHelp}</p> : null}
+                </>
+              )}
+              <Field label={COPY.mask} htmlFor="prop-mask" wide>
+                <select
+                  id="prop-mask"
+                  data-testid="prop-mask"
+                  value={node.mask ?? ""}
+                  onChange={(event) => onChange(node.id, { mask: event.target.value || null })}
+                >
+                  <option value="">{COPY.maskNone}</option>
+                  <option value="alpha">{COPY.maskAlpha}</option>
+                  <option value="luminance">{COPY.maskLuminance}</option>
+                </select>
+              </Field>
               <p className="hint">{COPY.clipHelp}</p>
             </Section>
           ) : null}
@@ -368,6 +409,33 @@ export function PropertyPanel({
               </div>
             </Section>
           ) : null}
+          {node.type === "image" ? (
+            <Section title={COPY.image}>
+              <div className="prop-grid">
+                <Field label={COPY.imageFit} htmlFor="prop-fit">
+                  <select
+                    id="prop-fit"
+                    data-testid="prop-image-fit"
+                    value={node.fit ?? "fill"}
+                    onChange={(event) => onChange(node.id, { fit: event.target.value })}
+                  >
+                    <option value="fill">{COPY.fitFill}</option>
+                    <option value="cover">{COPY.fitCover}</option>
+                    <option value="contain">{COPY.fitContain}</option>
+                  </select>
+                </Field>
+                <Field label={COPY.radius} htmlFor="prop-img-r">
+                  <Num
+                    id="prop-img-r"
+                    testId="prop-image-radius"
+                    label={COPY.radius}
+                    value={node.cornerRadius ?? 0}
+                    onChange={(cornerRadius) => onChange(node.id, { cornerRadius })}
+                  />
+                </Field>
+              </div>
+            </Section>
+          ) : null}
           {node.type === "rect" ? (
             <Section title={COPY.corners}>
               <div className="prop-grid">
@@ -414,11 +482,46 @@ export function PropertyPanel({
                     />
                   </Field>
                 </div>
+                <div className="prop-grid">
+                  <Field label={COPY.letterSpacing} htmlFor="prop-ls">
+                    <Num
+                      id="prop-ls"
+                      testId="prop-letter-spacing"
+                      label={COPY.letterSpacing}
+                      value={node.letterSpacing ?? 0}
+                      onChange={(letterSpacing) => onChange(node.id, { letterSpacing })}
+                    />
+                  </Field>
+                  <Field label={COPY.lineHeight} htmlFor="prop-lh">
+                    <Num
+                      id="prop-lh"
+                      testId="prop-line-height"
+                      label={COPY.lineHeight}
+                      step={0.05}
+                      min={0.5}
+                      value={node.lineHeight ?? 1.2}
+                      onChange={(lineHeight) => onChange(node.id, { lineHeight })}
+                    />
+                  </Field>
+                </div>
+                <Field label={COPY.textAlign} htmlFor="prop-ta" wide>
+                  <select
+                    id="prop-ta"
+                    data-testid="prop-text-align"
+                    value={node.textAlign ?? "left"}
+                    onChange={(event) => onChange(node.id, { textAlign: event.target.value })}
+                  >
+                    <option value="left">{COPY.textAlignLeft}</option>
+                    <option value="center">{COPY.textAlignCenter}</option>
+                    <option value="right">{COPY.textAlignRight}</option>
+                  </select>
+                </Field>
                 <Field label={COPY.content} htmlFor="prop-content" wide>
-                  <input
+                  <textarea
                     id="prop-content"
                     data-testid="prop-content"
                     data-doc-content
+                    rows={Math.min(6, Math.max(1, node.content.split("\n").length))}
                     value={node.content}
                     onChange={(event) => onChange(node.id, { content: event.target.value })}
                   />
@@ -428,6 +531,9 @@ export function PropertyPanel({
           ) : null}
           <Section title={COPY.effects}>
             <EffectsField value={node.effects ?? []} onChange={(effects) => onChange(node.id, { effects })} />
+          </Section>
+          <Section title={COPY.adjust}>
+            <AdjustField value={node.adjust ?? null} onChange={(adjust) => onChange(node.id, { adjust })} />
           </Section>
         </div>
       ) : (

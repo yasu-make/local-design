@@ -3,6 +3,7 @@ import { PNG } from "pngjs";
 import { isDataUrl } from "./image-href.js";
 import { mimeForImageKind, sniffImageKind, type ImageKind } from "./image-kind.js";
 import { AssetPathError, embedImageSrc } from "./images.js";
+import { svgNeedsFonts } from "./png.js";
 
 export interface RgbaImage {
   width: number;
@@ -98,7 +99,7 @@ function decodeViaResvg(bytes: Buffer, kind: ImageKind): RgbaImage {
   if (kind === "svg") {
     const rendered = new Resvg(bytes, {
       fitTo: { mode: "original" },
-      font: { loadSystemFonts: true, defaultFontFamily: "sans-serif" },
+      font: { loadSystemFonts: svgNeedsFonts(bytes.toString("utf8")), defaultFontFamily: "sans-serif" },
     }).render();
     return decodePngBytes(Buffer.from(rendered.asPng()));
   }

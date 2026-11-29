@@ -31,10 +31,30 @@ export const radialGradientSchema = z.object({
   stops: z.array(colorStopSchema).min(2),
 });
 
+export const patternPaintSchema = z.object({
+  type: z.literal("pattern"),
+  kind: z.enum(["dots", "lines", "grid"]),
+  color: hexColor,
+  background: hexColor.nullable().optional(),
+  size: z.number().finite().positive().max(2000).optional(),
+  weight: z.number().finite().min(0).max(1).optional(),
+  angle: z.number().finite().optional(),
+});
+
+export const noisePaintSchema = z.object({
+  type: z.literal("noise"),
+  color: hexColor,
+  amount: z.number().finite().min(0).max(1).optional(),
+  scale: z.number().finite().positive().max(500).optional(),
+  seed: z.number().int().optional(),
+});
+
 export const paintSchema: z.ZodType<Paint> = z.union([
   hexColor,
   linearGradientSchema,
   radialGradientSchema,
+  patternPaintSchema,
+  noisePaintSchema,
   z.null(),
 ]);
 
@@ -79,7 +99,16 @@ const layerBlurSchema = z.object({
   blur: z.number().finite().nonnegative(),
 });
 
+const outerStrokeSchema = z.object({
+  type: z.literal("outerStroke"),
+  width: z.number().finite().nonnegative(),
+  color: hexColor,
+  opacity: z.number().finite().min(0).max(1).default(1),
+  join: z.enum(["miter", "round", "bevel"]).default("round"),
+});
+
 export const effectSchema = z.discriminatedUnion("type", [
+  outerStrokeSchema,
   dropShadowSchema,
   outerGlowSchema,
   innerShadowSchema,
@@ -94,6 +123,42 @@ export const outlineSchema = z.object({
   detail: z.boolean().optional(),
   detailWidth: z.number().finite().nonnegative().optional(),
 });
+
+export const textPathSchema = z.object({
+  d: z.string().min(1),
+  startOffset: z.number().finite().min(0).max(1).optional(),
+});
+
+const textMetricsSchema = z.object({
+  key: z.string(),
+  box: z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()]),
+  lineX: z.array(z.number().finite()),
+});
+
+export const textAlignSchema = z.enum(["left", "center", "right"]);
+
+export const colorAdjustSchema = z.object({
+  brightness: z.number().finite().min(-1).max(1).optional(),
+  contrast: z.number().finite().min(-1).max(1).optional(),
+  saturation: z.number().finite().min(-1).max(1).optional(),
+  hue: z.number().finite().optional(),
+  tint: z.object({ color: hexColor, amount: z.number().finite().min(0).max(1) }).nullable().optional(),
+});
+
+export const vignetteSchema = z.object({
+  amount: z.number().finite().min(0).max(1),
+  size: z.number().finite().min(0).max(1).optional(),
+  color: hexColor.optional(),
+});
+
+const n = () => z.number().finite();
+export const shapeSpecSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("rays"), count: n().int().min(2).max(360).optional(), spread: n().min(0).max(1).optional(), inner: n().min(0).max(1).optional(), rotation: n().optional() }),
+  z.object({ kind: z.literal("speedLines"), count: n().int().min(3).max(720).optional(), inner: n().min(0).max(1).optional(), jitter: n().min(0).max(1).optional(), thickness: n().positive().optional(), seed: n().int().optional() }),
+  z.object({ kind: z.literal("burst"), points: n().int().min(3).max(200).optional(), inner: n().min(0).max(1).optional(), jitter: n().min(0).max(1).optional(), rotation: n().optional(), seed: n().int().optional() }),
+  z.object({ kind: z.literal("sparkle"), pinch: n().min(0).max(1).optional() }),
+  z.object({ kind: z.literal("bubble"), body: z.enum(["ellipse", "box"]).optional(), radius: n().min(0).max(0.5).optional(), tailX: n().optional(), tailY: n().optional(), tailWidth: n().nonnegative().optional() }),
+]);
 
 export const blendModeSchema = z.enum([
   "normal",
@@ -136,6 +201,7 @@ const baseFields = {
   seam: z.boolean().optional(),
   role: z.enum(["shape", "decor"]).optional(),
   blendMode: blendModeSchema.optional(),
+  adjust: colorAdjustSchema.nullable().optional(),
 };
 
 export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
@@ -173,6 +239,8 @@ export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
       fill: paintSchema,
       stroke: paintSchema,
       strokeWidth: z.number().finite().nonnegative(),
+      shape: shapeSpecSchema.optional(),
+      widthProfile: z.array(z.number().finite().nonnegative()).min(2).max(64).optional(),
     }),
     z.object({
       ...baseFields,
@@ -181,6 +249,11 @@ export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
       fontFamily: z.string().min(1),
       fontSize: z.number().finite().positive(),
       fontWeight: z.number().finite().positive(),
+      textAlign: textAlignSchema.optional(),
+      letterSpacing: z.number().finite().optional(),
+      lineHeight: z.number().finite().positive().optional(),
+      textPath: textPathSchema.nullable().optional(),
+      metrics: textMetricsSchema.optional(),
       fill: paintSchema,
       stroke: paintSchema,
       strokeWidth: z.number().finite().nonnegative(),
@@ -192,6 +265,8 @@ export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
       fill: z.null(),
       stroke: paintSchema,
       strokeWidth: z.number().finite().nonnegative(),
+      fit: z.enum(["fill", "cover", "contain"]).optional(),
+      cornerRadius: z.number().finite().nonnegative().optional(),
     }),
     z.object({
       ...baseFields,
@@ -202,6 +277,10 @@ export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
       children: z.array(designNodeSchema),
       outline: outlineSchema.nullable().default(null),
       clip: z.boolean().default(false),
+      mask: z.enum(["alpha", "luminance"]).nullable().optional(),
+      component: z.boolean().optional(),
+      instanceOf: z.string().min(1).nullable().optional(),
+      overrides: z.record(z.string(), z.record(z.string(), z.unknown())).nullable().optional(),
     }),
   ]) as z.ZodType<DesignNode>,
 );
@@ -215,6 +294,8 @@ export const frameSchema = z.object({
   height: z.number().finite().positive(),
   fill: z.union([hexColor, z.null()]),
   children: z.array(designNodeSchema),
+  adjust: colorAdjustSchema.nullable().optional(),
+  vignette: vignetteSchema.nullable().optional(),
 });
 
 export const pageSchema = z.object({

@@ -1,10 +1,14 @@
 import { DEFAULTS } from "../constants.js";
 import { ancestorTransformAttr, nodeTransformAttr, requireFrame } from "./document.js";
 import { exportCanvasBox, selectedSubtree } from "./export-bounds.js";
-import { effectsFilterXml } from "./effects.js";
+import { effectPad, effectsFilterXml } from "./effects.js";
+import { adjustFilterXml, hasAdjust, vignetteXml } from "./adjust.js";
+import { firstChildIsMask } from "./group-mask.js";
 import { browserImageHref, isDataUrl, isFileUrl, isRemoteUrl } from "./image-href.js";
 import { clipElementForNode, clipPathShape, pathDBounds } from "./path-shape.js";
-import { hasPaint, isGradient, linearGradientCoords, normalizeStops } from "./paint.js";
+import { hasPaint, isGradient, isNoisePaint, isPatternPaint, linearGradientCoords, normalizeStops } from "./paint.js";
+import { noiseXml, patternXml } from "./pattern-paint.js";
+import { widthProfileOutlines } from "./width-profile.js";
 import {
   contributesToSeam,
   exteriorRingPathData,
@@ -13,6 +17,7 @@ import {
   unionSilhouettePathData,
 } from "./boolean.js";
 import { localContentBox, nodePivot } from "./transform.js";
+import { textBodyXml, textFontAttrs, textMetricsOrEstimate } from "./text-layout.js";
 import { floodFromColor } from "./color.js";
 import { isExportTransparent } from "./export-flags.js";
 import type {
@@ -20,12 +25,18 @@ import type {
   DesignNode,
   Effect,
   Frame,
+  ColorAdjust,
   GroupNode,
+  ImageFit,
+  ImageNode,
+  OuterStrokeEffect,
   Paint,
   StrokeAlign,
   StrokeLineCap,
   StrokeLineJoin,
+  TextNode,
 } from "./types.js";
+import { attr, escapeXml } from "./xml.js";
 
 export interface SvgRenderOptions {
   interactive?: boolean;
@@ -34,20 +45,6 @@ export interface SvgRenderOptions {
   documentPath?: string;
   /** Rewrite relative image src for the editor (HTTP asset URLs). */
   imageHrefMode?: "embed" | "browser" | "file";
-}
-
-function escapeXml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&apos;");
-}
-
-function attr(name: string, value: string | number | null | undefined): string {
-  if (value === null || value === undefined || value === "") return "";
-  return ` ${name}="${escapeXml(String(value))}"`;
 }
 
 class SvgRenderContext {
@@ -62,6 +59,16 @@ class SvgRenderContext {
 
   paintUrl(paint: Paint, kind: string): string | null {
     if (!hasPaint(paint)) return null;
+    if (isPatternPaint(paint)) {
+      const id = this.uid(`${kind}-pat`);
+      this.defs.push(patternXml(id, paint));
+      return `url(#${id})`;
+    }
+    if (isNoisePaint(paint)) {
+      const id = this.uid(`${kind}-noise`);
+      this.defs.push(noiseXml(id, paint));
+      return `url(#${id})`;
+    }
     if (!isGradient(paint)) return paint as string;
     const id = this.uid(`${kind}-grad`);
     const stops = emitGradientStops(paint.stops);
@@ -91,6 +98,13 @@ class SvgRenderContext {
     const xml = effectsFilterXml(id, effects, w, h);
     if (!xml) return inner;
     this.defs.push(xml);
+    return `<g filter="url(#${id})">${inner}</g>`;
+  }
+
+  wrapAdjust(inner: string, adjust: ColorAdjust | null | undefined, region: { x: number; y: number; width: number; height: number }): string {
+    if (!hasAdjust(adjust) || !inner) return inner;
+    const id = this.uid("adj");
+    this.defs.push(adjustFilterXml(id, adjust, region));
     return `<g filter="url(#${id})">${inner}</g>`;
   }
 
@@ -128,14 +142,14 @@ function emitGradientStops(stops: Array<{ offset: number; color: string }>): str
 
 function fillAttr(ctx: SvgRenderContext, paint: Paint): string {
   if (!hasPaint(paint)) return attr("fill", "none");
-  if (isGradient(paint)) return attr("fill", ctx.paintUrl(paint, "fill") ?? "none");
+  if (typeof paint !== "string") return attr("fill", ctx.paintUrl(paint, "fill") ?? "none");
   const { color, opacity } = floodFromColor(paint);
   return attr("fill", color) + (opacity < 1 ? attr("fill-opacity", opacity) : "");
 }
 
 function strokePaintAttr(ctx: SvgRenderContext, paint: Paint): string {
   if (!hasPaint(paint)) return "";
-  if (isGradient(paint)) {
+  if (typeof paint !== "string") {
     const value = ctx.paintUrl(paint, "stroke");
     return value ? attr("stroke", value) : "";
   }
@@ -195,6 +209,12 @@ function paintShape(
   const align: StrokeAlign = node.strokeAlign ?? "center";
   const hasStroke = hasPaint(stroke) && strokeWidth > 0;
   const fillPart = fillAttr(ctx, fill);
+  if (hasStroke && node.type === "path" && node.widthProfile && node.widthProfile.length >= 2) {
+    const outlines = widthProfileOutlines(node.d, strokeWidth, node.widthProfile, node.strokeLineCap === "round");
+    const paint = fillAttr(ctx, stroke);
+    const body = hasPaint(fill) ? `<${geom.tag} ${geom.attrs}${fillPart}${attr("stroke", "none")}/>` : "";
+    return `${body}${outlines.map((o) => `<path d="${escapeXml(o.d)}" fill-rule="${o.rule}"${paint}/>`).join("")}`;
+  }
   const strokePart = hasStroke ? strokePaintAttr(ctx, stroke) : "";
 
   if (!hasStroke || align === "center" || node.type === "line") {
@@ -225,7 +245,7 @@ function paintShape(
 function renderGroupOutline(ctx: SvgRenderContext, node: GroupNode): string {
   if (!node.outline || !hasPaint(node.outline.stroke) || node.outline.strokeWidth <= 0) return "";
   const join = node.outline.strokeLineJoin ?? "round";
-  const rings = exteriorRingPathData(node.children, node.outline.strokeWidth, join, "round", node.clip);
+  const rings = exteriorRingPathData(node.children, node.outline.strokeWidth, join, "round", firstChildIsMask(node));
   if (rings.length === 0) return "";
   const fill = fillAttr(ctx, node.outline.stroke);
   return rings
@@ -265,7 +285,7 @@ function renderSeamStroke(
   let xml = "";
   if (child.type === "group") {
     let own = "";
-    if (child.clip) {
+    if (firstChildIsMask(child)) {
       const mask = child.children[0];
       const fills = child.children.slice(1).filter(contributesToSeam);
       const sil = mask && fills.length > 0 ? unionSilhouettePathData([mask, ...fills], true) : null;
@@ -273,7 +293,7 @@ function renderSeamStroke(
         ? `<path transform="translate(${sil.x} ${sil.y})" d="${escapeXml(sil.d)}" fill="none" fill-rule="evenodd"${stroke}${attr("stroke-width", width)}${attr("stroke-linejoin", join)}${attr("stroke-linecap", "round")}/>`
         : "";
     }
-    const nested = child.clip
+    const nested = firstChildIsMask(child)
       ? ""
       : child.children
           .map((nestedChild, index) => renderSeamStroke(ctx, outline, nestedChild, child.children.slice(index + 1)))
@@ -289,7 +309,7 @@ function renderSeamStroke(
 
 function renderGroupOutlineDetail(ctx: SvgRenderContext, node: GroupNode): string {
   if (!node.outline?.detail || !hasPaint(node.outline.stroke) || node.outline.strokeWidth <= 0) return "";
-  const skipMask = Boolean(node.clip);
+  const skipMask = firstChildIsMask(node);
   const kids = node.children.filter((child, index) => !(skipMask && index === 0));
   return kids.map((child, index) => renderSeamStroke(ctx, node.outline!, child, kids.slice(index + 1))).join("");
 }
@@ -337,6 +357,86 @@ function renderOuterEffectLayers(
     .join("");
 }
 
+const IMAGE_ASPECT: Record<ImageFit, string> = {
+  fill: "none",
+  cover: "xMidYMid slice",
+  contain: "xMidYMid meet",
+};
+
+function renderImage(ctx: SvgRenderContext, node: ImageNode): string {
+  const href = ctx.imageHref(node.src);
+  const aspect = IMAGE_ASPECT[node.fit ?? "fill"];
+  const radius = Math.min(node.cornerRadius ?? 0, node.width / 2, node.height / 2);
+  const box = `x="0" y="0" width="${node.width}" height="${node.height}"`;
+  let image = `<image href="${escapeXml(href)}" ${box} preserveAspectRatio="${aspect}"/>`;
+  if (radius > 0 || node.fit === "cover") {
+    // cover overflows the box before clipping; the clip also rounds the corners.
+    const clipId = ctx.uid("imgclip");
+    ctx.defs.push(
+      `<clipPath id="${clipId}" clipPathUnits="userSpaceOnUse"><rect ${box}${radius > 0 ? attr("rx", radius) : ""}/></clipPath>`,
+    );
+    image = `<g clip-path="url(#${clipId})">${image}</g>`;
+  }
+  if (!hasPaint(node.stroke) || !(node.strokeWidth > 0)) return image;
+  const stroke = `${strokePaintAttr(ctx, node.stroke)}${attr("stroke-width", node.strokeWidth)}`;
+  return `${image}<rect ${box}${radius > 0 ? attr("rx", radius) : ""} fill="none"${stroke}/>`;
+}
+
+function renderText(ctx: SvgRenderContext, node: TextNode): string {
+  const metrics = textMetricsOrEstimate(node);
+  let pathId: string | undefined;
+  if (node.textPath) {
+    pathId = ctx.uid("tpath");
+    ctx.defs.push(`<path id="${pathId}" d="${escapeXml(node.textPath.d)}"/>`);
+  }
+  const font = textFontAttrs(node);
+  const inner = textBodyXml(node, metrics.lineX, pathId);
+  const fill = fillAttr(ctx, node.fill ?? DEFAULTS.textFill);
+  const width = node.strokeWidth;
+  if (!hasPaint(node.stroke) || !(width > 0)) {
+    return `<text${font}${fill}>${inner}</text>`;
+  }
+  const stroke = strokePaintAttr(ctx, node.stroke);
+  const joinCap = strokeJoinCap(node);
+  const align: StrokeAlign = node.strokeAlign ?? "center";
+  if (align === "inside") {
+    // Stroke on top of the fill, clipped to the glyphs: only the inner half shows.
+    const clipId = ctx.uid("tclip");
+    ctx.defs.push(`<clipPath id="${clipId}" clipPathUnits="userSpaceOnUse"><text${font}>${inner}</text></clipPath>`);
+    return `<text${font}${fill}>${inner}</text><g clip-path="url(#${clipId})"><text${font}${attr("fill", "none")}${stroke}${attr("stroke-width", width * 2)}${joinCap}>${inner}</text></g>`;
+  }
+  // Stroke behind the fill so letters keep their full weight. center shows width/2 outside,
+  // outside shows the full width outside (same visible ring as shapes with strokeAlign outside).
+  const drawn = align === "outside" ? width * 2 : width;
+  return `<text${font}${fill}${stroke}${attr("stroke-width", drawn)}${joinCap} paint-order="stroke">${inner}</text>`;
+}
+
+/** outerStroke rings, widest first so narrower rings sit on top. Drawn behind the node body. */
+function renderOuterStrokes(ctx: SvgRenderContext, node: DesignNode, silhouettePad: number): string {
+  const rings = (node.effects ?? [])
+    .filter((effect): effect is OuterStrokeEffect => effect.type === "outerStroke" && effect.width > 0)
+    .sort((a, b) => b.width - a.width);
+  if (rings.length === 0) return "";
+  return rings
+    .map((ring) => {
+      const { color, opacity } = floodFromColor(ring.color, ring.opacity ?? 1);
+      const paint = `${attr("fill", color)}${attr("stroke", color)}${attr("stroke-width", ring.width * 2)}${attr("stroke-linejoin", ring.join ?? "round")} stroke-linecap="round"${opacity < 1 ? attr("opacity", opacity) : ""}`;
+      if (node.type === "text") {
+        let pathId: string | undefined;
+        if (node.textPath) {
+          pathId = ctx.uid("tpath");
+          ctx.defs.push(`<path id="${pathId}" d="${escapeXml(node.textPath.d)}"/>`);
+        }
+        const inner = textBodyXml(node, textMetricsOrEstimate(node).lineX, pathId);
+        return `<text${textFontAttrs(node)}${paint}>${inner}</text>`;
+      }
+      const geom = filledExteriorPathData(node, silhouettePad, false);
+      if (!geom) return "";
+      return `<path transform="translate(${geom.x} ${geom.y})" d="${escapeXml(geom.d)}"${paint}/>`;
+    })
+    .join("");
+}
+
 function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolean): string {
   if (!node.visible) return "";
   const open = nodeGroupOpen(node, interactive);
@@ -349,26 +449,34 @@ function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolea
     case "line":
       body = paintShape(ctx, node, node.fill, node.stroke, node.strokeWidth);
       break;
-    case "text": {
-      const fill = fillAttr(ctx, node.fill ?? DEFAULTS.textFill);
-      const stroke = hasPaint(node.stroke)
-        ? `${strokePaintAttr(ctx, node.stroke)}${attr("stroke-width", node.strokeWidth)}${strokeJoinCap(node)}`
-        : "";
-      body = `<text x="0" y="${node.fontSize}" font-family="${escapeXml(node.fontFamily)}" font-size="${node.fontSize}" font-weight="${node.fontWeight}"${fill}${stroke}>${escapeXml(node.content)}</text>`;
+    case "text":
+      body = renderText(ctx, node);
       break;
-    }
-    case "image": {
-      const href = ctx.imageHref(node.src);
-      const stroke = hasPaint(node.stroke)
-        ? `${strokePaintAttr(ctx, node.stroke)}${attr("stroke-width", node.strokeWidth)}`
-        : "";
-      body = `<image href="${escapeXml(href)}" x="0" y="0" width="${node.width}" height="${node.height}" preserveAspectRatio="none"${stroke}/>`;
+    case "image":
+      body = renderImage(ctx, node);
       break;
-    }
     case "group": {
       const ring = renderGroupOutline(ctx, node);
       const detail = renderGroupOutlineDetail(ctx, node);
-      if (node.clip && node.children.length > 0) {
+      if (node.mask && node.children.length > 0) {
+        const maskNode = node.children[0];
+        const maskId = ctx.uid("smask");
+        const source = renderNode(ctx, { ...maskNode, visible: true } as DesignNode, false);
+        // alpha: force the mask content white so only its alpha counts.
+        let content = source;
+        if (node.mask === "alpha") {
+          const whiteId = ctx.uid("white");
+          ctx.defs.push(
+            `<filter id="${whiteId}" x="-8000" y="-8000" width="16000" height="16000" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0"/></filter>`,
+          );
+          content = `<g filter="url(#${whiteId})">${source}</g>`;
+        }
+        ctx.defs.push(
+          `<mask id="${maskId}" maskUnits="userSpaceOnUse" x="-8000" y="-8000" width="16000" height="16000">${content}</mask>`,
+        );
+        const masked = node.children.slice(1).map((child) => renderNode(ctx, child, interactive)).join("");
+        body = `${ring}<g mask="url(#${maskId})">${masked}${detail}</g>`;
+      } else if (node.clip && node.children.length > 0) {
         const maskNode = node.children[0];
         const rest = node.children.slice(1);
         const clipId = ctx.uid("mask");
@@ -397,13 +505,32 @@ function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolea
   const restEffects = outerXml
     ? effects.filter((effect) => effect.type !== "outerGlow" && effect.type !== "dropShadow")
     : effects;
-  const filtered = ctx.wrapFilters(body, restEffects, extent.width, extent.height);
-  return `${open}${outerXml}${filtered}</g>`;
+  const rings = renderOuterStrokes(ctx, node, ownOutlinePad);
+  const filtered = ctx.wrapFilters(`${rings}${body}`, restEffects, extent.width, extent.height);
+  return `${open}${ctx.wrapAdjust(`${outerXml}${filtered}`, node.adjust, adjustRegion(node, extent))}</g>`;
+}
+
+function adjustRegion(node: DesignNode, extent: { width: number; height: number }) {
+  const pad = effectPad(node.effects ?? []) + outlinePad(node) + 8;
+  const box = localContentBox(node);
+  const minX = Math.min(0, box.minX) - pad;
+  const minY = Math.min(0, box.minY) - pad;
+  return {
+    x: minX,
+    y: minY,
+    width: Math.max(extent.width, box.maxX) + pad - minX,
+    height: Math.max(extent.height, box.maxY) + pad - minY,
+  };
 }
 
 function filterExtent(node: DesignNode): { width: number; height: number } {
   let width = Math.max(1, node.width);
   let height = Math.max(1, node.height);
+  if (node.type === "text") {
+    const box = localContentBox(node);
+    width = Math.max(width, box.maxX + node.strokeWidth);
+    height = Math.max(height, box.maxY + node.strokeWidth);
+  }
   if (node.type === "path") {
     const bounds = pathDBounds(node.d);
     if (bounds) {
@@ -441,6 +568,12 @@ export function frameInnerSvg(frame: Frame, options: SvgRenderOptions = {}): str
     !selection && !transparent && frame.fill
       ? `<rect data-frame-bg="true" x="0" y="0" width="${frame.width}" height="${frame.height}" fill="${escapeXml(frame.fill)}" shape-rendering="crispEdges"/>`
       : "";
+  let vignette = "";
+  if (!selection && frame.vignette && frame.vignette.amount > 0) {
+    const v = vignetteXml(ctx.uid("vignette"), frame.vignette, frame.width, frame.height);
+    ctx.defs.push(v.defs);
+    vignette = v.body;
+  }
   let body = "";
   if (options.selectionOnly?.length) {
     const selected = selectedSubtree(frame, options.selectionOnly);
@@ -454,8 +587,12 @@ export function frameInnerSvg(frame: Frame, options: SvgRenderOptions = {}): str
   } else {
     body = frame.children.map((node) => renderNode(ctx, node, interactive)).join("");
   }
+  // Frame grading covers the background too; the vignette sits on top, ungraded.
+  const graded = selection
+    ? body
+    : ctx.wrapAdjust(`${background}${body}`, frame.adjust, { x: -8, y: -8, width: frame.width + 16, height: frame.height + 16 });
   const defs = ctx.defs.length ? `<defs>${ctx.defs.join("")}</defs>` : "";
-  return `${defs}${background}${body}`;
+  return selection || !hasAdjust(frame.adjust) ? `${defs}${background}${body}${vignette}` : `${defs}${graded}${vignette}`;
 }
 
 export function frameToSvg(frame: Frame, options: SvgRenderOptions = {}): string {

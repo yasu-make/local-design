@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULTS } from "../constants";
+import { alignNodes, distributeNodes, type AlignTo } from "../core/align";
 import {
   addFrame,
   addNodes,
   booleanNodes,
+  applyMeasuredText,
   cloneDocument,
+  detachInstance,
   deleteFrame,
   deleteNodes,
   duplicateNodes,
@@ -81,6 +84,24 @@ const BOOLEAN_ACTIONS: Partial<Record<ContextMenuActionId, BooleanOp>> = {
   booleanExclude: "exclude",
 };
 
+const ALIGN_ACTIONS: Partial<Record<ContextMenuActionId, AlignTo>> = {
+  alignLeft: "left",
+  alignCenter: "center",
+  alignRight: "right",
+  alignTop: "top",
+  alignMiddle: "middle",
+  alignBottom: "bottom",
+};
+
+const ALIGN_KEYS: Record<string, ContextMenuActionId> = {
+  KeyA: "alignLeft",
+  KeyH: "alignCenter",
+  KeyD: "alignRight",
+  KeyW: "alignTop",
+  KeyV: "alignMiddle",
+  KeyS: "alignBottom",
+};
+
 export type Tool = "select" | "rect" | "ellipse" | "line" | "path" | "text" | "image";
 
 type Interaction =
@@ -121,6 +142,8 @@ export function App() {
   const [view, setView] = useState({ zoom: 1, pan: { x: 80, y: 80 } });
   const { zoom, pan } = view;
   const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string>(COPY.ready);
@@ -187,8 +210,22 @@ export function App() {
     setVectorizeOpts(options);
   }, []);
 
+  const vectorizeTarget = selectedItems[0]?.node.type === "image" ? selectedItems[0] : null;
+  const vectorizeTargetRef = useRef(vectorizeTarget);
+  vectorizeTargetRef.current = vectorizeTarget;
+  // Tracing is expensive on the server: rerun it only when the traced pixels or the node size change,
+  // not on every document edit. Moving or rotating the image reuses the layers (see the Canvas prop).
+  const vectorizeTargetKey = vectorizeTarget
+    ? JSON.stringify([
+        vectorizeTarget.node.id,
+        (vectorizeTarget.node as { src: string }).src,
+        vectorizeTarget.node.width,
+        vectorizeTarget.node.height,
+      ])
+    : "";
+
   useEffect(() => {
-    const item = selectedItems[0];
+    const item = vectorizeTargetRef.current;
     if (!filePath || item?.node.type !== "image" || !vectorizeOpts || !vectorizePreviewing) {
       setVectorizePreview(null);
       if (item?.node.type !== "image") setVectorizeStats(null);
@@ -212,7 +249,7 @@ export function App() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [filePath, selectedItems, vectorizeOpts, vectorizePreviewing]);
+  }, [filePath, vectorizeTargetKey, vectorizeOpts, vectorizePreviewing]);
 
   const fingerprint = (value: DesignDocument) => hashString(JSON.stringify(value));
 
@@ -268,7 +305,7 @@ export function App() {
         try {
           const result = await fetchDocument(filePath);
           if (fingerprint(result.document) === lastWritten.current) return;
-          if (dirty) {
+          if (dirtyRef.current) {
             setConflict(true);
             setError(COPY.conflict);
             return;
@@ -286,7 +323,7 @@ export function App() {
         }
       })();
     });
-  }, [filePath, dirty]);
+  }, [filePath]);
 
   const save = useCallback(
     async (next = doc): Promise<boolean> => {
@@ -294,8 +331,13 @@ export function App() {
       setSaving(true);
       try {
         skipWatch.current = true;
-        await putDocument(filePath, next);
-        lastWritten.current = fingerprint(next);
+        const measured = await putDocument(filePath, next);
+        const withSizes = applyMeasuredText(next, measured);
+        lastWritten.current = fingerprint(withSizes);
+        if (withSizes !== next) {
+          // Same edit, now with resvg's text box: update in place so undo history is unchanged.
+          setDoc((current) => (current ? applyMeasuredText(current, measured) : current));
+        }
         setDirty(false);
         setStatus(COPY.saved);
         setError(null);
@@ -369,6 +411,19 @@ export function App() {
     const current = docRef.current;
     const currentHistory = historyRef.current;
     if (!current || !currentHistory) return;
+    const align = ALIGN_ACTIONS[id];
+    if (align || id === "distributeHorizontal" || id === "distributeVertical") {
+      try {
+        commit(
+          align
+            ? alignNodes(current, ids, align)
+            : distributeNodes(current, ids, id === "distributeHorizontal" ? "horizontal" : "vertical"),
+        );
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
     const patchEach = (patch: (node: DesignNode) => Partial<DesignNode>) =>
       commit(
         updateNodes(
@@ -448,6 +503,8 @@ export function App() {
         return;
     }
   };
+  const runContextMenuActionRef = useRef(runContextMenuAction);
+  runContextMenuActionRef.current = runContextMenuAction;
 
   const onWorkspaceContextMenu = (event: React.MouseEvent) => {
     const resolved = resolveContextMenuEvent(event.target);
@@ -538,6 +595,20 @@ export function App() {
     if (meta && event.key.toLowerCase() === "s") {
       event.preventDefault();
       void save();
+      return;
+    }
+    // Figma's align keys. event.code because Option changes event.key on macOS.
+    const alignKey = event.altKey && !meta ? ALIGN_KEYS[event.code] : undefined;
+    if (alignKey && current && selected.length > 0) {
+      event.preventDefault();
+      const action: ContextMenuActionId | undefined = event.shiftKey
+        ? event.code === "KeyH"
+          ? "distributeHorizontal"
+          : event.code === "KeyV"
+            ? "distributeVertical"
+            : undefined
+        : alignKey;
+      if (action) runContextMenuActionRef.current(action, selected);
       return;
     }
     if (meta && event.key.toLowerCase() === "n") {
@@ -1037,7 +1108,11 @@ export function App() {
             commit(updateNodes(doc, [{ id: editingText.id, patch: { content: editingText.value } }]));
             setEditingText(null);
           }}
-          vectorizePreview={vectorizePreviewing ? vectorizePreview : null}
+          vectorizePreview={
+            vectorizePreviewing && vectorizePreview && vectorizeTarget?.node.id === vectorizePreview.node.id
+              ? { ...vectorizePreview, node: vectorizeTarget.node, ancestors: vectorizeTarget.ancestors }
+              : null
+          }
         />
         {preview ? null : (
           <PropertyPanel
@@ -1049,6 +1124,15 @@ export function App() {
             vectorizing={vectorizing}
             vectorizeStats={vectorizeStats}
             onChange={(id, patch) => commit(updateNodes(doc, [{ id, patch }]))}
+            onDetachInstance={(id) => commit(detachInstance(doc, id))}
+            instanceMasterName={
+              (() => {
+                const panelNode = selectedItems[0]?.node;
+                return panelNode?.type === "group" && panelNode.instanceOf
+                  ? (findNode(doc, panelNode.instanceOf)?.name ?? null)
+                  : null;
+              })()
+            }
             onFrameChange={(patch) => {
               commit(updateFrame(doc, frame.id, patch));
             }}
