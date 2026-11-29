@@ -22,7 +22,8 @@ function recentOf(...files: string[]) {
 async function stubDocumentDialogs(
   page: Page,
   options: { newFile?: string; openFile?: string; recent: string[] },
-): Promise<void> {
+): Promise<Array<{ template?: string }>> {
+  const newRequests: Array<{ template?: string }> = [];
   const fulfill = async (file: string) => {
     const document = JSON.parse(await readFile(file, "utf8")) as DesignDocument;
     return {
@@ -39,6 +40,7 @@ async function stubDocumentDialogs(
 
   if (options.newFile) {
     await page.route("**/api/document/new", async (route) => {
+      newRequests.push(route.request().postDataJSON() as { template?: string });
       await route.fulfill(await fulfill(options.newFile!));
     });
   }
@@ -52,6 +54,7 @@ async function stubDocumentDialogs(
     const file = typeof body.path === "string" ? body.path : "";
     await route.fulfill(await fulfill(file));
   });
+  return newRequests;
 }
 
 async function drawRect(page: Page): Promise<void> {
@@ -73,7 +76,7 @@ test("new, open, recent, SSE after switch, and add frame", async ({ page }) => {
   ]);
   const fileB = await tempDoc("other.design.json", marked.document);
 
-  await stubDocumentDialogs(page, {
+  const newRequests = await stubDocumentDialogs(page, {
     newFile: fileA,
     openFile: fileB,
     recent: [fileA, fileB],
@@ -81,10 +84,16 @@ test("new, open, recent, SSE after switch, and add frame", async ({ page }) => {
 
   await page.goto("/");
   await page.getByTestId("new-button").click();
+  await page.getByTestId("template-cancel").click();
+  await expect(page.getByTestId("template-picker")).toHaveCount(0);
+  expect(newRequests).toEqual([]);
+  await page.getByTestId("new-button").click();
+  await page.getByTestId("template-blank").click();
   await expect(page.getByTestId("frame-surface")).toBeVisible();
   await expect(page.getByTestId("file-name")).toHaveText("blank.design.json");
   await expect(page.getByTestId("file-name")).toHaveAttribute("title", fileA);
   await expect(page.locator('[data-testid="layer-panel"] .layer')).toHaveCount(0);
+  expect(newRequests).toEqual([{ template: "blank" }]);
 
   await drawRect(page);
   await expect(page.locator("[data-testid^='layer-rect_']")).toHaveCount(1);

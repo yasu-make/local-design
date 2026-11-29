@@ -58,7 +58,7 @@ npx tsx src/cli/index.ts export-all ./icon.design.json --out-dir ./out --formats
 npx tsx src/cli/index.ts open ./icon.design.json
 ```
 
-`create --no-frame` makes an empty page; add a frame with `add-frame`. After `npm run build`, replace `npx tsx src/cli/index.ts` with `node dist/cli/index.js`.
+`create --template "Game icon 512"` (512×512 transparent) or `--template "App Store 1024"` (1024×1024 white) starts from an icon template; `Blank` is the 800×600 default, and `--width`/`--height`/`--fill` override the template. MCP `create_document` takes `template` too, and the editor's New asks for one. Icon-sized frames show a dashed safe-area guide 4% in from each edge (the same inset as the `near_edge` warning); toggle it with Safe area in the toolbar. `create --no-frame` makes an empty page; add a frame with `add-frame`. After `npm run build`, replace `npx tsx src/cli/index.ts` with `node dist/cli/index.js`.
 
 ## MCP setup
 
@@ -163,11 +163,12 @@ Origin is the parent (frame or group) top-left. Node `x`,`y` default to **0,0**.
 
 ## Export PNG / SVG
 
-Size specs are Figma-style and case-insensitive: `2x`, `0.5x`, `64w`, `128h` (whitespace allowed). PNG uses one uniform scale on both axes (`64w` on a 100-wide frame is scale `0.64`, not a stretch). The specified side is exact PNG pixels; the other side is rounded to an integer (minimum 1). Scale is limited to 0.01–16; pixel sizes to 1–8192. SVG ignores size (one file per frame). Default pattern: `{name}@{size}.{ext}` (`{scale}` is still the numeric scale). Duplicate output names error.
+Size specs are Figma-style and case-insensitive: `2x`, `0.5x`, `64w`, `128h` (whitespace allowed). PNG uses one uniform scale on both axes (`64w` on a 100-wide frame is scale `0.64`, not a stretch). The specified side is exact PNG pixels; the other side is rounded to an integer (minimum 1). Scale is limited to 0.01–16; pixel sizes to 1–8192. SVG ignores size (one file per frame). Default pattern: `{name}@{size}.{ext}` (`{scale}` is still the numeric scale). Duplicate output names error. Presets (`--preset`, MCP `preset`, and buttons in the export dialog): `Roblox 512` = `512w`, `App Store 1024` = `1024w`, `1x, 2x` (export-all only). An explicit `--size`/`--sizes` wins over the preset.
 
 ```bash
 npx tsx src/cli/index.ts export-png ./icon.design.json --out ./icon.png --size 2x --transparent
 npx tsx src/cli/index.ts export-png ./icon.design.json --out ./icon.png --size 64w
+npx tsx src/cli/index.ts export-png ./icon.design.json --out ./icon.png --preset "Roblox 512"
 npx tsx src/cli/index.ts export-svg ./icon.design.json --out ./icon.svg --transparent
 npx tsx src/cli/index.ts export-all ./icon.design.json --out-dir ./out --formats png,svg --sizes 1x,2x --pattern '{name}@{size}.{ext}'
 ```

@@ -1,6 +1,7 @@
 import { contributesToOutline } from "./boolean.js";
 import { firstChildIsMask } from "./group-mask.js";
 import { hasPaint } from "./paint.js";
+import { SAFE_AREA_INSET } from "./safe-area.js";
 import { drawnBoxInParent, drawnLocalBox } from "./transform.js";
 import type { DesignNode, DesignWarning, Frame, GroupNode } from "./types.js";
 
@@ -81,8 +82,8 @@ export function layoutWarnings(frame: Frame): DesignWarning[] {
     round2(maxX),
     round2(maxY),
   ];
-  const marginX = frame.width * 0.04;
-  const marginY = frame.height * 0.04;
+  const marginX = frame.width * SAFE_AREA_INSET;
+  const marginY = frame.height * SAFE_AREA_INSET;
   let edgeDx = 0;
   let edgeDy = 0;
   if (minX < marginX) edgeDx += marginX - minX;
