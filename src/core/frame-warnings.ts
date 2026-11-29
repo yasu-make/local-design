@@ -1,6 +1,6 @@
 import { syncInstances } from "./components.js";
 import { requireFrame } from "./document.js";
-import { prepareFrameForExport } from "./export-prepare.js";
+import { prepareFrameForExport, type PreparedFrame } from "./export-prepare.js";
 import { loadDocumentFile, resolveDocumentPath } from "./io.js";
 import { exportWarnings } from "./text-warnings.js";
 import { collectNodeWarnings } from "./warnings.js";
@@ -14,14 +14,22 @@ export function frameWarnings(frame: Frame, fontFiles: string[] = []): DesignWar
   return [...exportWarnings(frame, fontFiles), ...collectNodeWarnings(frame.children)];
 }
 
-export async function frameWarningsOp(
+/** Load a document and prepare one frame (default: the first) for export. */
+export async function loadPreparedFrame(
   filePath: string,
   frameId?: string,
   assetRoots: string[] = [],
-): Promise<{ frameId: string; warnings: DesignWarning[] }> {
+): Promise<PreparedFrame & { frameId: string }> {
   const resolved = resolveDocumentPath(filePath);
   const doc = syncInstances(await loadDocumentFile(resolved));
   const source = requireFrame(doc, frameId);
-  const { frame, fontFiles } = await prepareFrameForExport(source, resolved, assetRoots);
-  return { frameId: source.id, warnings: frameWarnings(frame, fontFiles) };
+  return { ...(await prepareFrameForExport(source, resolved, assetRoots)), frameId: source.id };
+}
+
+export async function frameWarningsOp(
+  filePath: string,
+  frameId?: string,
+): Promise<{ frameId: string; warnings: DesignWarning[] }> {
+  const prepared = await loadPreparedFrame(filePath, frameId);
+  return { frameId: prepared.frameId, warnings: frameWarnings(prepared.frame, prepared.fontFiles) };
 }

@@ -1,12 +1,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { syncInstances } from "./components.js";
-import { requireFrame } from "./document.js";
-import { prepareFrameForExport } from "./export-prepare.js";
 import { assertWritableFiles } from "./export-write.js";
-import { loadDocumentFile, resolveDocumentPath } from "./io.js";
+import { frameWarnings, loadPreparedFrame } from "./frame-warnings.js";
+import { resolveDocumentPath } from "./io.js";
 import { exportFramePngResult, rasterizeSvg } from "./png.js";
-import { frameWarnings } from "./frame-warnings.js";
 import { escapeXml } from "./xml.js";
 import type { DesignWarning } from "./types.js";
 
@@ -36,9 +33,6 @@ export interface ReviewResult {
 export const SHEET_PAD = 24;
 export const SHEET_GAP = 24;
 export const SHEET_LABEL = 22;
-const PAD = SHEET_PAD;
-const GAP = SHEET_GAP;
-const LABEL = SHEET_LABEL;
 
 export interface SheetTile {
   png: Buffer;
@@ -81,10 +75,7 @@ export async function writeSheetPng(outPath: string, png: Buffer, overwrite?: bo
  * on a neutral dark backdrop, so the agent can judge readability at thumbnail scale in one look.
  */
 export async function exportReviewOp(filePath: string, options: ReviewOptions = {}): Promise<ReviewResult> {
-  const resolved = resolveDocumentPath(filePath);
-  const doc = syncInstances(await loadDocumentFile(resolved));
-  const source = requireFrame(doc, options.frameId);
-  const { frame, fontFiles } = await prepareFrameForExport(source, resolved, options.assetRoots);
+  const { frame, fontFiles, frameId } = await loadPreparedFrame(filePath, options.frameId, options.assetRoots);
   const sizes = options.sizes?.length ? options.sizes : DEFAULT_REVIEW_SIZES;
   const renders: Array<SheetTile & { label: string; spec: string }> = sizes.map((size) => {
     const result = exportFramePngResult(frame, { size, fontFiles });
@@ -96,21 +87,22 @@ export async function exportReviewOp(filePath: string, options: ReviewOptions = 
     renders.push({ ...middle, label: `${middle.spec} gray`, gray: true });
   }
   const tallest = Math.max(...renders.map((item) => item.height));
-  let x = PAD;
+  let x = SHEET_PAD;
   const parts: string[] = [];
   for (const item of renders) {
-    parts.push(sheetLabelSvg(item.label, x, PAD + 14), sheetImageSvg(item, x, PAD + LABEL + (tallest - item.height)));
-    x += item.width + GAP;
+    const y = SHEET_PAD + SHEET_LABEL + (tallest - item.height);
+    parts.push(sheetLabelSvg(item.label, x, SHEET_PAD + 14), sheetImageSvg(item, x, y));
+    x += item.width + SHEET_GAP;
   }
-  const width = Math.max(1, Math.round(x - GAP + PAD));
-  const height = Math.round(PAD * 2 + LABEL + tallest);
+  const width = Math.max(1, Math.round(x - SHEET_GAP + SHEET_PAD));
+  const height = Math.round(SHEET_PAD * 2 + SHEET_LABEL + tallest);
   const png = rasterizeSheet(parts, width, height);
   const outPath = options.outPath ? await writeSheetPng(options.outPath, png, options.overwrite) : undefined;
   return {
     png,
     width,
     height,
-    frameId: source.id,
+    frameId,
     items: renders.map((item) => ({ label: item.label, width: item.width, height: item.height })),
     warnings: frameWarnings(frame, fontFiles),
     outPath,

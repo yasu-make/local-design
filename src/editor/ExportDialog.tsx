@@ -34,9 +34,9 @@ interface Props {
   onClose: () => void;
   onExported: (outPath: string) => void;
   onError: (message: string) => void;
-  warnings?: DesignWarning[];
+  warnings: DesignWarning[];
   /** Select the node a clicked warning points at (App also closes the dialog). */
-  onSelectWarning?: (id: string) => void;
+  onSelectWarning: (id: string) => void;
 }
 
 type Target = "frame" | "selection" | "all";
@@ -50,8 +50,8 @@ export function ExportDialog({
   onClose,
   onExported,
   onError,
-  warnings = [],
-  onSelectWarning = () => undefined,
+  warnings,
+  onSelectWarning,
 }: Props) {
   const [target, setTarget] = useState<Target>(
     initialTarget === "selection" && selectedIds.length > 0 ? "selection" : "frame",
