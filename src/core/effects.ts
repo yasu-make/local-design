@@ -1,14 +1,6 @@
 import { floodFromColor } from "./color.js";
 import type { Effect } from "./types.js";
-
-function escapeXml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&apos;");
-}
+import { escapeXml } from "./xml.js";
 
 export function effectPad(effects: Effect[]): number {
   let pad = 0;

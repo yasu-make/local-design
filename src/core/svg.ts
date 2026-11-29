@@ -36,6 +36,7 @@ import type {
   StrokeLineJoin,
   TextNode,
 } from "./types.js";
+import { attr, escapeXml } from "./xml.js";
 
 export interface SvgRenderOptions {
   interactive?: boolean;
@@ -44,20 +45,6 @@ export interface SvgRenderOptions {
   documentPath?: string;
   /** Rewrite relative image src for the editor (HTTP asset URLs). */
   imageHrefMode?: "embed" | "browser" | "file";
-}
-
-function escapeXml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&apos;");
-}
-
-function attr(name: string, value: string | number | null | undefined): string {
-  if (value === null || value === undefined || value === "") return "";
-  return ` ${name}="${escapeXml(String(value))}"`;
 }
 
 class SvgRenderContext {

@@ -83,7 +83,8 @@ export function securityHeaders() {
  * Image bytes from the document folder (including SVG) are served same-origin with the
  * editor. If one is opened as a page, it must not run script or load anything.
  */
-export const ASSET_CONTENT_SECURITY_POLICY = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'";
+export const ASSET_CONTENT_SECURITY_POLICY =
+  "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'";
 
 export function hostOriginGuard(config: LocalServerConfig) {
   return (req: Request, res: Response, next: NextFunction): void => {

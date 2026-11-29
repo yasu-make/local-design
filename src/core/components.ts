@@ -1,4 +1,5 @@
 import { assertPatchKeys } from "./keys.js";
+import { designNodeSchema } from "./schema.js";
 import type { DesignDocument, DesignNode, GroupNode } from "./types.js";
 
 /**
@@ -10,7 +11,7 @@ import type { DesignDocument, DesignNode, GroupNode } from "./types.js";
  * or the overrides instead).
  */
 
-export const INSTANCE_ID_SEP = "~";
+const INSTANCE_ID_SEP = "~";
 
 function walkGroups(nodes: DesignNode[], visit: (group: GroupNode) => void): void {
   for (const node of nodes) {
@@ -33,7 +34,14 @@ function applyOverride(node: DesignNode, patch: Record<string, unknown>, where: 
   } catch (error) {
     throw new Error(`${where}: ${error instanceof Error ? error.message : String(error)}`);
   }
-  return { ...node, ...clean } as DesignNode;
+  const next = { ...node, ...clean } as DesignNode;
+  // Override values are untyped in the schema; validate the result so export never sees bad values.
+  const checked = designNodeSchema.safeParse(next);
+  if (!checked.success) {
+    const issue = checked.error.issues[0];
+    throw new Error(`${where}: ${issue.path.join(".") || "(node)"}: ${issue.message}`);
+  }
+  return next;
 }
 
 function instanceChildren(master: GroupNode, instance: GroupNode): DesignNode[] {

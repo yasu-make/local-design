@@ -8,7 +8,7 @@ import type { TextAlign, TextMetrics, TextNode } from "./types.js";
  * lineX comes from measured ink boxes so textAlign lines up the drawn glyphs, not advance boxes.
  */
 
-export const DEFAULT_LINE_HEIGHT = 1.2;
+const DEFAULT_LINE_HEIGHT = 1.2;
 
 type Box4 = [number, number, number, number];
 
@@ -52,7 +52,7 @@ export function alignLineXs(spans: Array<[number, number] | null>, align: TextAl
 }
 
 /** Rough glyph box used before resvg has measured (browser edits, unsaved nodes). */
-export function estimateTextMetrics(node: TextNode): TextMetrics {
+function estimateTextMetrics(node: TextNode): TextMetrics {
   const key = textMetricsKey(node);
   const em = node.fontSize;
   const spacing = node.letterSpacing ?? 0;
@@ -103,7 +103,7 @@ function textAnchor(node: TextNode): string {
   return "";
 }
 
-export function textPathStartOffset(node: TextNode): number {
+function textPathStartOffset(node: TextNode): number {
   const spec = node.textPath;
   if (!spec) return 0;
   if (spec.startOffset !== undefined) return spec.startOffset;

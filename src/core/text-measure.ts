@@ -1,7 +1,7 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { Resvg } from "@resvg/resvg-js";
-import { exportAssetRoots } from "./images.js";
+import { exportAssetRoots, isAllowedAssetPath } from "./images.js";
 import { pathDBounds } from "./path-shape.js";
 import { resolveRealPath } from "./paths.js";
 import {
@@ -46,12 +46,17 @@ async function fontsIn(dir: string): Promise<string[]> {
  * These load into resvg on top of system fonts, so a document can ship its own fonts.
  */
 export async function documentFontFiles(documentPath?: string, extraRoots: string[] = []): Promise<string[]> {
+  const roots = exportAssetRoots(documentPath, extraRoots);
   const dirs = new Set<string>();
-  for (const root of exportAssetRoots(documentPath, extraRoots)) {
+  for (const root of roots) {
     dirs.add(root);
     dirs.add(path.join(root, "fonts"));
   }
-  const files = (await Promise.all([...dirs].map(fontsIn))).flat().map((file) => resolveRealPath(file));
+  // A symlinked `fonts/` folder must not pull files from outside the asset roots.
+  const files = (await Promise.all([...dirs].map(fontsIn)))
+    .flat()
+    .map((file) => resolveRealPath(file))
+    .filter((file) => isAllowedAssetPath(file, roots));
   return [...new Set(files)].sort();
 }
 
@@ -141,7 +146,7 @@ function metricsFromProbe(probe: Probe, boxes: Map<string, Box4 | null>, fontSiz
 }
 
 /** Measure text nodes in place: sets `metrics` and sizes width/height to the ink box. */
-export function measureTextNodes(nodes: TextNode[], fontFiles: string[] = []): void {
+function measureTextNodes(nodes: TextNode[], fontFiles: string[] = []): void {
   const pending: TextNode[] = [];
   for (const node of nodes) {
     const hit = cache.get(cacheKey(node, fontFiles));
@@ -179,7 +184,7 @@ function applyMetrics(node: TextNode, metrics: TextMetrics): void {
   node.height = round2(Math.max(1, metrics.box[3]));
 }
 
-export function collectTextNodes(nodes: DesignNode[], out: TextNode[] = []): TextNode[] {
+function collectTextNodes(nodes: DesignNode[], out: TextNode[] = []): TextNode[] {
   for (const node of nodes) {
     if (node.type === "text") out.push(node);
     else if (node.type === "group") collectTextNodes(node.children, out);

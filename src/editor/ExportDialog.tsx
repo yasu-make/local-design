@@ -87,7 +87,7 @@ export function ExportDialog({ filePath, frame, frames, selectedIds, initialTarg
     } catch (error) {
       return error instanceof ExportSizeError ? [] : [];
     }
-  }, [batch, sizesText, size, frame, frames, source]);
+  }, [batch, sizesText, size, frames, source]);
 
   useEffect(() => {
     let cancelled = false;

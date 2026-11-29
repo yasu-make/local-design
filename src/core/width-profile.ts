@@ -18,7 +18,7 @@ function getScope(): paper.PaperScope {
   return scope;
 }
 
-export function profileAt(profile: number[], t: number): number {
+function profileAt(profile: number[], t: number): number {
   if (profile.length === 1) return profile[0];
   const pos = Math.min(1, Math.max(0, t)) * (profile.length - 1);
   const i = Math.min(profile.length - 2, Math.floor(pos));

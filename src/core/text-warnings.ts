@@ -9,13 +9,13 @@ import { layoutWarnings } from "./warnings.js";
 import type { DesignNode, DesignWarning, Frame, Paint, TextNode } from "./types.js";
 
 /** WCAG large-text AA. Thumbnails are viewed small, so anything below this is hard to read. */
-export const LOW_CONTRAST_RATIO = 3;
+const LOW_CONTRAST_RATIO = 3;
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-export function visibleTexts(frame: Frame): Array<{ node: TextNode; ancestors: DesignNode[] }> {
+function visibleTexts(frame: Frame): Array<{ node: TextNode; ancestors: DesignNode[] }> {
   const out: Array<{ node: TextNode; ancestors: DesignNode[] }> = [];
   const walk = (nodes: DesignNode[], ancestors: DesignNode[]) => {
     for (const node of nodes) {
@@ -58,11 +58,11 @@ function channel(value: number): number {
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 }
 
-export function relativeLuminance({ r, g, b }: Rgb): number {
+function relativeLuminance({ r, g, b }: Rgb): number {
   return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
 }
 
-export function contrastRatio(a: Rgb, b: Rgb): number {
+function contrastRatio(a: Rgb, b: Rgb): number {
   const la = relativeLuminance(a);
   const lb = relativeLuminance(b);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);

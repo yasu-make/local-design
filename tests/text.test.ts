@@ -48,6 +48,10 @@ function render(frame: Frame, options: { ids?: string[]; transparent?: boolean }
   return exportFramePngResult(prepared, { nodeIds: options.ids, transparent: options.transparent }).png;
 }
 
+/** Font-independent floor for 5 heavy caps: any real face is wider than 2em and taller than 0.5em. */
+const MIN_TITLE_WIDTH = 200;
+const MIN_TITLE_HEIGHT = 50;
+
 const TITLE: AddNodeInput = {
   type: "text",
   content: "HELLO",
@@ -66,8 +70,8 @@ describe("text measurement", () => {
     const text = frame.children[0] as TextNode;
     expect(text.metrics).toBeDefined();
     const [minX, minY, maxX, maxY] = text.metrics!.box;
-    expect(maxX - minX).toBeGreaterThan(250);
-    expect(maxY - minY).toBeGreaterThan(60);
+    expect(maxX - minX).toBeGreaterThan(MIN_TITLE_WIDTH);
+    expect(maxY - minY).toBeGreaterThan(MIN_TITLE_HEIGHT);
     expect(text.width).toBeCloseTo(maxX, 1);
     expect(text.height).toBeCloseTo(maxY, 1);
 
@@ -128,7 +132,7 @@ describe("text measurement", () => {
     let text = firstFrame(await loadDocumentFile(file)).children[0] as TextNode;
     const width = text.width;
     expect(text.metrics?.key).toBeTruthy();
-    expect(width).toBeGreaterThan(250);
+    expect(width).toBeGreaterThan(MIN_TITLE_WIDTH);
     await updateNodesOp(file, [{ id, patch: { content: "HELLO HELLO" } }]);
     text = firstFrame(await loadDocumentFile(file)).children[0] as TextNode;
     expect(text.width).toBeGreaterThan(width * 1.7);
@@ -217,12 +221,19 @@ describe("text layout", () => {
   it("textAlign right moves short lines to the right edge", () => {
     const left = docWith([{ ...TITLE, content: "WWWW\nI" }]).frame;
     const right = docWith([{ ...TITLE, content: "WWWW\nI", textAlign: "right" }]).frame;
+    const lone = docWith([{ ...TITLE, content: "I" }]).frame;
     measureFrameTexts(left);
     measureFrameTexts(right);
+    measureFrameTexts(lone);
     const l = (left.children[0] as TextNode).metrics!;
     const r = (right.children[0] as TextNode).metrics!;
+    const i = (lone.children[0] as TextNode).metrics!;
+    expect(l.lineX[1]).toBe(0);
     expect(r.lineX[0]).toBe(0);
-    expect(r.lineX[1]).toBeGreaterThan(200);
+    // The short line moves past the middle of the long line...
+    expect(r.lineX[1]).toBeGreaterThan(l.lineX[1] + (l.box[2] - l.box[0]) / 2);
+    // ...and its glyph ends at the long line's right edge (up to side-bearing differences).
+    expect(Math.abs(r.lineX[1] + i.box[2] - r.box[2])).toBeLessThanOrEqual(10);
     expect(r.box[2]).toBeCloseTo(l.box[2], 0);
   });
 
@@ -244,22 +255,20 @@ describe("text layout", () => {
   });
 
   it("textPath lays glyphs along a curve and measures them there", () => {
+    const ARC_TEXT: AddNodeInput = { type: "text", content: "ALONG THE ARC", fontSize: 40, fill: "#000000" };
+    const flat = docWith([ARC_TEXT]).frame;
     const { frame } = docWith([
-      {
-        type: "text",
-        content: "ALONG THE ARC",
-        fontSize: 40,
-        fill: "#000000",
-        textAlign: "center",
-        textPath: { d: "M 0 200 Q 300 -100 600 200" },
-      },
+      { ...ARC_TEXT, textAlign: "center", textPath: { d: "M 0 200 Q 300 -100 600 200" } },
     ]);
     const svg = frameToSvg(frame);
     expect(svg).toMatch(/<textPath href="#tpath_\d+" startOffset="50%">ALONG THE ARC<\/textPath>/);
     measureFrameTexts(frame);
     const [minX, minY, maxX, maxY] = (frame.children[0] as TextNode).metrics!.box;
     expect(maxX - minX).toBeGreaterThan(200);
-    expect(maxY - minY).toBeGreaterThan(60);
+    measureFrameTexts(flat);
+    const [, flatMinY, , flatMaxY] = (flat.children[0] as TextNode).metrics!.box;
+    // Glyphs climb and fall with the curve, so the box is clearly taller than one flat line.
+    expect(maxY - minY).toBeGreaterThan((flatMaxY - flatMinY) * 1.4);
     const ink = inkBox(render(frame, { transparent: true }))!;
     expect(Math.abs(ink.minY - minY)).toBeLessThanOrEqual(3);
   });
@@ -307,6 +316,7 @@ describe("document fonts", () => {
     await writeFile(file, JSON.stringify(doc));
     const prepared = await prepareFrameForExport(firstFrame(doc), file);
     const box = exportCanvasBox(prepared.frame, [text.id]);
-    expect(box.width).toBeGreaterThan(250);
+    expect(box.width).toBeGreaterThan(MIN_TITLE_WIDTH);
+    expect(box.height).toBeGreaterThan(MIN_TITLE_HEIGHT);
   });
 });

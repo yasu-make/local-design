@@ -8,6 +8,7 @@ import {
   firstFrame,
   updateNodes,
 } from "../src/core/document.js";
+import { syncInstances } from "../src/core/components.js";
 import { exportCanvasBox } from "../src/core/export-bounds.js";
 import { exportFramePngResult } from "../src/core/png.js";
 import { shapePathD } from "../src/core/shapes.js";
@@ -201,6 +202,14 @@ describe("components", () => {
   it("rejects bad override keys", () => {
     const { doc, a } = withMaster();
     expect(() => updateNodes(doc, [{ id: a.id, patch: { overrides: { hat: { fil: "#000000" } } } }])).toThrow(/fill/);
+  });
+
+  it("rejects override values that fail the node schema when syncing a loaded file", () => {
+    const { doc, a } = withMaster();
+    const loaded = structuredClone(doc);
+    const instance = findNode(loaded, a.id) as GroupNode;
+    instance.overrides = { hat: { width: '1"/><script>alert(1)</script><rect x="0' } };
+    expect(() => syncInstances(loaded)).toThrow(/overrides\.hat on instance/);
   });
 
   it("detects component cycles", () => {
