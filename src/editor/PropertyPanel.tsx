@@ -35,6 +35,8 @@ interface Props {
   instanceMasterName?: string | null;
   /** Frame warnings section, shown above the properties. */
   warnings?: ReactNode;
+  /** Extra sections shown after the node or frame properties (the Style section). */
+  children?: ReactNode;
 }
 
 export function PropertyPanel({
@@ -55,6 +57,7 @@ export function PropertyPanel({
   onDetachInstance,
   instanceMasterName = null,
   warnings = null,
+  children,
 }: Props) {
   const [colors, setColors] = useState<number>(DEFAULTS.vectorizeColors);
   const [detail, setDetail] = useState<number>(DEFAULTS.vectorizeDetail);
@@ -539,6 +542,7 @@ export function PropertyPanel({
           <Section title={COPY.adjust}>
             <AdjustField value={node.adjust ?? null} onChange={(adjust) => onChange(node.id, { adjust })} />
           </Section>
+          {children}
         </div>
       ) : (
         <div className="props">
@@ -587,6 +591,7 @@ export function PropertyPanel({
               </div>
             </div>
           </Section>
+          {children}
         </div>
       )}
       <ExportSection

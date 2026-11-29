@@ -1,4 +1,4 @@
-import { syncInstances } from "./components.js";
+import { syncDocument } from "./components.js";
 import { requireFrame } from "./document.js";
 import { prepareFrameForExport, type PreparedFrame } from "./export-prepare.js";
 import { loadDocumentFile, resolveDocumentPath } from "./io.js";
@@ -21,7 +21,7 @@ export async function loadPreparedFrame(
   assetRoots: string[] = [],
 ): Promise<PreparedFrame & { frameId: string }> {
   const resolved = resolveDocumentPath(filePath);
-  const doc = syncInstances(await loadDocumentFile(resolved));
+  const doc = syncDocument(await loadDocumentFile(resolved));
   const source = requireFrame(doc, frameId);
   return { ...(await prepareFrameForExport(source, resolved, assetRoots)), frameId: source.id };
 }

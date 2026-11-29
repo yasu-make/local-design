@@ -4,6 +4,7 @@ import { DEFAULTS, FILE_EXTENSION } from "../constants.js";
 import { createEmptyDocument } from "../core/document.js";
 import { loadDocumentFile, saveDocumentFile } from "../core/io.js";
 import { resolveRealPath } from "../core/paths.js";
+import { syncStyle } from "../core/style.js";
 import { templateFrame } from "../core/templates.js";
 import type { DesignDocument, FrameInput } from "../core/types.js";
 import type { NativeDialogRunner } from "./export-destination.js";
@@ -94,7 +95,7 @@ export class DocumentSessionStore {
 
   private async admit(filePath: string, document: DesignDocument): Promise<DocumentSessionOpen> {
     this.allowed.add(filePath);
-    return { status: "ok", path: filePath, document, recent: await this.recent.record(filePath) };
+    return { status: "ok", path: filePath, document: syncStyle(document), recent: await this.recent.record(filePath) };
   }
 }
 

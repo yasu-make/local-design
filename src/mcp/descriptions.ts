@@ -34,5 +34,10 @@ export const TOOL_DESCRIPTIONS = {
     "Export SVG. Size does not affect SVG. ids crops to the selection visual bounds, not the frame. warnings: near_edge, off_center, text_overflow, low_contrast. unchangedSincePrevious is true when the file hash matches.",
   export_all:
     "Batch-export frames. formats default png; sizes default [1x, 2x] (2x / 0.5x / 64w / 128h). preset Roblox 512, App Store 1024, or 1x, 2x; sizes overrides it. SVG is one file per frame, size ignored. Pattern {name}@{size}.{ext}. Duplicate filenames error. Each file has unchangedSincePrevious.",
-  help: "Recipes for coordinates, gradients, effects, shine, clip, outline, responses, export, text, compositing, layout, comic, components. Omit topic for the list.",
+  set_style:
+    'Merge document style tokens: colors {name:"#hex"}, outlines {name:{width,color}}, glows {name:{color,blur,spread?,opacity?}} (color = hex or color token). null deletes (errors if still used). Bind nodes with add_nodes/update_nodes use {fill,stroke,outline,glow}. Returns {style, changed} (node ids whose values changed). help topic style.',
+  get_style: "Style tokens with the ids of nodes using each (missing lists bindings to absent tokens).",
+  check_set:
+    "Check a set of icons for consistency: every frame of every document is one item. Flags off_palette colors (palette = color tokens + palette), outline_width far from the set median, and silhouette_size far from the median. Reads only. help topic style.",
+  help: "Recipes for coordinates, gradients, effects, shine, clip, outline, responses, export, text, compositing, layout, comic, components, style. Omit topic for the list.",
 } as const;

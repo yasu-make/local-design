@@ -20,17 +20,31 @@ import {
   groupNodesOp,
   listFramesOp,
   listNodesOp,
+  getStyleOp,
   openDocumentFile,
   reorderNodesOp,
+  setStyleOp,
   ungroupNodeOp,
   updateFrameOp,
   updateNodesOp,
   vectorizeImageOp,
 } from "../core/ops.js";
 import { contactSheetOp } from "../core/contact-sheet.js";
+import { STYLE_KINDS } from "../core/keys.js";
 import { resolveRealPath } from "../core/paths.js";
+import { toMcpJson } from "../core/serialize.js";
+import { checkSet, type SetCheckResult } from "../core/set-check.js";
 import { DOCUMENT_TEMPLATES, EXPORT_PRESETS } from "../core/templates.js";
-import type { AddNodeInput, BooleanOp, FrameInput, NodeType, Paint, ReorderAction, ReturnMode } from "../core/types.js";
+import type {
+  AddNodeInput,
+  BooleanOp,
+  FrameInput,
+  NodeType,
+  Paint,
+  ReorderAction,
+  ReturnMode,
+  StylePatch,
+} from "../core/types.js";
 
 function printJson(value: unknown): void {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
@@ -173,6 +187,7 @@ function nodeInputFromFlags(args: string[]): AddNodeInput {
     seam: flag(args, "--seam") ? true : flag(args, "--no-seam") ? false : undefined,
     role: str("--role") as AddNodeInput["role"],
     blendMode: str("--blend") as AddNodeInput["blendMode"],
+    use: parseJsonFlag(args, "--use"),
   };
 }
 
@@ -232,7 +247,7 @@ Commands:
   get-node <file> <id>
   add-node <file> [--type rect] [--x 0] [--json '{...}']
   add-nodes <file> --json '[{...}]'
-  update-node <file> <id> [--fill '#f00'] [--json '{...}']
+  update-node <file> <id> [--fill '#f00'] [--use '{"fill":"ink"}'] [--json '{...}']
   delete-node <file> <id...>
   group <file> <id...> [--return full]
   ungroup <file> <id> [--return full]
@@ -250,6 +265,15 @@ Commands:
   export-svg <file> --out <svg> [--frame <id>] [--transparent] [--ids id,id] [--asset-root <dir>]
   export-all <file> --out-dir <dir> [--formats png,svg] [--sizes 1x,2x] [--preset "1x, 2x"] [--pattern '{name}@{size}.{ext}'] [--asset-root <dir>]
                               Presets: ${EXPORT_PRESETS.map((item) => item.label).join(", ")} (--size/--sizes override)
+  style show <file>             Style tokens and the nodes using each
+  style set <file> [--color ink=#1b1b2f] [--outline thick=12:ink] [--glow soft=#ffd34d:16[:spread[:opacity]]] [--delete name]
+                              Merge tokens (repeat flags); bind nodes with update-node --use
+  check-set <file...> [--palette '#a,#b'] [--color-tolerance 12] [--outline-tolerance 0.25] [--outline-min-px 2]
+            [--silhouette-tolerance 0.15] [--asset-root <dir>] [--json]
+                              Treat every frame as one icon of a set and list outliers:
+                              off_palette (palette = color tokens + --palette), outline_width
+                              (group outline widths; stroke widths in frames without group
+                              outlines; scaled to a 512 px frame), silhouette_size
 `;
 }
 
@@ -538,6 +562,37 @@ async function main(): Promise<void> {
         );
         break;
       }
+      case "style": {
+        const [sub, file] = rest;
+        if ((sub !== "show" && sub !== "set") || !file || file.startsWith("--")) {
+          fail("style requires show <file> or set <file> [--color name=#hex] [--outline name=width:color] [--glow name=color:blur[:spread[:opacity]]] [--delete name]");
+        }
+        if (sub === "show") printJson(await getStyleOp(file));
+        else printJson(await setStyleOp(file, await stylePatchFromFlags(file, rest.slice(2))));
+        break;
+      }
+      case "check-set": {
+        const files = positionalArgs(rest, [
+          "--palette",
+          "--color-tolerance",
+          "--outline-tolerance",
+          "--outline-min-px",
+          "--silhouette-tolerance",
+          "--asset-root",
+        ]);
+        if (files.length === 0) fail("check-set requires <file...>");
+        const result = await checkSet({
+          files,
+          palette: argValue(rest, "--palette")?.split(",").map((part) => part.trim()).filter(Boolean),
+          colorTolerance: optionalNumberFlag(rest, "--color-tolerance"),
+          outlineTolerance: optionalNumberFlag(rest, "--outline-tolerance"),
+          outlineMinPx: optionalNumberFlag(rest, "--outline-min-px"),
+          silhouetteTolerance: optionalNumberFlag(rest, "--silhouette-tolerance"),
+          assetRoots: argValues(rest, "--asset-root"),
+        });
+        process.stdout.write(flag(rest, "--json") ? `${toMcpJson(result)}\n` : formatSetCheck(result));
+        break;
+      }
       default:
         fail(`Unknown command: ${command}\n${usage()}`);
     }
@@ -595,6 +650,8 @@ function patchFromFlags(args: string[]): Record<string, unknown> {
   if (effects) patch.effects = effects;
   const outline = parseJsonFlag(args, "--outline");
   if (outline !== undefined) patch.outline = outline;
+  const use = parseJsonFlag(args, "--use");
+  if (use !== undefined) patch.use = use;
   if (flag(args, "--clip")) patch.clip = true;
   if (flag(args, "--no-clip")) patch.clip = false;
   if (flag(args, "--seam")) patch.seam = true;
@@ -604,6 +661,78 @@ function patchFromFlags(args: string[]): Record<string, unknown> {
   if (flag(args, "--lock")) patch.locked = true;
   if (flag(args, "--unlock")) patch.locked = false;
   return patch;
+}
+
+function splitAssignment(value: string, flagName: string): [string, string] {
+  const at = value.indexOf("=");
+  if (at <= 0) fail(`${flagName} expects name=value (got ${JSON.stringify(value)})`);
+  return [value.slice(0, at), value.slice(at + 1)];
+}
+
+function tokenNumber(raw: string | undefined, label: string, flagName: string): number | undefined {
+  if (raw === undefined || raw === "") return undefined;
+  const value = Number(raw);
+  if (!Number.isFinite(value)) fail(`${flagName}: ${label} must be a number (got ${JSON.stringify(raw)})`);
+  return value;
+}
+
+async function stylePatchFromFlags(file: string, args: string[]): Promise<StylePatch> {
+  // Null-prototype maps keep a name like "__proto__" as a key, so core rejects it by name.
+  const patch: Required<StylePatch> = { colors: Object.create(null), outlines: Object.create(null), glows: Object.create(null) };
+  for (const item of argValues(args, "--color")) {
+    const [name, color] = splitAssignment(item, "--color");
+    patch.colors[name] = color;
+  }
+  for (const item of argValues(args, "--outline")) {
+    const [name, value] = splitAssignment(item, "--outline");
+    const [width, color] = value.split(":");
+    if (!color) fail(`--outline expects name=width:color (got ${JSON.stringify(item)})`);
+    patch.outlines[name] = { width: tokenNumber(width, "width", "--outline") ?? 0, color };
+  }
+  for (const item of argValues(args, "--glow")) {
+    const [name, value] = splitAssignment(item, "--glow");
+    const [color, blur, spread, opacity] = value.split(":");
+    if (!color || blur === undefined) fail(`--glow expects name=color:blur[:spread[:opacity]] (got ${JSON.stringify(item)})`);
+    patch.glows[name] = {
+      color,
+      blur: tokenNumber(blur, "blur", "--glow") ?? 0,
+      spread: tokenNumber(spread, "spread", "--glow"),
+      opacity: tokenNumber(opacity, "opacity", "--glow"),
+    };
+  }
+  const deletions = argValues(args, "--delete");
+  if (deletions.length) {
+    const style = (await openDocumentFile(file)).style ?? {};
+    for (const name of deletions) {
+      const kinds = STYLE_KINDS.filter((kind) => Object.hasOwn(style[kind] ?? {}, name));
+      if (!kinds.length) fail(`No style token named ${JSON.stringify(name)}`);
+      for (const kind of kinds) patch[kind][name] = null;
+    }
+  }
+  return patch;
+}
+
+function formatSetCheck(result: SetCheckResult): string {
+  const { summary } = result;
+  const round = (value: number) => Math.round(value * 100) / 100;
+  const lines = [
+    `${summary.files} file(s), ${summary.frames} frame(s), palette ${summary.paletteSize} color(s), ${summary.outliers} outlier(s)`,
+  ];
+  for (const item of result.outliers) {
+    const where = `${item.path} frame "${item.frameName}" (${item.frameId})`;
+    if (item.kind === "off_palette") {
+      lines.push(`off_palette      ${where} node ${item.nodeId} ${item.property} ${item.color}, nearest ${item.nearest} (distance ${round(item.distance)})`);
+    } else if (item.kind === "outline_width") {
+      lines.push(`outline_width    ${where} node ${item.nodeId} ${item.source} ${round(item.width)}px = ${round(item.normalized)} at 512, median ${round(item.median)}`);
+    } else {
+      lines.push(`silhouette_size  ${where} ${round(item.fraction * 100)}% of the frame, median ${round(item.median * 100)}%`);
+    }
+  }
+  for (const note of summary.notes) lines.push(`note: ${note}`);
+  if (result.stats.colors?.length) {
+    lines.push(`most used colors: ${result.stats.colors.map((entry) => `${entry.color} ×${entry.count} in ${entry.frames} frame(s)`).join(", ")}`);
+  }
+  return `${lines.join("\n")}\n`;
 }
 
 async function createIfMissing(filePath: string): Promise<void> {

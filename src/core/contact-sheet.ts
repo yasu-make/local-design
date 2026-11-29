@@ -1,5 +1,5 @@
 import path from "node:path";
-import { syncInstances } from "./components.js";
+import { syncDocument } from "./components.js";
 import { findFrame, listFrames } from "./document.js";
 import { prepareFrameForExport } from "./export-prepare.js";
 import { resolveExportSize } from "./export-size.js";
@@ -96,7 +96,7 @@ async function planCells(files: string[], options: ContactSheetOptions): Promise
   const planned: Planned[] = [];
   for (const filePath of files) {
     const file = resolveDocumentPath(filePath);
-    const doc = syncInstances(await loadDocumentFile(file));
+    const doc = syncDocument(await loadDocumentFile(file));
     const label = (name: string) => (multi ? `${path.basename(file)} / ${name}` : name);
     const sources = frameIds?.length
       ? frameIds.map((id) => ({ id, source: findFrame(doc, id) }))

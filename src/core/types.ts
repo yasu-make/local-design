@@ -241,6 +241,8 @@ export interface BaseNode {
   role?: NodeRole;
   blendMode?: BlendMode;
   adjust?: ColorAdjust | null;
+  /** Style token bindings, written into the real properties on every commit (core/style.ts). */
+  use?: StyleUse;
 }
 
 export interface RectNode extends BaseNode {
@@ -397,10 +399,53 @@ export interface Page {
   frames: Frame[];
 }
 
+/** Hex color, or the name of a color token. */
+export type ColorRef = string;
+
+export interface OutlineToken {
+  width: number;
+  color: ColorRef;
+}
+
+export interface GlowToken {
+  color: ColorRef;
+  blur: number;
+  spread?: number;
+  opacity?: number;
+}
+
+/** Document-level style tokens shared by every frame. */
+export interface StyleTokens {
+  colors?: Record<string, string>;
+  outlines?: Record<string, OutlineToken>;
+  glows?: Record<string, GlowToken>;
+}
+
+export type StyleKind = "colors" | "outlines" | "glows";
+
+/** Token names a node takes its fill, stroke, outline, or outer glow from. */
+export interface StyleUse {
+  fill?: string;
+  stroke?: string;
+  outline?: string;
+  glow?: string;
+}
+
+/** Merges into a node's bindings; a null value unbinds that key. */
+export type StyleUsePatch = { [K in keyof StyleUse]?: string | null };
+
+/** Merges into the tokens; a null value deletes that token. */
+export interface StylePatch {
+  colors?: Record<string, string | null>;
+  outlines?: Record<string, OutlineToken | null>;
+  glows?: Record<string, GlowToken | null>;
+}
+
 export interface DesignDocument {
   version: number;
   name: string;
   revision: number;
+  style?: StyleTokens;
   pages: Page[];
 }
 
@@ -502,4 +547,5 @@ export interface AddNodeInput {
   seam?: boolean;
   role?: NodeRole;
   blendMode?: BlendMode;
+  use?: StyleUsePatch | null;
 }

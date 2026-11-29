@@ -26,10 +26,12 @@ import {
   reorderNodes,
   ungroupNode,
   uniqueFrameName,
+  setStyle,
   updateFrame,
   updateNodes,
 } from "../core/document";
 import { DocumentHistory } from "../core/history";
+import { styleUsage } from "../core/style";
 import { frameInnerSvg } from "../core/svg";
 import { showsSafeAreaByDefault } from "../core/templates";
 import type { AddNodeInput, BooleanOp, DesignDocument, DesignNode, Frame } from "../core/types";
@@ -77,6 +79,7 @@ import {
 import { COPY } from "./copy";
 import { LayerPanel } from "./LayerPanel";
 import { PropertyPanel, type VectorizePanelOptions } from "./PropertyPanel";
+import { StyleSection } from "./StyleSection";
 import { TemplatePicker } from "./TemplatePicker";
 import { useFrameWarnings } from "./useFrameWarnings";
 import { Toolbar } from "./Toolbar";
@@ -416,6 +419,16 @@ export function App() {
     currentHistory.commit(next);
     setDoc(next);
     setDirty(true);
+  };
+
+  /** Commit an edit that can be rejected (bad token name, binding to a missing token) and show why. */
+  const commitOrReport = (edit: () => DesignDocument) => {
+    try {
+      commit(edit());
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const runContextMenuAction = (id: ContextMenuActionId, ids: string[]) => {
@@ -1210,7 +1223,17 @@ export function App() {
                 }
               })();
             }}
-          />
+          >
+            <StyleSection
+              style={doc.style}
+              usage={styleUsage(doc)}
+              node={selectedItems[0]?.node ?? null}
+              onStyleChange={(patch) => commitOrReport(() => setStyle(doc, patch).document)}
+              onBind={(use) =>
+                commitOrReport(() => updateNodes(doc, selectedIds.map((id) => ({ id, patch: { use } }))))
+              }
+            />
+          </PropertyPanel>
         )}
       </div>
       {preview ? null : (

@@ -750,6 +750,44 @@ html[data-editor-cursor] * {
   width: auto;
 }
 
+.style-token {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto auto;
+  gap: 6px;
+  align-items: center;
+  font-size: var(--font-size-xs);
+}
+
+.style-token:not(.color-field) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.style-token-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.style-token-value {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.style-token-count {
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.style-add {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
 .hint {
   margin: 0;
   color: var(--text-faint);
