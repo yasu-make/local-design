@@ -391,18 +391,22 @@ export async function previewPngOp(
   });
 }
 
-export async function exportPngOp(
-  filePath: string,
-  outPath: string,
-  options: {
-    frameId?: string;
-    ids?: string[];
-    size?: string;
-    transparent?: boolean;
-    assetRoots?: string[];
-    overwrite?: boolean;
-  } = {},
-) {
+type ExportPngOptions = {
+  frameId?: string;
+  ids?: string[];
+  size?: string;
+  transparent?: boolean;
+  assetRoots?: string[];
+  overwrite?: boolean;
+};
+
+export async function exportPngOp(filePath: string, outPath: string, options: ExportPngOptions = {}) {
+  const { png: _png, ...summary } = await exportPngWithImageOp(filePath, outPath, options);
+  return summary;
+}
+
+/** exportPngOp plus the PNG bytes that were written, for callers that show a preview. */
+export async function exportPngWithImageOp(filePath: string, outPath: string, options: ExportPngOptions = {}) {
   const { frame, fontFiles } = await preparedFrame(filePath, options.frameId, options.assetRoots);
   const result = exportFramePngResult(frame, {
     nodeIds: options.ids,
@@ -422,6 +426,7 @@ export async function exportPngOp(
     size: result.size.spec,
     warnings: exportWarnings(frame, fontFiles),
     unchangedSincePrevious: unchanged,
+    png: result.png,
   };
 }
 

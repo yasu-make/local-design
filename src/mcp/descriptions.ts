@@ -21,13 +21,15 @@ export const TOOL_DESCRIPTIONS = {
   distribute_nodes:
     "Space sibling nodes evenly along horizontal or vertical by their drawn boxes. Without gap the outermost two stay put (3+ nodes); with gap they are packed from the first node with that spacing.",
   export_review:
-    "Render one frame at small sizes side by side (default 640w, 320w, 160w) plus a grayscale copy, and return it as one image with the export warnings. Use it to judge a thumbnail at the size people see it. outPath also writes the PNG.",
+    "Render one frame at small sizes side by side (default 640w, 320w, 160w) plus a grayscale copy, and return it as one image with the frame warnings (export warnings plus decor_all/decor_largest). Use it to judge a thumbnail at the size people see it. outPath also writes the PNG.",
+  contact_sheet:
+    "Render many frames as small tiles in one image (label under each) with each frame's warnings. path plus optional paths for more documents; frameIds (default every frame, in order); cellSize per tile (default 160w); columns (default up to 6); grayscale adds a gray copy under each row. Up to 48 frames. A frame that fails keeps its tile and gets an error field. outPath also writes the PNG.",
   vectorize_image:
     "Trace an image node into a group of filled path layers (same bounds). colors: palette size 2–32 (default 8). detail: 0.2–20, higher keeps more vertices (default 4). smooth: 0–8, higher fits smoother curves (default 2). Lower colors, detail, or smooth reduces size. Anti-aliased edges use 50% coverage; glow is not merged into outlines. removeBackground drops the corner color (default false). Fails if the result is too large; try fewer colors or lower detail. Image src: data URL or a path in the document folder.",
   add_frame: "Add a frame. Defaults 800x600 and #ffffff. adjust grades the whole frame; vignette darkens the corners (help topic compositing).",
   update_frame: "Patch a frame by id: name, x, y, width, height, fill, adjust, vignette (null removes).",
   export_png:
-    "Export PNG. size is Figma-style 2x / 0.5x / 64w / 128h (default 1x), uniform scale, returns width/height/scale. ids crops to the selection visual bounds (stroke/effects/group transforms), not the frame. warnings: near_edge, off_center, text_overflow (text crosses the frame edge), low_contrast (text vs what is behind it, WCAG ratio < 3). unchangedSincePrevious is true when the file hash matches.",
+    "Export PNG. size is Figma-style 2x / 0.5x / 64w / 128h (default 1x), uniform scale, returns width/height/scale. ids crops to the selection visual bounds (stroke/effects/group transforms), not the frame. warnings: near_edge, off_center, text_overflow (text crosses the frame edge), low_contrast (text vs what is behind it, WCAG ratio < 3). unchangedSincePrevious is true when the file hash matches. Also returns a 256px-wide preview image of the exported PNG.",
   export_svg:
     "Export SVG. Size does not affect SVG. ids crops to the selection visual bounds, not the frame. warnings: near_edge, off_center, text_overflow, low_contrast. unchangedSincePrevious is true when the file hash matches.",
   export_all:
