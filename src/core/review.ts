@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { syncInstances } from "./components.js";
+import { syncDocument } from "./components.js";
 import { requireFrame } from "./document.js";
 import { prepareFrameForExport } from "./export-prepare.js";
 import { assertWritableFiles } from "./export-write.js";
@@ -43,7 +43,7 @@ const LABEL = 22;
  */
 export async function exportReviewOp(filePath: string, options: ReviewOptions = {}): Promise<ReviewResult> {
   const resolved = resolveDocumentPath(filePath);
-  const doc = syncInstances(await loadDocumentFile(resolved));
+  const doc = syncDocument(await loadDocumentFile(resolved));
   const source = requireFrame(doc, options.frameId);
   const { frame, fontFiles } = await prepareFrameForExport(source, resolved, options.assetRoots);
   const sizes = options.sizes?.length ? options.sizes : DEFAULT_REVIEW_SIZES;

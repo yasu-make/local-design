@@ -113,7 +113,7 @@ Built install:
 }
 ```
 
-Editing tools return `{ "ids": [{ "id", "parent" }], "warnings" }` by default. Pass `return: "full"` for node bodies. Use the `help` tool (`topic`: `coordinates`, `gradients`, `effects`, `shine`, `clip`, `outline`, `responses`, `export`, `text`, `compositing`, `layout`, `comic`, `components`) for recipes.
+Editing tools return `{ "ids": [{ "id", "parent" }], "warnings" }` by default. Pass `return: "full"` for node bodies. Use the `help` tool (`topic`: `coordinates`, `gradients`, `effects`, `shine`, `clip`, `outline`, `responses`, `export`, `text`, `compositing`, `layout`, `comic`, `components`, `style`) for recipes.
 
 ## Document format
 
@@ -153,6 +153,33 @@ Editor: mask, image fit / corner radius, and node adjust are in the properties p
 - Components: a group with `"component": true` is a master. A group with `"instanceOf": "<master id>"` copies the master's children on every edit, so one change to the master updates every instance. `"overrides": { "hat": { "fill": "#ff0000" } }` patches a master descendant by id or name for that instance. Instance children are locked; the editor shows which master an instance follows and can detach it.
 
 Editor: pattern / noise fills, the component checkbox, and instance detach are in the properties panel. Shapes, `widthProfile`, and overrides are MCP / CLI only. Their parameters are numeric recipes an agent sets precisely, and the editor already shows and moves the resulting nodes. Resizing a shape in the editor redraws it.
+
+### Style tokens and set check
+
+An icon set shares a palette, an outline width, and a glow. Put them in the document as tokens instead of repeating hex values:
+
+```json
+"style": {
+  "colors": { "ink": "#1b1b2f", "brand": "#ff3366" },
+  "outlines": { "line": { "width": 12, "color": "ink" } },
+  "glows": { "soft": { "color": "#ffd34d", "blur": 16 } }
+}
+```
+
+- Names are lowercase `a-z0-9_-` (up to 32 characters). Outline and glow colors are a hex or a color token name.
+- A node binds with `"use": { "fill": "brand", "stroke": "ink", "outline": "line", "glow": "soft" }`. `outline` sets a group's `outline.stroke` and `outline.strokeWidth` (other nodes: `stroke` and `strokeWidth`). `glow` replaces the first `outerGlow` effect, or appends one.
+- The values are written into the nodes on every edit and before export, so changing one token updates every frame, the editor, and PNG/SVG output. Instances of a bound component follow too.
+- Setting a bound property (for example `fill`) without `use` unbinds it and keeps your value. `"use": { "fill": null }` unbinds and keeps the color; `"use": null` unbinds everything. Deleting a token that is still used is an error that lists the node ids.
+- `check_set` / `check-set` treats every frame of every given document as one icon and lists outliers: `off_palette` colors (palette = the documents' color tokens plus `--palette`), `outline_width` far from the set median (group outline widths, or stroke widths in frames without group outlines, scaled to a 512 px frame), and `silhouette_size` (content box against the frame) far from the median. With no palette it skips the color check and lists the most used colors instead.
+
+```bash
+npx tsx src/cli/index.ts style set ./icons.design.json --color ink=#1b1b2f --color brand=#ff3366 --outline line=12:ink --glow soft=#ffd34d:16
+npx tsx src/cli/index.ts update-node ./icons.design.json <id> --use '{"fill":"brand","outline":"line"}'
+npx tsx src/cli/index.ts style show ./icons.design.json
+npx tsx src/cli/index.ts check-set ./icons.design.json ./more.design.json --palette '#ffffff' [--json]
+```
+
+MCP: `set_style`, `get_style`, `check_set`, and `use` on `add_nodes` / `update_nodes` (help topic `style`). The editor's Style section lists color tokens with how many nodes use each, edits a token color live (undoable), adds tokens, and binds the selection's fill, stroke, outline, or glow.
 
 Origin is the parent (frame or group) top-left. Node `x`,`y` default to **0,0**. `path.d` and line `x1,y1,x2,y2` are node-local. New nodes have `stroke: null` unless you set it. Defaults live in `src/constants.ts`.
 

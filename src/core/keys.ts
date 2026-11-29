@@ -29,6 +29,7 @@ const BASE_ADD_KEYS = [
   "role",
   "blendMode",
   "adjust",
+  "use",
 ] as const;
 
 const TYPE_ADD_KEYS: Record<NodeType, readonly string[]> = {
@@ -71,6 +72,10 @@ const STOP_KEYS = ["offset", "color"] as const;
 const EFFECT_KEYS = ["type", "x", "y", "blur", "spread", "color", "opacity", "width", "join"] as const;
 const OUTLINE_KEYS = ["stroke", "strokeWidth", "strokeLineJoin", "detail", "detailWidth"] as const;
 const FRAME_PATCH_KEYS = ["name", "x", "y", "width", "height", "fill", "adjust", "vignette"] as const;
+const USE_KEYS = ["fill", "stroke", "outline", "glow"] as const;
+const STYLE_KINDS = ["colors", "outlines", "glows"] as const;
+const OUTLINE_TOKEN_KEYS = ["width", "color"] as const;
+const GLOW_TOKEN_KEYS = ["color", "blur", "spread", "opacity"] as const;
 
 const SUGGEST_EXTRA = [
   "color",
@@ -194,6 +199,31 @@ function assertStyleKeys(value: Record<string, unknown>, where: string): void {
   if ("outline" in value) assertOutlineKeys(value.outline, `${where}.outline`);
   if (Array.isArray(value.effects)) {
     value.effects.forEach((effect, index) => assertEffectKeys(effect, `${where}.effects.${index}`));
+  }
+  if (value.use !== undefined && value.use !== null) {
+    if (!isPlainObject(value.use)) throw new Error(`${where}.use must be an object of token names or null`);
+    assertKnownKeys(value.use, USE_KEYS, `${where}.use`);
+    for (const [key, name] of Object.entries(value.use)) {
+      if (name !== null && name !== undefined && typeof name !== "string") {
+        throw new Error(`${where}.use.${key} must be a token name or null`);
+      }
+    }
+  }
+}
+
+/** set_style input: known kinds, and known fields on outline and glow tokens. */
+export function assertStylePatchKeys(patch: Record<string, unknown>): void {
+  assertKnownKeys(patch, STYLE_KINDS, "style");
+  for (const kind of STYLE_KINDS) {
+    const tokens = patch[kind];
+    if (tokens === undefined) continue;
+    if (!isPlainObject(tokens)) throw new Error(`style.${kind} must be an object keyed by token name`);
+    if (kind === "colors") continue;
+    for (const [name, token] of Object.entries(tokens)) {
+      if (token === null) continue;
+      if (!isPlainObject(token)) throw new Error(`style.${kind}.${name} must be an object or null`);
+      assertKnownKeys(token, kind === "outlines" ? OUTLINE_TOKEN_KEYS : GLOW_TOKEN_KEYS, `style.${kind}.${name}`);
+    }
   }
 }
 

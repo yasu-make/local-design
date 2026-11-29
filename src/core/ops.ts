@@ -16,6 +16,7 @@ import {
   listNodes as listNodesInDoc,
   requireFrame,
   reorderNodes as reorderNodesInDoc,
+  setStyle,
   ungroupNode as ungroupNodeInDoc,
   updateFrame as updateFrameInDoc,
   updateNodes as updateNodesInDoc,
@@ -34,7 +35,8 @@ import { exportCanvasBox } from "./export-bounds.js";
 import { DEFAULT_EXPORT_SIZE, resolveExportSize } from "./export-size.js";
 import { assertWritableFiles } from "./export-write.js";
 import { prepareFrameForExport } from "./export-prepare.js";
-import { syncInstances } from "./components.js";
+import { syncDocument } from "./components.js";
+import { styleUsage } from "./style.js";
 import { documentFontFiles, refreshDocumentTextMetrics } from "./text-measure.js";
 import { loadDocumentFile, resolveDocumentPath, saveDocumentFile } from "./io.js";
 import { hasPaint } from "./paint.js";
@@ -60,6 +62,7 @@ import type {
   FrameInput,
   ReorderAction,
   ReturnMode,
+  StylePatch,
 } from "./types.js";
 
 export async function createDocumentFile(
@@ -100,6 +103,35 @@ export async function withDocument<T>(
   parseDocument(document);
   await saveDocumentFile(resolved, document);
   return result;
+}
+
+export async function setStyleOp(filePath: string, patch: StylePatch) {
+  return withDocument(filePath, (doc) => {
+    const { document, changed } = setStyle(doc, patch);
+    return { document, result: { style: document.style ?? {}, changed } };
+  });
+}
+
+/** Tokens with the ids of nodes that use each, plus bindings to tokens that do not exist. */
+export async function getStyleOp(filePath: string) {
+  const doc = await openDocumentFile(filePath);
+  const style = doc.style ?? {};
+  const usage = styleUsage(doc);
+  const kinds = ["colors", "outlines", "glows"] as const;
+  const out: Record<string, Record<string, unknown>> = {};
+  const missing: Record<string, Record<string, string[]>> = {};
+  for (const kind of kinds) {
+    const tokens: Record<string, unknown> = style[kind] ?? {};
+    out[kind] = Object.fromEntries(
+      Object.entries(tokens).map(([name, value]) => [
+        name,
+        { ...(typeof value === "string" ? { value } : (value as object)), nodes: usage[kind][name] ?? [] },
+      ]),
+    );
+    const dangling = Object.entries(usage[kind]).filter(([name]) => !Object.hasOwn(tokens, name));
+    if (dangling.length) missing[kind] = Object.fromEntries(dangling);
+  }
+  return Object.keys(missing).length ? { ...out, missing } : out;
 }
 
 export async function listFramesOp(filePath: string) {
@@ -345,7 +377,7 @@ export async function reorderNodesOp(
 
 async function preparedFrame(filePath: string, frameId?: string, extraRoots: string[] = []) {
   const resolved = resolveDocumentPath(filePath);
-  const doc = syncInstances(await openDocumentFile(resolved));
+  const doc = syncDocument(await openDocumentFile(resolved));
   const prepared = await prepareFrameForExport(requireFrame(doc, frameId), resolved, extraRoots);
   return { doc, frame: prepared.frame, fontFiles: prepared.fontFiles, resolved };
 }

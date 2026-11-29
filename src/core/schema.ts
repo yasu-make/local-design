@@ -2,9 +2,64 @@ import { z } from "zod";
 import { DEFAULTS } from "../constants.js";
 import type { DesignDocument, DesignNode, Paint } from "./types.js";
 
-const hexColor = z
-  .string()
-  .regex(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/, "color must be #RGB, #RRGGBB, or #RRGGBBAA");
+export const HEX_COLOR = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const hexColor = z.string().regex(HEX_COLOR, "color must be #RGB, #RRGGBB, or #RRGGBBAA");
+
+export const TOKEN_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
+/** Valid by the pattern but also properties of plain objects or functions. */
+const RESERVED_TOKEN_NAMES = new Set(["constructor", "prototype"]);
+export const MAX_TOKENS = 256;
+
+export function tokenNameIssue(name: string): string | null {
+  if (!TOKEN_NAME.test(name)) return `token name "${name.slice(0, 40)}" must match ${TOKEN_NAME.source}`;
+  if (RESERVED_TOKEN_NAMES.has(name)) return `token name "${name}" is reserved`;
+  return null;
+}
+
+const tokenNameSchema = z.string().superRefine((name, ctx) => {
+  const issue = tokenNameIssue(name);
+  if (issue) ctx.addIssue({ code: "custom", message: issue });
+});
+
+/** Hex color or the name of a color token. */
+const colorRefSchema = z.union([hexColor, tokenNameSchema], { error: "color must be a hex color or a color token name" });
+
+export const outlineTokenSchema = z.object({
+  width: z.number().finite().nonnegative(),
+  color: colorRefSchema,
+});
+
+export const glowTokenSchema = z.object({
+  color: colorRefSchema,
+  blur: z.number().finite().nonnegative(),
+  spread: z.number().finite().nonnegative().optional(),
+  opacity: z.number().finite().min(0).max(1).optional(),
+});
+
+function tokenRecord<T extends z.ZodType>(value: T) {
+  // Keys are checked here rather than with a key schema so the name problem reaches the message.
+  return z.record(z.string(), value).superRefine((record, ctx) => {
+    const names = Object.keys(record);
+    if (names.length > MAX_TOKENS) ctx.addIssue({ code: "custom", message: `at most ${MAX_TOKENS} tokens per kind` });
+    for (const name of names) {
+      const issue = tokenNameIssue(name);
+      if (issue) ctx.addIssue({ code: "custom", message: issue, path: [name] });
+    }
+  });
+}
+
+export const styleSchema = z.object({
+  colors: tokenRecord(hexColor).optional(),
+  outlines: tokenRecord(outlineTokenSchema).optional(),
+  glows: tokenRecord(glowTokenSchema).optional(),
+});
+
+export const styleUseSchema = z.object({
+  fill: tokenNameSchema.optional(),
+  stroke: tokenNameSchema.optional(),
+  outline: tokenNameSchema.optional(),
+  glow: tokenNameSchema.optional(),
+});
 
 const colorStopSchema = z.object({
   offset: z.number().finite().min(0).max(1),
@@ -202,6 +257,7 @@ const baseFields = {
   role: z.enum(["shape", "decor"]).optional(),
   blendMode: blendModeSchema.optional(),
   adjust: colorAdjustSchema.nullable().optional(),
+  use: styleUseSchema.optional(),
 };
 
 export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
@@ -308,6 +364,7 @@ export const documentSchema: z.ZodType<DesignDocument> = z.object({
   version: z.literal(DEFAULTS.documentVersion),
   name: z.string().min(1),
   revision: z.number().int().nonnegative(),
+  style: styleSchema.optional(),
   pages: z.array(pageSchema).min(1),
 });
 

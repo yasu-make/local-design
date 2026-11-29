@@ -58,14 +58,14 @@ function layoutSuggest(
   return { id: target.id, patch };
 }
 
-export function layoutWarnings(frame: Frame): DesignWarning[] {
-  const visible = frame.children.filter((node) => node.visible);
-  if (visible.length === 0) return [];
+/** Drawn box of the frame's visible content (no stroke or effects), or null when empty. */
+export function frameContentBounds(frame: Frame): { minX: number; minY: number; maxX: number; maxY: number } | null {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  for (const node of visible) {
+  for (const node of frame.children) {
+    if (!node.visible) continue;
     const box = drawnBoxInParent(node);
     if (!box) continue;
     minX = Math.min(minX, box.minX);
@@ -73,7 +73,13 @@ export function layoutWarnings(frame: Frame): DesignWarning[] {
     maxX = Math.max(maxX, box.maxX);
     maxY = Math.max(maxY, box.maxY);
   }
-  if (!Number.isFinite(minX)) return [];
+  return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+}
+
+export function layoutWarnings(frame: Frame): DesignWarning[] {
+  const content = frameContentBounds(frame);
+  if (!content) return [];
+  const { minX, minY, maxX, maxY } = content;
   const warnings: DesignWarning[] = [];
   const bounds: [number, number, number, number] = [
     round2(minX),

@@ -22,12 +22,15 @@ import {
   listFramesOp,
   listNodesOp,
   openDocumentFile,
+  getStyleOp,
   reorderNodesOp,
+  setStyleOp,
   ungroupNodeOp,
   updateFrameOp,
   updateNodesOp,
   vectorizeImageOp,
 } from "../core/ops.js";
+import { checkSet, SET_CHECK_MAX_FILES } from "../core/set-check.js";
 import { toMcpJson } from "../core/serialize.js";
 import {
   blendModeSchema,
@@ -39,7 +42,7 @@ import {
   textPathSchema,
   vignetteSchema,
 } from "../core/schema.js";
-import type { AddNodeInput, BooleanOp, FrameInput, ReorderAction, ReturnMode } from "../core/types.js";
+import type { AddNodeInput, BooleanOp, FrameInput, ReorderAction, ReturnMode, StylePatch } from "../core/types.js";
 import { TOOL_DESCRIPTIONS } from "./descriptions.js";
 import { HELP_TOPICS, helpTopic } from "./help.js";
 
@@ -121,6 +124,17 @@ const addNodeShape: z.ZodType<AddNodeInput> = z.lazy(() =>
       seam: z.boolean().optional(),
       role: z.enum(["shape", "decor"]).optional(),
       blendMode: blendModeSchema.optional(),
+      // Passthrough so core reports unknown binding keys with a suggestion.
+      use: z
+        .object({
+          fill: z.string().nullable().optional(),
+          stroke: z.string().nullable().optional(),
+          outline: z.string().nullable().optional(),
+          glow: z.string().nullable().optional(),
+        })
+        .passthrough()
+        .nullable()
+        .optional(),
     })
     .passthrough() as z.ZodType<AddNodeInput>,
 );
@@ -648,6 +662,80 @@ registerTool(
           { type: "text" as const, text: toMcpJson(summary) },
         ],
       };
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+const styleTokensShape = {
+  colors: z.record(z.string(), z.string().nullable()).optional(),
+  outlines: z
+    .record(z.string(), strictInput("outline token", { width: z.number(), color: z.string() }).nullable())
+    .optional(),
+  glows: z
+    .record(
+      z.string(),
+      strictInput("glow token", {
+        color: z.string(),
+        blur: z.number(),
+        spread: z.number().optional(),
+        opacity: z.number().optional(),
+      }).nullable(),
+    )
+    .optional(),
+};
+
+registerTool(
+  "set_style",
+  {
+    title: "Set style tokens",
+    description: TOOL_DESCRIPTIONS.set_style,
+    inputSchema: { path: z.string(), ...styleTokensShape },
+  },
+  async ({ path: filePath, ...patch }) => {
+    try {
+      return ok(await setStyleOp(filePath, patch as StylePatch));
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+registerTool(
+  "get_style",
+  {
+    title: "Get style tokens",
+    description: TOOL_DESCRIPTIONS.get_style,
+    inputSchema: { path: z.string() },
+  },
+  async ({ path: filePath }) => {
+    try {
+      return ok(await getStyleOp(filePath));
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+registerTool(
+  "check_set",
+  {
+    title: "Check icon set",
+    description: TOOL_DESCRIPTIONS.check_set,
+    inputSchema: {
+      paths: z.array(z.string()).min(1).max(SET_CHECK_MAX_FILES),
+      palette: z.array(z.string()).optional(),
+      colorTolerance: z.number().min(0).max(442).optional(),
+      outlineTolerance: z.number().min(0).optional(),
+      outlineMinPx: z.number().min(0).optional(),
+      silhouetteTolerance: z.number().min(0).optional(),
+      assetRoots: z.array(z.string()).optional(),
+    },
+  },
+  async ({ paths, ...options }) => {
+    try {
+      return ok(await checkSet({ files: paths, ...options }));
     } catch (error) {
       return fail(error);
     }

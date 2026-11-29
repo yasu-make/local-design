@@ -30,11 +30,13 @@ import type {
   PathNode,
   ReorderAction,
   ShapeSpec,
+  StylePatch,
   TextNode,
 } from "./types.js";
 import { textMetricsKey, textMetricsOrEstimate } from "./text-layout.js";
 import { shapePathD } from "./shapes.js";
-import { detachInstanceNode, syncInstances } from "./components.js";
+import { detachInstanceNode, syncDocument } from "./components.js";
+import { applyStylePatch, bindingsFromInput, patchedUse, resolveStyle } from "./style.js";
 
 /** width/height of a text node follow its ink box (measured, or estimated until resvg measures it). */
 function withEstimatedTextSize(node: TextNode): TextNode {
@@ -78,7 +80,19 @@ export function applyMeasuredText(doc: DesignDocument, measured: Record<string, 
 }
 
 function commitValid(doc: DesignDocument): DesignDocument {
-  return parseDocument(syncInstances(doc));
+  return parseDocument(syncDocument(doc));
+}
+
+/**
+ * Merge style tokens (null deletes) and re-resolve every bound node.
+ * `changed` lists nodes whose values moved, including instance children.
+ */
+export function setStyle(doc: DesignDocument, patch: StylePatch): { document: DesignDocument; changed: string[] } {
+  const next = bumpRevision(cloneDocument(doc));
+  applyStylePatch(next, patch);
+  // Instance children carry their master's bindings, so they are resolved (and listed) here too.
+  const changed = resolveStyle(next);
+  return { document: commitValid(next), changed };
 }
 
 /** Instance → plain group with unlocked children. */
@@ -291,6 +305,7 @@ function appearanceFromInput(input: AddNodeInput) {
     role: input.role,
     blendMode: input.blendMode,
     adjust: input.adjust ?? undefined,
+    use: bindingsFromInput(input.use),
   };
 }
 
@@ -608,6 +623,8 @@ function applyPatch(node: DesignNode, patch: Record<string, unknown>): DesignNod
   for (const [key, value] of Object.entries(patch)) {
     if (value !== undefined) next[key] = value;
   }
+  next.use = patchedUse(node, patch);
+  if (!next.use) delete next.use;
   if (typeof patch.d === "string") {
     assertPathD(patch.d);
   }

@@ -573,4 +573,115 @@ describe("MCP server", () => {
     expect(node.isError).toBe(true);
     expect(textOf(node)).toMatch(/Unknown key "fil".*Did you mean "fill"/);
   });
+
+  it("sets style tokens, binds nodes, reports usage, and checks a set", async () => {
+    const file = await tempFile("mcp-style.design.json");
+    const created = parseTool<{ frames: Array<{ id: string }> }>(
+      await client.callTool({
+        name: "create_document",
+        arguments: { path: file, name: "S", frame: { width: 64, height: 64, fill: "#ffffff" } },
+      }),
+    );
+    const frameA = created.frames[0].id;
+    const frameB = parseTool<{ id: string }>(
+      await client.callTool({ name: "add_frame", arguments: { path: file, width: 64, height: 64, x: 100 } }),
+    ).id;
+    const set = parseTool<{ style: { colors: Record<string, string> }; changed: string[] }>(
+      await client.callTool({
+        name: "set_style",
+        arguments: { path: file, colors: { brand: "#ff0000", ink: "#111111" }, outlines: { line: { width: 4, color: "ink" } } },
+      }),
+    );
+    expect(set.style.colors).toEqual({ brand: "#ff0000", ink: "#111111" });
+    expect(set.changed).toEqual([]);
+
+    const ids: string[] = [];
+    for (const frameId of [frameA, frameB]) {
+      const added = parseTool<{ ids: Array<{ id: string }> }>(
+        await client.callTool({
+          name: "add_nodes",
+          arguments: {
+            path: file,
+            parentId: frameId,
+            nodes: [{ type: "group", use: { outline: "line" }, children: [{ type: "rect", x: 12, y: 12, width: 40, height: 40, use: { fill: "brand" } }] }],
+          },
+        }),
+      );
+      ids.push(...added.ids.map((item) => item.id));
+    }
+    const rects = ids.filter((id) => id.startsWith("rect_"));
+
+    const changed = parseTool<{ changed: string[] }>(
+      await client.callTool({ name: "set_style", arguments: { path: file, colors: { brand: "#0000ff" } } }),
+    );
+    expect(changed.changed.sort()).toEqual([...rects].sort());
+    for (const id of rects) {
+      const got = parseTool<{ fill: string }>(await client.callTool({ name: "get_node", arguments: { path: file, id } }));
+      expect(got.fill).toBe("#0000ff");
+    }
+
+    const style = parseTool<{ colors: Record<string, { value: string; nodes: string[] }>; outlines: Record<string, { nodes: string[] }> }>(
+      await client.callTool({ name: "get_style", arguments: { path: file } }),
+    );
+    expect(style.colors.brand).toEqual({ value: "#0000ff", nodes: rects });
+    expect(style.colors.ink.nodes).toHaveLength(2);
+    expect(style.outlines.line.nodes).toHaveLength(2);
+
+    const inUse = (await client.callTool({ name: "set_style", arguments: { path: file, colors: { brand: null } } })) as ToolResult;
+    expect(inUse.isError).toBe(true);
+    expect(textOf(inUse)).toContain(`color "brand" is used by ${rects[0]}, ${rects[1]}`);
+
+    const typo = (await client.callTool({ name: "set_style", arguments: { path: file, colours: { a: "#fff" } } })) as ToolResult;
+    expect(typo.isError).toBe(true);
+    expect(textOf(typo)).toContain('Unknown key "colours" on set_style. Did you mean "colors"?');
+    const tokenTypo = (await client.callTool({
+      name: "set_style",
+      arguments: { path: file, outlines: { line: { widt: 4, color: "ink" } } },
+    })) as ToolResult;
+    expect(tokenTypo.isError).toBe(true);
+    expect(textOf(tokenTypo)).toMatch(/Unknown key "widt" on outline token\. Did you mean "width"\?/);
+    const badName = (await client.callTool({ name: "set_style", arguments: { path: file, colors: { constructor: "#fff" } } })) as ToolResult;
+    expect(badName.isError).toBe(true);
+    expect(textOf(badName)).toMatch(/reserved/);
+    // The MCP input parser strips __proto__ keys, so they never reach the document.
+    const proto = parseTool<{ style: Record<string, unknown> }>(
+      await client.callTool({ name: "set_style", arguments: JSON.parse(`{"path":${JSON.stringify(file)},"colors":{"__proto__":"#ffffff"}}`) }),
+    );
+    expect(Object.keys(proto.style.colors as object).sort()).toEqual(["brand", "ink"]);
+    expect(await readFile(file, "utf8")).not.toContain("__proto__");
+    const injected = (await client.callTool({ name: "set_style", arguments: { path: file, colors: { x: '#fff" onload="1' } } })) as ToolResult;
+    expect(injected.isError).toBe(true);
+    expect(textOf(injected)).toMatch(/#RGB/);
+    const useTypo = (await client.callTool({
+      name: "update_nodes",
+      arguments: { path: file, updates: [{ id: rects[0], patch: { use: { fil: "brand" } } }] },
+    })) as ToolResult;
+    expect(useTypo.isError).toBe(true);
+    expect(textOf(useTypo)).toMatch(/Unknown key "fil" on rect patch\.use\. Did you mean "fill"\?/);
+
+    const clean = parseTool<{ summary: { frames: number; outliers: number; paletteSize: number }; outliers: unknown[] }>(
+      await client.callTool({ name: "check_set", arguments: { paths: [file] } }),
+    );
+    expect(clean.summary).toMatchObject({ frames: 2, outliers: 0, paletteSize: 2 });
+    parseTool(
+      await client.callTool({
+        name: "update_nodes",
+        arguments: { path: file, updates: [{ id: rects[1], patch: { fill: "#00ff00" } }] },
+      }),
+    );
+    const raw = (await client.callTool({ name: "check_set", arguments: { paths: [file] } })) as ToolResult;
+    expect(textOf(raw)).not.toMatch(/\n\s{2}/);
+    const flagged = JSON.parse(textOf(raw)) as { outliers: Array<{ kind: string; nodeId: string; frameId: string }> };
+    expect(flagged.outliers).toEqual([expect.objectContaining({ kind: "off_palette", nodeId: rects[1], frameId: frameB })]);
+
+    const notDoc = (await client.callTool({ name: "check_set", arguments: { paths: ["/etc/passwd"] } })) as ToolResult;
+    expect(notDoc.isError).toBe(true);
+    expect(textOf(notDoc)).toMatch(/\.design\.json documents only/);
+    const unknownOption = (await client.callTool({ name: "check_set", arguments: { paths: [file], pallete: ["#fff"] } })) as ToolResult;
+    expect(unknownOption.isError).toBe(true);
+    expect(textOf(unknownOption)).toMatch(/Unknown key "pallete" on check_set\. Did you mean "palette"\?/);
+
+    const help = parseTool<{ text: string }>(await client.callTool({ name: "help", arguments: { topic: "style" } }));
+    expect(help.text).toContain("check_set");
+  });
 });

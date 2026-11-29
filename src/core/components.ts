@@ -1,5 +1,6 @@
 import { assertPatchKeys } from "./keys.js";
 import { designNodeSchema } from "./schema.js";
+import { patchedUse, syncStyle } from "./style.js";
 import type { DesignDocument, DesignNode, GroupNode } from "./types.js";
 
 /**
@@ -34,7 +35,8 @@ function applyOverride(node: DesignNode, patch: Record<string, unknown>, where: 
   } catch (error) {
     throw new Error(`${where}: ${error instanceof Error ? error.message : String(error)}`);
   }
-  const next = { ...node, ...clean } as DesignNode;
+  const next = { ...node, ...clean, use: patchedUse(node, clean) } as DesignNode;
+  if (!next.use) delete next.use;
   // Override values are untyped in the schema; validate the result so export never sees bad values.
   const checked = designNodeSchema.safeParse(next);
   if (!checked.success) {
@@ -102,6 +104,15 @@ export function syncInstances(doc: DesignDocument): DesignDocument {
   for (const master of masters.values()) syncMaster(master, []);
   for (const page of doc.pages) for (const frame of page.frames) syncTree(frame.children, []);
   return doc;
+}
+
+/**
+ * Resolve style tokens, then regenerate instances, in place. Masters resolve first, so instances
+ * copy resolved values; the second pass resolves bindings that instance overrides add.
+ * Run this wherever a document is committed or prepared for render/export.
+ */
+export function syncDocument(doc: DesignDocument): DesignDocument {
+  return syncStyle(syncInstances(syncStyle(doc)));
 }
 
 /** Turn an instance back into a plain, editable group (children keep their current look). */

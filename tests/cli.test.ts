@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { XMLParser } from "fast-xml-parser";
 import { describe, expect, it } from "vitest";
@@ -238,6 +238,62 @@ describe("CLI", () => {
     await runCli(["reorder", file, before[0].id, "--to", "front"]);
     const after = JSON.parse((await runCli(["list-nodes", file])).stdout) as Array<{ name: string }>;
     expect(after.map((node) => node.name)).toEqual(["b", "a"]);
+  });
+
+  it("sets and shows style tokens, binds with update-node --use, and checks a set", async () => {
+    const file = await tempFile("cli-style.design.json");
+    await runCli(["create", file, "--name", "S", "--width", "64", "--height", "64", "--fill", "#ffffff"]);
+    const set = JSON.parse(
+      (
+        await runCli([
+          "style", "set", file,
+          "--color", "brand=#ff0000",
+          "--color", "ink=#111111",
+          "--outline", "line=4:ink",
+          "--glow", "soft=#ffcc00:8:2:0.5",
+        ])
+      ).stdout,
+    ) as { style: { colors: Record<string, string>; outlines: Record<string, unknown>; glows: Record<string, unknown> } };
+    expect(set.style.colors).toEqual({ brand: "#ff0000", ink: "#111111" });
+    expect(set.style.outlines).toEqual({ line: { width: 4, color: "ink" } });
+    expect(set.style.glows).toEqual({ soft: { color: "#ffcc00", blur: 8, spread: 2, opacity: 0.5 } });
+
+    const added = JSON.parse(
+      (await runCli(["add-node", file, "--type", "rect", "--x", "12", "--y", "12", "--width", "40", "--height", "40", "--fill", "#999999"])).stdout,
+    ) as { ids: Array<{ id: string }> };
+    const id = added.ids[0].id;
+    await runCli(["update-node", file, id, "--use", '{"fill":"brand","glow":"soft"}']);
+    await runCli(["style", "set", file, "--color", "brand=#00ff00"]);
+    const got = JSON.parse((await runCli(["get-node", file, id])).stdout) as { fill: string; effects: Array<{ color: string }> };
+    expect(got.fill).toBe("#00ff00");
+    expect(got.effects[0].color).toBe("#ffcc00");
+
+    const shown = JSON.parse((await runCli(["style", "show", file])).stdout) as {
+      colors: Record<string, { value: string; nodes: string[] }>;
+    };
+    expect(shown.colors.brand).toEqual({ value: "#00ff00", nodes: [id] });
+
+    await expect(runCli(["style", "set", file, "--delete", "brand"])).rejects.toThrow(/color "brand" is used by/);
+    await expect(runCli(["style", "set", file, "--delete", "nope"])).rejects.toThrow(/No style token named "nope"/);
+    await expect(runCli(["style", "set", file, "--color", "Bad=#fff"])).rejects.toThrow(/token name "Bad"/);
+    await expect(runCli(["style", "set", file, "--color", "__proto__=#fff"])).rejects.toThrow(/token name "__proto__"/);
+    await expect(runCli(["style", "set", file, "--outline", "__proto__=2:#000"])).rejects.toThrow(/token name "__proto__"/);
+    await expect(runCli(["style", "set", file, "--color", "constructor=#fff"])).rejects.toThrow(/reserved/);
+    await expect(runCli(["style", "set", file, "--color", 'x=#fff" onload="1'])).rejects.toThrow(/#RGB/);
+    await expect(runCli(["style", "set", file, "--outline", "x=wide:ink"])).rejects.toThrow(/width must be a number/);
+
+    const text = (await runCli(["check-set", file, "--palette", "#123456"])).stdout;
+    expect(text).toMatch(/1 file\(s\), 1 frame\(s\), palette 3 color\(s\), 0 outlier\(s\)/);
+    expect(text).toMatch(/note: Need at least 2 frames/);
+    await runCli(["add-frame", file, "--width", "64", "--height", "64"]);
+    const json = (await runCli(["check-set", file, "--json"])).stdout;
+    expect(json.trim()).not.toContain("\n");
+    expect(JSON.parse(json)).toMatchObject({ summary: { files: 1, frames: 2 } });
+
+    const notes = path.join(path.dirname(file), "notes.json");
+    await writeFile(notes, "{}");
+    await expect(runCli(["check-set", notes])).rejects.toThrow(/\.design\.json documents only/);
+    await expect(runCli(["check-set"])).rejects.toThrow(/check-set requires/);
   });
 });
 

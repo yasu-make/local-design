@@ -12,6 +12,7 @@ import { documentFontFiles, refreshDocumentTextMetrics } from "../core/text-meas
 import { resolveRealPath } from "../core/paths.js";
 import { exportAllOp, exportPngOp, exportSvgOp, previewPngOp, previewVectorizeOp, vectorizeImageOp } from "../core/ops.js";
 import { formatValidationError, parseDocument } from "../core/schema.js";
+import { syncStyle } from "../core/style.js";
 import { DocumentSessionStore } from "./document-session.js";
 import {
   ExportDestinationStore,
@@ -134,7 +135,7 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
   router.get("/document", async (req, res) => {
     try {
       const filePath = requireDocumentPath(req.query.file ?? req.query.path, config);
-      const doc = await loadDocumentFile(filePath);
+      const doc = syncStyle(await loadDocumentFile(filePath));
       const listed = await recent.record(filePath);
       res.json({ path: filePath, document: doc, recent: listed });
     } catch (error) {
@@ -145,7 +146,7 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
   router.put("/document", async (req, res) => {
     try {
       const filePath = requireDocumentPath(req.body?.path ?? req.query.file, config);
-      const document = parseDocument(req.body.document);
+      const document = syncStyle(parseDocument(req.body.document));
       const measured = refreshDocumentTextMetrics(document, await documentFontFiles(filePath));
       await saveDocumentFile(filePath, document);
       const textMetrics = Object.fromEntries(
