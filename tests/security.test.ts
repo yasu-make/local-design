@@ -261,6 +261,8 @@ describe("new export endpoints use the same host, origin, and token guards", () 
     { method: "POST", path: "/api/export/choose-file", body: JSON.stringify({ path: "x.design.json" }) },
     { method: "POST", path: "/api/export/choose-folder", body: JSON.stringify({ path: "x.design.json" }) },
     { method: "POST", path: "/api/export/preview", body: JSON.stringify({ path: "x.design.json", size: "1x" }) },
+    { method: "POST", path: "/api/export/review", body: JSON.stringify({ path: "x.design.json" }) },
+    { method: "POST", path: "/api/warnings", body: JSON.stringify({ path: "x.design.json" }) },
     { method: "POST", path: "/api/export/png", body: JSON.stringify({ path: "x.design.json", handle: "h" }) },
     { method: "POST", path: "/api/export/svg", body: JSON.stringify({ path: "x.design.json", handle: "h" }) },
     { method: "POST", path: "/api/export/all", body: JSON.stringify({ path: "x.design.json", handle: "h" }) },

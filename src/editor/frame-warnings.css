@@ -1,0 +1,44 @@
+.frame-warnings ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.frame-warnings button {
+  width: 100%;
+  padding: 4px 6px;
+  border: none;
+  border-left: 2px solid #f5b041;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: var(--font-size-xs);
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+
+.frame-warnings button:hover {
+  background: var(--bg-hover);
+}
+
+.review-preview {
+  min-height: 48px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: #2b2b2b;
+}
+
+.review-preview img {
+  max-width: 100%;
+  display: block;
+}
+
+.review-preview-error {
+  padding: var(--space-2);
+  color: var(--text-muted);
+}

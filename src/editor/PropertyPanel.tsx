@@ -33,6 +33,8 @@ interface Props {
   onDetachInstance?: (id: string) => void;
   /** Name of the master an instance follows, for the panel label. */
   instanceMasterName?: string | null;
+  /** Frame warnings section, shown above the properties. */
+  warnings?: ReactNode;
 }
 
 export function PropertyPanel({
@@ -52,6 +54,7 @@ export function PropertyPanel({
   onVectorizeCancel,
   onDetachInstance,
   instanceMasterName = null,
+  warnings = null,
 }: Props) {
   const [colors, setColors] = useState<number>(DEFAULTS.vectorizeColors);
   const [detail, setDetail] = useState<number>(DEFAULTS.vectorizeDetail);
@@ -65,6 +68,7 @@ export function PropertyPanel({
   return (
     <aside className="panel right" data-testid="property-panel">
       <h2>{COPY.properties}</h2>
+      {warnings}
       {node ? (
         <div className="props">
           <Section title={COPY.position}>
