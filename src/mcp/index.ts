@@ -159,11 +159,12 @@ registerTool(
       path: z.string(),
       name: z.string().optional(),
       frame: z.union([frameInputShape, z.literal(false)]).optional(),
+      template: z.string().optional(),
     },
   },
-  async ({ path: filePath, name, frame }) => {
+  async ({ path: filePath, name, frame, template }) => {
     try {
-      const doc = await createDocumentFile(filePath, name, frame as FrameInput | false | undefined);
+      const doc = await createDocumentFile(filePath, name, frame as FrameInput | false | undefined, template);
       return ok({
         path: filePath,
         name: doc.name,
@@ -561,13 +562,14 @@ registerTool(
       frameId: z.string().optional(),
       ids: z.array(z.string()).optional(),
       size: z.string().optional(),
+      preset: z.string().optional(),
       transparent: z.boolean().optional(),
       assetRoots: z.array(z.string()).optional(),
     },
   },
-  async ({ path: filePath, outPath, frameId, ids, size, transparent, assetRoots }) => {
+  async ({ path: filePath, outPath, frameId, ids, size, preset, transparent, assetRoots }) => {
     try {
-      return ok(await exportPngOp(filePath, outPath, { frameId, ids, size, transparent, assetRoots }));
+      return ok(await exportPngOp(filePath, outPath, { frameId, ids, size, preset, transparent, assetRoots }));
     } catch (error) {
       return fail(error);
     }
@@ -607,16 +609,17 @@ registerTool(
       outDir: z.string(),
       formats: z.array(z.enum(["png", "svg"])).optional(),
       sizes: z.array(z.string()).optional(),
+      preset: z.string().optional(),
       frameIds: z.array(z.string()).optional(),
       pattern: z.string().optional(),
       transparent: z.boolean().optional(),
       assetRoots: z.array(z.string()).optional(),
     },
   },
-  async ({ path: filePath, outDir, formats, sizes, frameIds, pattern, transparent, assetRoots }) => {
+  async ({ path: filePath, outDir, formats, sizes, preset, frameIds, pattern, transparent, assetRoots }) => {
     try {
       return ok(
-        await exportAllOp(filePath, { outDir, formats, sizes, frameIds, pattern, transparent, assetRoots }),
+        await exportAllOp(filePath, { outDir, formats, sizes, preset, frameIds, pattern, transparent, assetRoots }),
       );
     } catch (error) {
       return fail(error);

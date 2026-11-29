@@ -28,6 +28,7 @@ import {
   vectorizeImageOp,
 } from "../core/ops.js";
 import { resolveRealPath } from "../core/paths.js";
+import { DOCUMENT_TEMPLATES, EXPORT_PRESETS } from "../core/templates.js";
 import type { AddNodeInput, BooleanOp, FrameInput, NodeType, Paint, ReorderAction, ReturnMode } from "../core/types.js";
 
 function printJson(value: unknown): void {
@@ -221,8 +222,9 @@ function usage(): string {
   return `Usage: ${TOOL_NAME} <command> [options]
 
 Commands:
-  create <file> [--name Name] [--width 512] [--height 512] [--fill none] [--no-frame]
+  create <file> [--name Name] [--template "Game icon 512"] [--width 512] [--height 512] [--fill none] [--no-frame]
                               Create a new ${FILE_EXTENSION} document
+                              Templates: ${DOCUMENT_TEMPLATES.map((item) => item.label).join(", ")}
   open <file>                   Open the editor for a document
   list-frames <file>
   list-nodes <file> [--frame <id>]
@@ -242,9 +244,10 @@ Commands:
   align <file> <id...> --to left|center|right|top|middle|bottom [--relative-to auto|parent|selection]
   distribute <file> <id...> --axis horizontal|vertical [--gap 24]
   review <file> --out <png> [--frame <id>] [--sizes 640w,320w,160w] [--no-gray]
-  export-png <file> --out <png> [--frame <id>] [--size 1x] [--transparent] [--ids id,id] [--asset-root <dir>]
+  export-png <file> --out <png> [--frame <id>] [--size 1x] [--preset "Roblox 512"] [--transparent] [--ids id,id] [--asset-root <dir>]
   export-svg <file> --out <svg> [--frame <id>] [--transparent] [--ids id,id] [--asset-root <dir>]
-  export-all <file> --out-dir <dir> [--formats png,svg] [--sizes 1x,2x] [--pattern '{name}@{size}.{ext}'] [--asset-root <dir>]
+  export-all <file> --out-dir <dir> [--formats png,svg] [--sizes 1x,2x] [--preset "1x, 2x"] [--pattern '{name}@{size}.{ext}'] [--asset-root <dir>]
+                              Presets: ${EXPORT_PRESETS.map((item) => item.label).join(", ")} (--size/--sizes override)
 `;
 }
 
@@ -261,7 +264,7 @@ async function main(): Promise<void> {
         const file = rest[0];
         if (!file) fail("create requires a file path");
         const frame = flag(rest, "--no-frame") ? false : frameInputFromFlags(rest.slice(1));
-        const doc = await createDocumentFile(file, argValue(rest, "--name"), frame);
+        const doc = await createDocumentFile(file, argValue(rest, "--name"), frame, argValue(rest, "--template"));
         printJson({
           path: resolveRealPath(file),
           id: doc.name,
@@ -470,6 +473,7 @@ async function main(): Promise<void> {
             frameId: argValue(rest, "--frame"),
             ids: argValue(rest, "--ids")?.split(",").map((part) => part.trim()).filter(Boolean),
             size: argValue(rest, "--size") ?? undefined,
+            preset: argValue(rest, "--preset"),
             transparent: flag(rest, "--transparent"),
             assetRoots: argValues(rest, "--asset-root"),
           }),
@@ -503,6 +507,7 @@ async function main(): Promise<void> {
             outDir,
             formats,
             sizes,
+            preset: argValue(rest, "--preset"),
             frameIds: argValue(rest, "--frames")?.split(","),
             pattern: argValue(rest, "--pattern"),
             transparent: flag(rest, "--transparent"),
