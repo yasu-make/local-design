@@ -1,7 +1,13 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import path from "node:path";
-import { API_TOKEN_GLOBAL, API_TOKEN_HEADER, API_TOKEN_QUERY, FILE_EXTENSION } from "../constants.js";
+import {
+  API_TOKEN_GLOBAL,
+  API_TOKEN_HEADER,
+  API_TOKEN_QUERY,
+  FILE_EXTENSION,
+  OUTSIDE_WORKSPACE_ERROR,
+} from "../constants.js";
 import { PathJailError, assertPathInside, resolveRealPath } from "../core/paths.js";
 import type { DocumentSessionStore } from "./document-session.js";
 import type { ExportDestinationStore, NativeDialogRunner, NativeDialogSupport } from "./export-destination.js";
@@ -158,7 +164,7 @@ export function requireDocumentPath(value: unknown, config: LocalServerConfig): 
   if (config.documents?.isAllowed(filePath) || config.recent?.includes(filePath)) {
     return filePath;
   }
-  throw new RequestPathError(403, "Path is outside the server workspace");
+  throw new RequestPathError(403, OUTSIDE_WORKSPACE_ERROR);
 }
 
 export function requireWorkspaceOutputPath(value: unknown, config: LocalServerConfig): string {
@@ -170,7 +176,7 @@ export function requireWorkspaceOutputPath(value: unknown, config: LocalServerCo
     return assertPathInside(filePath, config.workspaceRoot, true);
   } catch (error) {
     if (error instanceof PathJailError) {
-      throw new RequestPathError(403, "Path is outside the server workspace");
+      throw new RequestPathError(403, OUTSIDE_WORKSPACE_ERROR);
     }
     throw error;
   }

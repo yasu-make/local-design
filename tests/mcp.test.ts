@@ -531,4 +531,46 @@ describe("MCP server", () => {
     expect(bad.isError).toBe(true);
     expect(textOf(bad)).toMatch(/Unknown key "fil".*fill/);
   });
+
+  it("rejects unknown tool keys and names them", async () => {
+    const file = await tempFile("mcp-unknown-keys.design.json");
+    parseTool(await client.callTool({ name: "create_document", arguments: { path: file, name: "U" } }));
+    const outDir = path.dirname(file);
+
+    const scales = (await client.callTool({
+      name: "export_all",
+      arguments: { path: file, outDir, scales: ["2x"] },
+    })) as ToolResult;
+    expect(scales.isError).toBe(true);
+    expect(textOf(scales)).toContain('Unknown key "scales" on export_all. Did you mean "sizes"?');
+
+    const scale = (await client.callTool({
+      name: "export_png",
+      arguments: { path: file, outPath: path.join(outDir, "u.png"), scale: "2x" },
+    })) as ToolResult;
+    expect(scale.isError).toBe(true);
+    expect(textOf(scale)).toContain('Unknown key "scale" on export_png. Did you mean "size"?');
+
+    const nonsense = (await client.callTool({
+      name: "list_frames",
+      arguments: { path: file, qqzzxv: 1 },
+    })) as ToolResult;
+    expect(nonsense.isError).toBe(true);
+    expect(textOf(nonsense)).toContain('Unknown key "qqzzxv" on list_frames.');
+    expect(textOf(nonsense)).not.toContain("Did you mean");
+
+    const frame = (await client.callTool({
+      name: "create_document",
+      arguments: { path: file, frame: { width: 10, heigth: 10 } },
+    })) as ToolResult;
+    expect(frame.isError).toBe(true);
+    expect(textOf(frame)).toMatch(/Unknown key "heigth" on frame\. Did you mean "height"\?/);
+
+    const node = (await client.callTool({
+      name: "add_nodes",
+      arguments: { path: file, nodes: [{ type: "rect", width: 4, height: 4, fil: "#000000" }] },
+    })) as ToolResult;
+    expect(node.isError).toBe(true);
+    expect(textOf(node)).toMatch(/Unknown key "fil".*Did you mean "fill"/);
+  });
 });

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { DEFAULTS } from "../constants";
 import { exportCanvasBox } from "../core/export-bounds";
+import { isExportTransparent } from "../core/export-flags";
 import {
   DEFAULT_EXPORT_SIZE,
   DEFAULT_EXPORT_SIZES_TEXT,
@@ -44,7 +45,7 @@ export function ExportDialog({ filePath, frame, frames, selectedIds, initialTarg
   const [sizesText, setSizesText] = useState(DEFAULT_EXPORT_SIZES_TEXT);
   const [fmtPng, setFmtPng] = useState(true);
   const [fmtSvg, setFmtSvg] = useState(false);
-  const [transparent, setTransparent] = useState(false);
+  const [transparent, setTransparent] = useState(() => isExportTransparent(frame));
   const [pattern, setPattern] = useState<string>(DEFAULTS.exportPattern);
   const [handle, setHandle] = useState<string | null>(null);
   const [displayPath, setDisplayPath] = useState<string | null>(null);

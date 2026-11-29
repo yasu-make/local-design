@@ -1,4 +1,4 @@
-import { API_TOKEN_GLOBAL, API_TOKEN_HEADER, API_TOKEN_QUERY } from "../constants";
+import { API_TOKEN_GLOBAL, API_TOKEN_HEADER, API_TOKEN_QUERY, OUTSIDE_WORKSPACE_ERROR } from "../constants";
 import type { MeasuredText } from "../core/document";
 import type { DesignDocument } from "../core/types";
 import { COPY } from "./copy";
@@ -50,7 +50,9 @@ export interface OpenedDocument {
 export async function fetchDocument(file: string): Promise<OpenedDocument> {
   const res = await fetch(`/api/document?file=${encodeURIComponent(file)}`, { headers: apiHeaders() });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error ?? COPY.loadFailed);
+  if (!res.ok) {
+    throw new Error(body.error === OUTSIDE_WORKSPACE_ERROR ? COPY.outsideWorkspace : (body.error ?? COPY.loadFailed));
+  }
   return body;
 }
 

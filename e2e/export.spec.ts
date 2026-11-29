@@ -48,6 +48,17 @@ async function stubChooser(page: Page, displayPath: string): Promise<void> {
   );
 }
 
+test("transparent checkbox starts checked when the frame fill is null", async ({ page }) => {
+  const file = await saveDoc(
+    createEmptyDocument({ name: "Clear", frame: { width: 64, height: 64, fill: null } }),
+    "clear.design.json",
+  );
+  await page.goto(`/?file=${encodeURIComponent(file)}`);
+  await expect(page.getByTestId("frame-surface")).toBeVisible();
+  await page.getByTestId("export-button").click();
+  await expect(page.getByTestId("export-transparent")).toBeChecked();
+});
+
 test("size input, preview, and stubbed save dialog", async ({ page }) => {
   const seeded = addNodes(
     createEmptyDocument({ name: "Export", frame: { width: 128, height: 96, fill: "#ffffff" } }),
@@ -70,6 +81,7 @@ test("size input, preview, and stubbed save dialog", async ({ page }) => {
   await expect(page.getByTestId("export-dims")).toContainText("0.5x");
   await expect(page.getByTestId("export-preview-image")).toBeVisible();
 
+  await expect(page.getByTestId("export-transparent")).not.toBeChecked();
   await page.getByTestId("export-transparent").check();
   await expect(page.getByTestId("export-preview-image")).toBeVisible();
 
