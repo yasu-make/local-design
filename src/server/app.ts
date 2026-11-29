@@ -115,7 +115,11 @@ export function createApiRouter(config: LocalServerConfig): express.Router {
 
   router.post("/document/new", async (req, res) => {
     try {
-      res.json(await documents.chooseNew({ defaultDirectory: dialogDirectory(req.body?.path, config) }));
+      const template = req.body?.template;
+      if (template !== undefined && typeof template !== "string") {
+        throw new RequestPathError(400, "template must be a string");
+      }
+      res.json(await documents.chooseNew({ defaultDirectory: dialogDirectory(req.body?.path, config), template }));
     } catch (error) {
       sendError(res, error);
     }

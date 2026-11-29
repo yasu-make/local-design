@@ -11,6 +11,7 @@ import {
   parseExportSizeList,
   resolveExportSize,
 } from "../core/export-size";
+import { EXPORT_PRESETS } from "../core/templates";
 import type { DesignWarning, Frame } from "../core/types";
 import {
   chooseExportFile,
@@ -336,6 +337,21 @@ export function ExportDialog({
             ) : null}
           </>
         )}
+        {batch || kind === "png" ? (
+          <div className="export-presets">
+            <span>{COPY.presets}</span>
+            {EXPORT_PRESETS.filter((preset) => batch || preset.sizes.length === 1).map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                data-testid={`export-preset-${preset.id}`}
+                onClick={() => (batch ? setSizesText(preset.sizes.join(", ")) : setSize(preset.sizes[0]))}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         {sizeError ? (
           <p className="export-inline-error" data-testid="export-size-error">
             {sizeError}

@@ -41,6 +41,7 @@ import { hasPaint } from "./paint.js";
 import { exportFramePngResult, writePngFile } from "./png.js";
 import { parseDocument } from "./schema.js";
 import { frameToSvg } from "./svg.js";
+import { presetSize, presetSizes, resolveCreateFrame } from "./templates.js";
 import { collectNodeWarnings, seamNoEffectWarning } from "./warnings.js";
 import { exportWarnings } from "./text-warnings.js";
 import {
@@ -66,11 +67,12 @@ export async function createDocumentFile(
   filePath: string,
   name?: string,
   frame?: FrameInput | false,
+  template?: string,
 ): Promise<DesignDocument> {
   const resolved = resolveDocumentPath(filePath);
   const options: CreateDocumentOptions = {
     name: name ?? (path.basename(resolved, ".design.json") || DEFAULTS.untitled),
-    frame,
+    frame: resolveCreateFrame(template, frame),
   };
   const doc = createEmptyDocument(options);
   await saveDocumentFile(resolved, doc);
@@ -395,6 +397,7 @@ type ExportPngOptions = {
   frameId?: string;
   ids?: string[];
   size?: string;
+  preset?: string;
   transparent?: boolean;
   assetRoots?: string[];
   overwrite?: boolean;
@@ -407,10 +410,11 @@ export async function exportPngOp(filePath: string, outPath: string, options: Ex
 
 /** exportPngOp plus the PNG bytes that were written, for callers that show a preview. */
 export async function exportPngWithImageOp(filePath: string, outPath: string, options: ExportPngOptions = {}) {
+  const size = presetSize(options.preset, options.size);
   const { frame, fontFiles } = await preparedFrame(filePath, options.frameId, options.assetRoots);
   const result = exportFramePngResult(frame, {
     nodeIds: options.ids,
-    size: options.size ?? DEFAULT_EXPORT_SIZE,
+    size: size ?? DEFAULT_EXPORT_SIZE,
     transparent: options.transparent,
     fontFiles,
   });
@@ -430,10 +434,11 @@ export async function exportPngWithImageOp(filePath: string, outPath: string, op
   };
 }
 
-export async function exportAllOp(filePath: string, options: BatchExportOptions) {
+export async function exportAllOp(filePath: string, { preset, ...options }: BatchExportOptions & { preset?: string }) {
+  const sizes = presetSizes(preset, options.sizes);
   const resolved = resolveDocumentPath(filePath);
   const doc = await openDocumentFile(resolved);
-  return exportAllFrames(doc, { ...options, documentPath: resolved });
+  return exportAllFrames(doc, { ...options, sizes, documentPath: resolved });
 }
 
 export type { VectorizeOptions, VectorizePreview } from "./vectorize.js";

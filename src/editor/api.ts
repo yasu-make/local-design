@@ -68,15 +68,16 @@ export type DocumentDialogResult =
   | { status: "cancel" }
   | { status: "unsupported" };
 
-/** new/open show a native dialog starting near `path`; open-recent opens `path` itself. */
+/** new/open show a native dialog starting near `path`; open-recent opens `path` itself. new uses `template`. */
 export async function documentDialog(
   action: "new" | "open" | "open-recent",
   path?: string,
+  template?: string,
 ): Promise<DocumentDialogResult> {
   const res = await fetch(`/api/document/${action}`, {
     method: "POST",
     headers: apiHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ path }),
+    body: JSON.stringify({ path, template }),
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error ?? COPY.loadFailed);
