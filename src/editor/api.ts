@@ -1,6 +1,6 @@
 import { API_TOKEN_GLOBAL, API_TOKEN_HEADER, API_TOKEN_QUERY, OUTSIDE_WORKSPACE_ERROR } from "../constants";
 import type { MeasuredText } from "../core/document";
-import type { DesignDocument } from "../core/types";
+import type { DesignDocument, DesignWarning } from "../core/types";
 import { COPY } from "./copy";
 
 declare global {
@@ -269,4 +269,26 @@ export function setFileInLocation(file: string): void {
   const url = new URL(window.location.href);
   url.searchParams.set("file", file);
   window.history.replaceState({}, "", url);
+}
+
+export async function fetchFrameWarnings(payload: { path: string; frameId: string }): Promise<DesignWarning[]> {
+  const res = await fetch("/api/warnings", {
+    method: "POST",
+    headers: apiHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify(payload),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error ?? COPY.loadFailed);
+  return Array.isArray(body.warnings) ? body.warnings : [];
+}
+
+/** The frame at 320w and 160w plus a 160w gray copy, side by side. */
+export async function previewReview(payload: { path: string; frameId: string }): Promise<Blob> {
+  const res = await fetch("/api/export/review", {
+    method: "POST",
+    headers: apiHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await readError(res, COPY.warnings.reviewFailed));
+  return res.blob();
 }

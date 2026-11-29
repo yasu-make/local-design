@@ -65,6 +65,7 @@ import {
   type HoverTarget,
 } from "./cursor";
 import { ExportDialog } from "./ExportDialog";
+import { FrameWarnings } from "./FrameWarnings";
 import {
   boxFromPoints,
   hashString,
@@ -77,6 +78,7 @@ import { COPY } from "./copy";
 import { LayerPanel } from "./LayerPanel";
 import { PropertyPanel, type VectorizePanelOptions } from "./PropertyPanel";
 import { TemplatePicker } from "./TemplatePicker";
+import { useFrameWarnings } from "./useFrameWarnings";
 import { Toolbar } from "./Toolbar";
 
 const BOOLEAN_ACTIONS: Partial<Record<ContextMenuActionId, BooleanOp>> = {
@@ -200,6 +202,7 @@ export function App() {
     ? (selectedFrameId ? findFrame(doc, selectedFrameId) : undefined) ?? firstFrame(doc)
     : null;
   const frames = doc ? listFrames(doc).map((item) => item.frame) : [];
+  const warnings = useFrameWarnings(filePath, frame?.id ?? null, doc, dirty);
   const selectedItems: SelectedItem[] = useMemo(() => {
     if (!doc) return [];
     return selectedIds.flatMap((id) => {
@@ -1151,6 +1154,9 @@ export function App() {
             vectorizeStats={vectorizeStats}
             onChange={(id, patch) => commit(updateNodes(doc, [{ id, patch }]))}
             onDetachInstance={(id) => commit(detachInstance(doc, id))}
+            warnings={
+              <FrameWarnings warnings={warnings} onSelect={(id) => setSelectedIds([id])} testId="panel-warnings" />
+            }
             instanceMasterName={
               (() => {
                 const panelNode = selectedItems[0]?.node;
@@ -1240,6 +1246,11 @@ export function App() {
           selectedIds={selectedIds}
           initialTarget={exportTarget}
           onClose={() => setExportOpen(false)}
+          warnings={warnings}
+          onSelectWarning={(id) => {
+            setExportOpen(false);
+            setSelectedIds([id]);
+          }}
           onExported={(outPath) => {
             setExportOpen(false);
             setStatus(COPY.exported(outPath));

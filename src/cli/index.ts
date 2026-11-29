@@ -27,6 +27,7 @@ import {
   updateNodesOp,
   vectorizeImageOp,
 } from "../core/ops.js";
+import { contactSheetOp } from "../core/contact-sheet.js";
 import { resolveRealPath } from "../core/paths.js";
 import { DOCUMENT_TEMPLATES, EXPORT_PRESETS } from "../core/templates.js";
 import type { AddNodeInput, BooleanOp, FrameInput, NodeType, Paint, ReorderAction, ReturnMode } from "../core/types.js";
@@ -244,6 +245,7 @@ Commands:
   align <file> <id...> --to left|center|right|top|middle|bottom [--relative-to auto|parent|selection]
   distribute <file> <id...> --axis horizontal|vertical [--gap 24]
   review <file> --out <png> [--frame <id>] [--sizes 640w,320w,160w] [--no-gray]
+  contact-sheet <file...> --out <png> [--frames a,b] [--size 160w] [--columns N] [--gray]
   export-png <file> --out <png> [--frame <id>] [--size 1x] [--preset "Roblox 512"] [--transparent] [--ids id,id] [--asset-root <dir>]
   export-svg <file> --out <svg> [--frame <id>] [--transparent] [--ids id,id] [--asset-root <dir>]
   export-all <file> --out-dir <dir> [--formats png,svg] [--sizes 1x,2x] [--preset "1x, 2x"] [--pattern '{name}@{size}.{ext}'] [--asset-root <dir>]
@@ -456,6 +458,26 @@ async function main(): Promise<void> {
           frameId: argValue(rest, "--frame"),
           sizes: argValue(rest, "--sizes")?.split(",").map((part) => part.trim()).filter(Boolean),
           grayscale: !flag(rest, "--no-gray"),
+          outPath: out,
+          assetRoots: argValues(rest, "--asset-root"),
+        });
+        printJson(summary);
+        break;
+      }
+      case "contact-sheet": {
+        const valueFlags = new Set(["--out", "--frames", "--size", "--columns", "--asset-root"]);
+        const files = rest.filter(
+          (item, index) => !item.startsWith("--") && !(index > 0 && valueFlags.has(rest[index - 1])),
+        );
+        const out = argValue(rest, "--out");
+        if (files.length === 0 || !out) fail("contact-sheet requires <file...> --out <png>");
+        const columns = argValue(rest, "--columns");
+        const { png: _png, ...summary } = await contactSheetOp(files[0], {
+          paths: files.slice(1),
+          frameIds: argValue(rest, "--frames")?.split(",").map((part) => part.trim()).filter(Boolean),
+          cellSize: argValue(rest, "--size"),
+          columns: columns === undefined ? undefined : Number(columns),
+          grayscale: flag(rest, "--gray"),
           outPath: out,
           assetRoots: argValues(rest, "--asset-root"),
         });

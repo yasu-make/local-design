@@ -87,3 +87,12 @@ export async function exportDocumentPngAsync(doc: DesignDocument, options: PngEx
 export async function writePngFile(outPath: string, png: Buffer): Promise<void> {
   await writeFile(outPath, png);
 }
+
+/** The PNG scaled down to at most maxWidth wide (alpha kept); returned as is when already small. */
+export function downscalePng(png: Buffer, width: number, height: number, maxWidth: number): Buffer {
+  if (width <= maxWidth) return png;
+  const outHeight = Math.max(1, Math.round((height * maxWidth) / width));
+  const href = `data:image/png;base64,${png.toString("base64")}`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${maxWidth}" height="${outHeight}"><image href="${href}" width="${maxWidth}" height="${outHeight}" preserveAspectRatio="none"/></svg>`;
+  return rasterizeSvg(svg, 1);
+}

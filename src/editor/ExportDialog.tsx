@@ -12,7 +12,7 @@ import {
   resolveExportSize,
 } from "../core/export-size";
 import { EXPORT_PRESETS } from "../core/templates";
-import type { Frame } from "../core/types";
+import type { DesignWarning, Frame } from "../core/types";
 import {
   chooseExportFile,
   chooseExportFolder,
@@ -22,6 +22,8 @@ import {
 } from "./api";
 import { COPY } from "./copy";
 import { ExportReplacePrompt } from "./ExportReplacePrompt";
+import { FrameWarnings } from "./FrameWarnings";
+import { ReviewPreview } from "./ReviewPreview";
 import { runSingleExport } from "./run-export";
 
 interface Props {
@@ -33,11 +35,25 @@ interface Props {
   onClose: () => void;
   onExported: (outPath: string) => void;
   onError: (message: string) => void;
+  warnings: DesignWarning[];
+  /** Select the node a clicked warning points at (App also closes the dialog). */
+  onSelectWarning: (id: string) => void;
 }
 
 type Target = "frame" | "selection" | "all";
 
-export function ExportDialog({ filePath, frame, frames, selectedIds, initialTarget, onClose, onExported, onError }: Props) {
+export function ExportDialog({
+  filePath,
+  frame,
+  frames,
+  selectedIds,
+  initialTarget,
+  onClose,
+  onExported,
+  onError,
+  warnings,
+  onSelectWarning,
+}: Props) {
   const [target, setTarget] = useState<Target>(
     initialTarget === "selection" && selectedIds.length > 0 ? "selection" : "frame",
   );
@@ -368,6 +384,8 @@ export function ExportDialog({ filePath, frame, frames, selectedIds, initialTarg
             ))}
           </div>
         </div>
+        <ReviewPreview filePath={filePath} frame={frame} />
+        <FrameWarnings warnings={warnings} onSelect={onSelectWarning} testId="export-warnings" />
         {support && !dialogOk ? (
           <p className="export-inline-error" data-testid="export-need-dialog">
             {COPY.needDialog}
