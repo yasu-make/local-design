@@ -48,7 +48,6 @@ Then open `http://127.0.0.1:4173/?file=/absolute/path/example.design.json`.
 - Documents are saved in `%USERPROFILE%\Documents\local-design` by default. Set the `LOCAL_DESIGN_WORKSPACE` environment variable to use another folder.
 - To stop the server, close the console window.
 - The server listens on `127.0.0.1` only, so other computers cannot connect to it.
-- The launcher prints its console messages in Japanese.
 
 ## CLI
 
