@@ -32,6 +32,8 @@ node dist/cli/index.js open ./example.design.json
 
 Then open `http://127.0.0.1:4173/?file=/absolute/path/example.design.json`. Without `?file=`, the start screen can create a file (New) or open one through the system file dialog. The header shows the file name; the full path is on the title tooltip. Recent files (last 8) are listed from the file name menu and stored in the OS user config directory (`~/.config/local-design/recent.json`, or the platform equivalent). The URL `?file=` updates when you switch files so a reload reopens the same document.
 
+Frames: the dropdown at the top of the layer panel shows the current frame and its position (2/5). Click it or press ↑/↓ to list every frame with its size; Enter selects, Escape closes, and the trash icon deletes a frame. Double-click the dropdown to rename the current frame. The + next to the Frames heading adds a frame.
+
 ## Windows で起動する
 
 1. [Node.js](https://nodejs.org) 20 以上（LTS）をインストールする。
