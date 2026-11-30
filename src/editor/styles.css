@@ -329,60 +329,113 @@ button.text-btn {
   height: 22px;
 }
 
-.frame-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
+.frame-switcher {
+  position: relative;
   margin-bottom: var(--space-3);
 }
 
-.frame-tab {
+.frame-switcher-trigger {
   display: flex;
   align-items: center;
-  gap: 2px;
-  max-width: 100%;
+  gap: var(--space-1);
+  width: 100%;
+  min-width: 0;
+  padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: transparent;
-}
-
-.frame-tab.active {
-  background: var(--bg-active);
-  border-color: transparent;
-}
-
-.frame-tab-name {
-  background: transparent;
-  border: 0;
-  color: var(--text-muted);
+  color: var(--text);
   font-size: var(--font-size-xs);
-  padding: 3px 8px;
-  max-width: 140px;
+  text-align: left;
+}
+
+button.frame-switcher-trigger:hover {
+  background: var(--bg-hover);
+}
+
+.frame-switcher-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.frame-tab.active .frame-tab-name {
+.frame-switcher-count {
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.frame-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: min(360px, 60vh);
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.frame-tab {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  border-radius: var(--radius-sm);
+}
+
+.frame-tab:hover,
+.frame-tab:focus-within {
+  background: var(--bg-hover);
+}
+
+.frame-tab-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  font-size: var(--font-size-xs);
+  padding: 6px 6px;
+  text-align: left;
+}
+
+.frame-tab-check {
+  flex: none;
   color: var(--accent);
 }
 
-button.frame-tab-name:hover:not(:disabled) {
-  color: var(--text);
+.frame-tab-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.frame-tab input.frame-tab-name {
-  width: 96px;
-  max-width: 140px;
-  color: var(--text);
-  padding: 2px 6px;
+.frame-tab.active .frame-tab-label {
+  color: var(--accent);
+}
+
+.frame-tab-size {
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
 }
 
 .frame-tab .icon {
   background: transparent;
   border: 0;
   color: var(--text-faint);
-  padding: 2px 4px;
+  padding: 2px 6px;
 }
 
 .frame-tab .icon:hover {

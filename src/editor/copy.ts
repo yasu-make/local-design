@@ -66,6 +66,8 @@ export const COPY = {
   deleteFrameConfirm: "This frame has layers. Delete it?",
   lastFrame: "The last frame cannot be deleted.",
   renameFrame: "Rename frame",
+  switchFrame: "Switch frame",
+  switchFrameHint: "Switch frame (double-click to rename)",
   loading: "Loading…",
   noFrames: "No frames. Add one via add_frame or the CLI.",
   tools: {

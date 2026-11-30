@@ -54,6 +54,7 @@ test("editing a color token updates both frames in the canvas, the file, and exp
 
   await page.getByTestId("style-color-brand").fill("#0000ff");
   await expect.poll(() => canvasPixel(page, 100, 80)).toEqual({ r: 0, g: 0, b: 255 });
+  await page.getByTestId("frame-switcher").click();
   await page.getByTestId(`frame-tab-${ids.two}`).click();
   await expect.poll(() => canvasPixel(page, 100, 80)).toEqual({ r: 0, g: 0, b: 255 });
 

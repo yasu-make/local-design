@@ -224,9 +224,13 @@ test("selecting a second frame is used for export", async ({ page }) => {
   doc = addNodes(doc, [{ type: "ellipse", name: "Second", x: 20, y: 20, width: 40, height: 40, fill: "#1971C2" }], framed.frame.id).document;
   const file = await saveDoc(doc, "frames.design.json");
   await page.goto(`/?file=${encodeURIComponent(file)}`);
+  await expect(page.getByTestId("frame-switcher")).toContainText("1/2");
+  await page.getByTestId("frame-switcher").click();
   await expect(page.getByTestId(`frame-tab-${framed.frame.id}`)).toBeVisible();
   await page.getByTestId(`frame-tab-${framed.frame.id}`).click();
   await expect(page.getByTestId("frame-name")).toHaveValue("Frame 2");
+  await expect(page.getByTestId("frame-list")).toBeHidden();
+  await expect(page.getByTestId("frame-switcher")).toContainText("Frame 2");
   await expect(page.getByTestId(`layer-name-${doc.pages[0].frames[1].children[0].id}`)).toHaveValue("Second");
 
   const svgOut = path.join(path.dirname(file), "frame2.svg");
@@ -269,4 +273,68 @@ test("image node can be added with a file picker", async ({ page }) => {
     buffer: Buffer.from(TINY_RED_PNG.split(",")[1], "base64"),
   });
   await expect(page.locator("[data-testid^='layer-image_']")).toHaveCount(1);
+});
+
+test("frame switcher: keyboard, outside click, rename, and delete", async ({ page }) => {
+  let doc = createEmptyDocument("Switcher");
+  const framed = addFrame(doc, "Frame 2");
+  doc = framed.document;
+  const third = addFrame(doc, "Frame 3");
+  doc = third.document;
+  const file = await saveDoc(doc, "switcher.design.json");
+  const firstId = doc.pages[0].frames[0].id;
+  await page.goto(`/?file=${encodeURIComponent(file)}`);
+  const switcher = page.getByTestId("frame-switcher");
+  const menu = page.getByTestId("frame-list");
+  await expect(switcher).toContainText("1/3");
+
+  // ArrowDown opens the menu on the current frame; arrows move and wrap; tool shortcuts stay off.
+  await switcher.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId(`frame-tab-${firstId}`)).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByTestId(`frame-tab-${third.frame.id}`)).toBeFocused();
+  await page.keyboard.press("r");
+  await expect(page.getByTestId("tool-select")).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeHidden();
+  await expect(switcher).toContainText("Frame 3");
+  await expect(switcher).toContainText("3/3");
+  await expect(switcher).toBeFocused();
+
+  // Escape and an outside click both close the menu.
+  await switcher.click();
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await switcher.click();
+  await expect(menu).toBeVisible();
+  await page.getByRole("heading", { name: "Frames" }).click();
+  await expect(menu).toBeHidden();
+
+  // Tabbing past the last item closes the menu; options are the listbox's only children.
+  await switcher.click();
+  await expect(menu.getByRole("option")).toHaveCount(3);
+  await expect(menu.getByRole("option", { selected: true })).toContainText("Frame 3");
+  await page.getByTestId(`delete-frame-${third.frame.id}`).focus();
+  await page.keyboard.press("Tab");
+  await expect(menu).toBeHidden();
+
+  // Double-click renames the current frame without leaving the menu open.
+  await switcher.dblclick();
+  await expect(menu).toBeHidden();
+  const input = page.getByTestId(`frame-tab-name-${third.frame.id}`);
+  await input.fill("Renamed");
+  await input.press("Enter");
+  await expect(switcher).toContainText("Renamed");
+  await expect(page.getByRole("button", { name: "Switch frame: Renamed (3/3)" })).toBeVisible();
+
+  // Deleting from the menu closes it and removes the frame.
+  await switcher.click();
+  await page.getByTestId(`delete-frame-${framed.frame.id}`).click();
+  await expect(menu).toBeHidden();
+  await expect(switcher).toContainText("/2");
+  await switcher.click();
+  await expect(page.locator(".frame-tab")).toHaveCount(2);
+  await expect(page.getByTestId(`frame-tab-${framed.frame.id}`)).toHaveCount(0);
 });

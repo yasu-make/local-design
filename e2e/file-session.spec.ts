@@ -135,6 +135,8 @@ test("new, open, recent, SSE after switch, and add frame", async ({ page }) => {
   await expect(page.locator("[data-testid^='layer-rect_']")).toHaveCount(1);
 
   await page.getByTestId("add-frame").click();
+  await expect(page.getByTestId("frame-switcher")).toContainText("Frame 2");
+  await page.getByTestId("frame-switcher").click();
   await expect(page.getByTestId("frame-list")).toContainText("Frame 2");
   await expect(page.locator(".frame-tab")).toHaveCount(2);
 });
