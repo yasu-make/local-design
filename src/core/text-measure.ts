@@ -1,6 +1,7 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { Resvg } from "@resvg/resvg-js";
+import { resvgFontOptions } from "./fonts.js";
 import { exportAssetRoots, isAllowedAssetPath } from "./images.js";
 import { pathDBounds } from "./path-shape.js";
 import { resolveRealPath } from "./paths.js";
@@ -164,7 +165,7 @@ function measureTextNodes(nodes: TextNode[], fontFiles: string[] = []): void {
   });
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><defs>${defs.join("")}</defs>${bodies.join("")}</svg>`;
   const usvg = new Resvg(svg, {
-    font: { loadSystemFonts: true, fontFiles, defaultFontFamily: "sans-serif" },
+    font: resvgFontOptions(svg, fontFiles),
   }).toString();
   const boxes = segmentBoxes(usvg);
   for (const probe of probes) {

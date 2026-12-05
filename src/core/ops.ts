@@ -28,7 +28,8 @@ import {
   type AlignTo,
   type DistributeAxis,
 } from "./align.js";
-import { collectEditIds, parentIdOf, summarizeEdit, type EditResult } from "./edit-response.js";
+import { collectEditIds, nodeRef, parentIdOf, summarizeEdit, type EditResult } from "./edit-response.js";
+import { rejectNestedPlacements, resolvePlacements, splitPlacements } from "./placement.js";
 import { exportAllFrames } from "./export-batch.js";
 import { unchangedSincePrevious } from "./export-hash.js";
 import { exportCanvasBox } from "./export-bounds.js";
@@ -62,6 +63,7 @@ import type {
   DesignWarning,
   Frame,
   FrameInput,
+  PlacedNodeInput,
   ReorderAction,
   ReturnMode,
   StylePatch,
@@ -74,13 +76,18 @@ export async function createDocumentFile(
   template?: string,
 ): Promise<DesignDocument> {
   const resolved = resolveDocumentPath(filePath);
+  const doc = newDocument(resolved, name, frame, template);
+  await saveDocumentFile(resolved, doc);
+  return doc;
+}
+
+/** The document create_document would write to `resolved` (name defaults to the file name). */
+export function newDocument(resolved: string, name?: string, frame?: FrameInput | false, template?: string): DesignDocument {
   const options: CreateDocumentOptions = {
     name: name ?? (path.basename(resolved, ".design.json") || DEFAULTS.untitled),
     frame: resolveCreateFrame(template, frame),
   };
-  const doc = createEmptyDocument(options);
-  await saveDocumentFile(resolved, doc);
-  return doc;
+  return createEmptyDocument(options);
 }
 
 export async function openDocumentFile(filePath: string): Promise<DesignDocument> {
@@ -92,27 +99,48 @@ export async function saveDocument(filePath: string, doc: DesignDocument): Promi
   await saveDocumentFile(resolveDocumentPath(filePath), doc);
 }
 
-export async function withDocument<T>(
-  filePath: string,
-  mutator: (doc: DesignDocument) => { document: DesignDocument; result: T },
-): Promise<T> {
+/** Measures text in place so responses and placements see real glyph boxes. */
+export type Measure = (doc: DesignDocument) => void;
+
+/** A document edit with no file I/O: file ops and `create_design` both run these. */
+export type Edit<T> = (doc: DesignDocument, measure: Measure) => { document: DesignDocument; result: T };
+
+function edit<T>(fn: Edit<T>): Edit<T> {
+  return fn;
+}
+
+export function textMeasure(fontFiles: string[]): Measure {
+  return (target) => {
+    refreshDocumentTextMetrics(target, fontFiles);
+  };
+}
+
+/** Run one edit on a document: measured before and after (align reads text boxes), then validated. */
+export function runEdit<T>(doc: DesignDocument, measure: Measure, change: Edit<T>): { document: DesignDocument; result: T } {
+  measure(doc);
+  const out = change(doc, measure);
+  measure(out.document);
+  parseDocument(out.document);
+  return out;
+}
+
+export async function withDocument<T>(filePath: string, change: Edit<T>): Promise<T> {
   const resolved = resolveDocumentPath(filePath);
   const doc = await loadDocumentFile(resolved);
-  const fontFiles = await documentFontFiles(resolved);
-  // Geometry edits (align, distribute) read text boxes, so measure before and after.
-  refreshDocumentTextMetrics(doc, fontFiles);
-  const { document, result } = mutator(doc);
-  refreshDocumentTextMetrics(document, fontFiles);
-  parseDocument(document);
+  const { document, result } = runEdit(doc, textMeasure(await documentFontFiles(resolved)), change);
   await saveDocumentFile(resolved, document);
   return result;
 }
 
-export async function setStyleOp(filePath: string, patch: StylePatch) {
-  return withDocument(filePath, (doc) => {
+export function setStyleEdit(patch: StylePatch) {
+  return edit((doc) => {
     const { document, changed } = setStyle(doc, patch);
     return { document, result: { style: document.style ?? {}, changed } };
   });
+}
+
+export async function setStyleOp(filePath: string, patch: StylePatch) {
+  return withDocument(filePath, setStyleEdit(patch));
 }
 
 /** Tokens with the ids of nodes that use each, plus bindings to tokens that do not exist. */
@@ -192,15 +220,18 @@ function seamPatchWarnings(
   return out;
 }
 
-export async function addNodesOp(
-  filePath: string,
-  nodes: AddNodeInput[],
-  parentId?: string,
-  returnMode: ReturnMode = "ids",
-) {
-  return withDocument(filePath, (doc) => {
+export function addNodesEdit(nodes: PlacedNodeInput[], parentId?: string, returnMode: ReturnMode = "ids") {
+  return edit((doc, measure) => {
     const parent = defaultParentId(doc, parentId);
-    const { document, nodes: created } = addNodesToDoc(doc, nodes, parentId);
+    for (const node of nodes) rejectNestedPlacements(node.children);
+    const split = nodes.map((node) => splitPlacements(node));
+    const added = addNodesToDoc(doc, split.map((item) => item.rest as AddNodeInput), parentId);
+    const placements = split.flatMap((item, index) => item.placements(added.nodes[index].id));
+    measure(added.document);
+    const document = placements.length
+      ? resolvePlacements(added.document, placements, new Set(added.nodes.map((node) => node.id)))
+      : added.document;
+    const created = added.nodes.map((node) => findNode(document, node.id) ?? node);
     return {
       document,
       result: summarizeEdit(created, parent, collectNodeWarnings(created), returnMode),
@@ -208,25 +239,44 @@ export async function addNodesOp(
   });
 }
 
-export async function updateNodesOp(
-  filePath: string,
-  updates: Array<{ id: string; patch: Record<string, unknown> }>,
-  returnMode: ReturnMode = "ids",
-) {
-  return withDocument(filePath, (doc) => {
-    const document = updateNodesInDoc(doc, updates);
-    const nodes = updates
+export async function addNodesOp(filePath: string, nodes: PlacedNodeInput[], parentId?: string, returnMode: ReturnMode = "ids") {
+  return withDocument(filePath, addNodesEdit(nodes, parentId, returnMode));
+}
+
+/** `{id, patch}`, or `{id, ...keys}` when patch is left out. */
+export type NodeUpdate = { id: string; patch?: Record<string, unknown> } & Record<string, unknown>;
+
+function normalizeUpdate({ id, patch, ...flat }: NodeUpdate): { id: string; patch: Record<string, unknown> } {
+  if (patch === undefined) return { id, patch: flat };
+  const extra = Object.keys(flat);
+  if (extra.length) throw new Error(`Update ${id}: put ${extra.join(", ")} inside patch, or leave patch out`);
+  return { id, patch };
+}
+
+export function updateNodesEdit(updates: NodeUpdate[], returnMode: ReturnMode = "ids") {
+  return edit((doc, measure) => {
+    const split = updates.map(normalizeUpdate).map(({ id, patch }) => ({ id, ...splitPlacements(patch) }));
+    const patches = split.map(({ id, rest }) => ({ id, patch: rest }));
+    const updated = updateNodesInDoc(doc, patches);
+    measure(updated);
+    const placements = split.flatMap((item) => item.placements(item.id));
+    const document = placements.length ? resolvePlacements(updated, placements) : updated;
+    const nodes = patches
       .map((item) => findNode(document, item.id))
       .filter((node): node is DesignNode => Boolean(node));
-    const ids = nodes.map((node) => ({ id: node.id, parent: locationParentId(document, node.id) }));
-    const warnings = [...collectNodeWarnings(nodes), ...seamPatchWarnings(document, updates)];
+    const ids = nodes.map((node) => nodeRef(node, locationParentId(document, node.id)));
+    const warnings = [...collectNodeWarnings(nodes), ...seamPatchWarnings(document, patches)];
     const result: EditResult = returnMode === "full" ? { ids, warnings, nodes } : { ids, warnings };
     return { document, result };
   });
 }
 
-export async function deleteNodesOp(filePath: string, ids: string[], returnMode: ReturnMode = "ids") {
-  return withDocument(filePath, (doc) => {
+export async function updateNodesOp(filePath: string, updates: NodeUpdate[], returnMode: ReturnMode = "ids") {
+  return withDocument(filePath, updateNodesEdit(updates, returnMode));
+}
+
+export function deleteNodesEdit(ids: string[], returnMode: ReturnMode = "ids") {
+  return edit((doc) => {
     const nodes = ids.map((id) => {
       const node = findNode(doc, id);
       if (!node) throw new Error(`Node not found: ${id}`);
@@ -245,8 +295,12 @@ export async function deleteNodesOp(filePath: string, ids: string[], returnMode:
   });
 }
 
-export async function groupNodesOp(filePath: string, ids: string[], returnMode: ReturnMode = "ids") {
-  return withDocument(filePath, (doc) => {
+export async function deleteNodesOp(filePath: string, ids: string[], returnMode: ReturnMode = "ids") {
+  return withDocument(filePath, deleteNodesEdit(ids, returnMode));
+}
+
+export function groupNodesEdit(ids: string[], returnMode: ReturnMode = "ids") {
+  return edit((doc) => {
     const parent = locationParentId(doc, ids[0]);
     const { document, group } = groupNodesInDoc(doc, ids);
     return {
@@ -256,8 +310,12 @@ export async function groupNodesOp(filePath: string, ids: string[], returnMode: 
   });
 }
 
-export async function ungroupNodeOp(filePath: string, id: string, returnMode: ReturnMode = "ids") {
-  return withDocument(filePath, (doc) => {
+export async function groupNodesOp(filePath: string, ids: string[], returnMode: ReturnMode = "ids") {
+  return withDocument(filePath, groupNodesEdit(ids, returnMode));
+}
+
+export function ungroupNodeEdit(id: string, returnMode: ReturnMode = "ids") {
+  return edit((doc) => {
     const location = findNodeLocation(doc, id);
     if (!location) throw new Error(`Node not found: ${id}`);
     if (location.node.type !== "group") throw new Error(`Node is not a group: ${id}`);
@@ -269,21 +327,45 @@ export async function ungroupNodeOp(filePath: string, id: string, returnMode: Re
   });
 }
 
-export async function addFrameOp(filePath: string, nameOrInput?: string | FrameInput) {
-  return withDocument(filePath, (doc) => {
+export async function ungroupNodeOp(filePath: string, id: string, returnMode: ReturnMode = "ids") {
+  return withDocument(filePath, ungroupNodeEdit(id, returnMode));
+}
+
+export function addFrameEdit(nameOrInput?: string | FrameInput) {
+  return edit((doc) => {
     const { document, frame } = addFrameToDoc(doc, nameOrInput);
     return { document, result: frame };
   });
 }
 
-export async function updateFrameOp(
-  filePath: string,
-  id: string,
-  patch: Partial<Pick<Frame, "name" | "x" | "y" | "width" | "height" | "fill" | "adjust" | "vignette">>,
-) {
-  return withDocument(filePath, (doc) => {
+export async function addFrameOp(filePath: string, nameOrInput?: string | FrameInput) {
+  return withDocument(filePath, addFrameEdit(nameOrInput));
+}
+
+type FramePatch = Partial<Pick<Frame, "name" | "x" | "y" | "width" | "height" | "fill" | "adjust" | "vignette">>;
+
+export function updateFrameEdit(id: string, patch: FramePatch) {
+  return edit((doc) => {
     const document = updateFrameInDoc(doc, id, patch);
     return { document, result: requireFrame(document, id) };
+  });
+}
+
+export async function updateFrameOp(filePath: string, id: string, patch: FramePatch) {
+  return withDocument(filePath, updateFrameEdit(id, patch));
+}
+
+export function duplicateNodesEdit(
+  ids: string[],
+  offset?: { x?: number; y?: number },
+  returnMode: ReturnMode = "ids",
+) {
+  return edit((doc) => {
+    const { document, nodes } = duplicateNodesInDoc(doc, ids, offset);
+    const idsOut = nodes.flatMap((node) => collectEditIds([node], locationParentId(document, node.id)));
+    const warnings = collectNodeWarnings(nodes);
+    const result: EditResult = returnMode === "full" ? { ids: idsOut, warnings, nodes } : { ids: idsOut, warnings };
+    return { document, result };
   });
 }
 
@@ -293,12 +375,14 @@ export async function duplicateNodesOp(
   offset?: { x?: number; y?: number },
   returnMode: ReturnMode = "ids",
 ) {
-  return withDocument(filePath, (doc) => {
-    const { document, nodes } = duplicateNodesInDoc(doc, ids, offset);
-    const idsOut = nodes.flatMap((node) => collectEditIds([node], locationParentId(document, node.id)));
-    const warnings = collectNodeWarnings(nodes);
-    const result: EditResult = returnMode === "full" ? { ids: idsOut, warnings, nodes } : { ids: idsOut, warnings };
-    return { document, result };
+  return withDocument(filePath, duplicateNodesEdit(ids, offset, returnMode));
+}
+
+export function booleanNodesEdit(ids: string[], op: BooleanOp, radius = 0, returnMode: ReturnMode = "ids") {
+  return edit((doc) => {
+    const parent = locationParentId(doc, ids[0]);
+    const { document, node } = booleanNodesInDoc(doc, ids, op, radius);
+    return { document, result: summarizeEdit([node], parent, [], returnMode) };
   });
 }
 
@@ -309,11 +393,7 @@ export async function booleanNodesOp(
   radius = 0,
   returnMode: ReturnMode = "ids",
 ) {
-  return withDocument(filePath, (doc) => {
-    const parent = locationParentId(doc, ids[0]);
-    const { document, node } = booleanNodesInDoc(doc, ids, op, radius);
-    return { document, result: summarizeEdit([node], parent, [], returnMode) };
-  });
+  return withDocument(filePath, booleanNodesEdit(ids, op, radius, returnMode));
 }
 
 export async function vectorizeImageOp(
@@ -333,6 +413,20 @@ export async function previewVectorizeOp(
   return runPreviewVectorize(filePath, nodeId, options);
 }
 
+export function alignNodesEdit(
+  ids: string[],
+  align: AlignTo,
+  relativeTo: AlignRelativeTo = "auto",
+  returnMode: ReturnMode = "ids",
+) {
+  return edit((doc) => {
+    const parent = locationParentId(doc, ids[0]);
+    const document = alignNodesInDoc(doc, ids, align, relativeTo);
+    const nodes = ids.map((id) => findNode(document, id)).filter((node): node is DesignNode => Boolean(node));
+    return { document, result: summarizeEdit(nodes, parent, [], returnMode) };
+  });
+}
+
 export async function alignNodesOp(
   filePath: string,
   ids: string[],
@@ -340,9 +434,13 @@ export async function alignNodesOp(
   relativeTo: AlignRelativeTo = "auto",
   returnMode: ReturnMode = "ids",
 ) {
-  return withDocument(filePath, (doc) => {
+  return withDocument(filePath, alignNodesEdit(ids, align, relativeTo, returnMode));
+}
+
+export function distributeNodesEdit(ids: string[], axis: DistributeAxis, gap?: number, returnMode: ReturnMode = "ids") {
+  return edit((doc) => {
     const parent = locationParentId(doc, ids[0]);
-    const document = alignNodesInDoc(doc, ids, align, relativeTo);
+    const document = distributeNodesInDoc(doc, ids, axis, gap);
     const nodes = ids.map((id) => findNode(document, id)).filter((node): node is DesignNode => Boolean(node));
     return { document, result: summarizeEdit(nodes, parent, [], returnMode) };
   });
@@ -355,21 +453,11 @@ export async function distributeNodesOp(
   gap?: number,
   returnMode: ReturnMode = "ids",
 ) {
-  return withDocument(filePath, (doc) => {
-    const parent = locationParentId(doc, ids[0]);
-    const document = distributeNodesInDoc(doc, ids, axis, gap);
-    const nodes = ids.map((id) => findNode(document, id)).filter((node): node is DesignNode => Boolean(node));
-    return { document, result: summarizeEdit(nodes, parent, [], returnMode) };
-  });
+  return withDocument(filePath, distributeNodesEdit(ids, axis, gap, returnMode));
 }
 
-export async function reorderNodesOp(
-  filePath: string,
-  ids: string[],
-  action: ReorderAction,
-  returnMode: ReturnMode = "ids",
-) {
-  return withDocument(filePath, (doc) => {
+export function reorderNodesEdit(ids: string[], action: ReorderAction, returnMode: ReturnMode = "ids") {
+  return edit((doc) => {
     const parent = locationParentId(doc, ids[0]);
     const document = reorderNodesInDoc(doc, ids, action);
     const nodes = ids.map((id) => findNode(document, id)).filter((node): node is DesignNode => Boolean(node));
@@ -377,39 +465,51 @@ export async function reorderNodesOp(
   });
 }
 
-async function preparedFrame(filePath: string, frameId?: string, extraRoots: string[] = []) {
-  const resolved = resolveDocumentPath(filePath);
-  const doc = syncDocument(await openDocumentFile(resolved));
-  const prepared = await prepareFrameForExport(requireFrame(doc, frameId), resolved, extraRoots);
-  return { doc, frame: prepared.frame, fontFiles: prepared.fontFiles, resolved };
+export async function reorderNodesOp(filePath: string, ids: string[], action: ReorderAction, returnMode: ReturnMode = "ids") {
+  return withDocument(filePath, reorderNodesEdit(ids, action, returnMode));
 }
 
-export async function exportSvgOp(
-  filePath: string,
-  outPath: string,
-  options: {
-    frameId?: string;
-    ids?: string[];
-    transparent?: boolean;
-    assetRoots?: string[];
-    overwrite?: boolean;
-  } = {},
-) {
-  const { frame, fontFiles } = await preparedFrame(filePath, options.frameId, options.assetRoots);
+/** One frame of an in-memory document, ready for resvg (images embedded, text measured). */
+async function prepareFrame(doc: DesignDocument, documentPath: string, frameId?: string, extraRoots: string[] = []) {
+  return prepareFrameForExport(requireFrame(syncDocument(doc), frameId), documentPath, extraRoots);
+}
+
+async function preparedFrame(filePath: string, frameId?: string, extraRoots: string[] = []) {
+  const resolved = resolveDocumentPath(filePath);
+  return prepareFrame(await openDocumentFile(resolved), resolved, frameId, extraRoots);
+}
+
+export type ExportSvgOptions = {
+  frameId?: string;
+  ids?: string[];
+  transparent?: boolean;
+  assetRoots?: string[];
+  overwrite?: boolean;
+};
+
+/** Render an SVG export of an in-memory document and check its target; the caller writes `svg`. */
+export async function renderSvgExport(doc: DesignDocument, documentPath: string, outPath: string, options: ExportSvgOptions = {}) {
+  const { frame, fontFiles } = await prepareFrame(doc, documentPath, options.frameId, options.assetRoots);
   const svg = frameToSvg(frame, {
     selectionOnly: options.ids,
     transparent: options.transparent,
   });
   const resolvedOut = resolveDocumentPath(outPath);
   await assertWritableFiles([resolvedOut], options.overwrite !== false);
-  const unchanged = await unchangedSincePrevious(resolvedOut, svg);
-  await writeFile(resolvedOut, svg, "utf8");
   return {
     outPath: resolvedOut,
     bytes: Buffer.byteLength(svg),
     warnings: exportWarnings(frame, fontFiles),
-    unchangedSincePrevious: unchanged,
+    unchangedSincePrevious: await unchangedSincePrevious(resolvedOut, svg),
+    svg,
   };
+}
+
+export async function exportSvgOp(filePath: string, outPath: string, options: ExportSvgOptions = {}) {
+  const resolved = resolveDocumentPath(filePath);
+  const { svg, ...summary } = await renderSvgExport(await openDocumentFile(resolved), resolved, outPath, options);
+  await writeFile(summary.outPath, svg, "utf8");
+  return summary;
 }
 
 export async function previewPngOp(
@@ -425,7 +525,7 @@ export async function previewPngOp(
   });
 }
 
-type ExportPngOptions = {
+export type ExportPngOptions = {
   frameId?: string;
   ids?: string[];
   size?: string;
@@ -435,15 +535,10 @@ type ExportPngOptions = {
   overwrite?: boolean;
 };
 
-export async function exportPngOp(filePath: string, outPath: string, options: ExportPngOptions = {}) {
-  const { png: _png, ...summary } = await exportPngWithImageOp(filePath, outPath, options);
-  return summary;
-}
-
-/** exportPngOp plus the PNG bytes that were written, for callers that show a preview. */
-export async function exportPngWithImageOp(filePath: string, outPath: string, options: ExportPngOptions = {}) {
+/** Render a PNG export of an in-memory document and check its target; the caller writes `png`. */
+export async function renderPngExport(doc: DesignDocument, documentPath: string, outPath: string, options: ExportPngOptions = {}) {
   const size = presetSize(options.preset, options.size);
-  const { frame, fontFiles } = await preparedFrame(filePath, options.frameId, options.assetRoots);
+  const { frame, fontFiles } = await prepareFrame(doc, documentPath, options.frameId, options.assetRoots);
   const result = exportFramePngResult(frame, {
     nodeIds: options.ids,
     size: size ?? DEFAULT_EXPORT_SIZE,
@@ -452,8 +547,6 @@ export async function exportPngWithImageOp(filePath: string, outPath: string, op
   });
   const resolvedOut = resolveDocumentPath(outPath);
   await assertWritableFiles([resolvedOut], options.overwrite !== false);
-  const unchanged = await unchangedSincePrevious(resolvedOut, result.png);
-  await writePngFile(resolvedOut, result.png);
   return {
     outPath: resolvedOut,
     width: result.size.width,
@@ -461,9 +554,22 @@ export async function exportPngWithImageOp(filePath: string, outPath: string, op
     scale: result.size.scale,
     size: result.size.spec,
     warnings: exportWarnings(frame, fontFiles),
-    unchangedSincePrevious: unchanged,
+    unchangedSincePrevious: await unchangedSincePrevious(resolvedOut, result.png),
     png: result.png,
   };
+}
+
+export async function exportPngOp(filePath: string, outPath: string, options: ExportPngOptions = {}) {
+  const { png: _png, ...summary } = await exportPngWithImageOp(filePath, outPath, options);
+  return summary;
+}
+
+/** exportPngOp plus the PNG bytes that were written, for callers that show a preview. */
+export async function exportPngWithImageOp(filePath: string, outPath: string, options: ExportPngOptions = {}) {
+  const resolved = resolveDocumentPath(filePath);
+  const out = await renderPngExport(await openDocumentFile(resolved), resolved, outPath, options);
+  await writePngFile(out.outPath, out.png);
+  return out;
 }
 
 export async function exportAllOp(filePath: string, { preset, ...options }: BatchExportOptions & { preset?: string }) {

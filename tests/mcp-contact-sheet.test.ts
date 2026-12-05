@@ -78,31 +78,44 @@ describe("MCP contact_sheet and export_png preview", () => {
     expect(result.content[0].text).toMatch(/cellsize/);
   });
 
-  it("export_png returns the path JSON first and a small preview image", async () => {
+  it("export_png returns only JSON unless preview asks for an image of that width", async () => {
     const dir = await tempDir();
     const file = path.join(dir, "big.design.json");
     let doc = createEmptyDocument({ frame: { width: 1024, height: 512, fill: null } });
     doc = addNodes(doc, [{ type: "rect", x: 512, y: 0, width: 512, height: 512, fill: "#ff0000" }]).document;
     await saveDocumentFile(file, doc);
-    const out = path.join(dir, "big.png");
+    const plain = (await client.callTool({
+      name: "export_png",
+      arguments: { path: file, outPath: path.join(dir, "plain.png"), transparent: true },
+    })) as ToolResult;
+    expect(plain.isError).toBeFalsy();
+    expect(plain.content.map((item) => item.type)).toEqual(["text"]);
+    const plainSummary = JSON.parse(plain.content[0].text!) as { outPath: string };
+    expect(readPngSize(await readFile(plainSummary.outPath))).toEqual({ width: 1024, height: 512 });
+
     const result = (await client.callTool({
       name: "export_png",
-      arguments: { path: file, outPath: out, transparent: true },
+      arguments: { path: file, outPath: path.join(dir, "big.png"), transparent: true, preview: 128 },
     })) as ToolResult;
-    expect(result.isError).toBeFalsy();
-    expect(result.content[0].type).toBe("text");
+    expect(result.content.map((item) => item.type)).toEqual(["text", "image"]);
     const summary = JSON.parse(result.content[0].text!) as { outPath: string; width: number; height: number };
     expect(summary).toMatchObject({ width: 1024, height: 512 });
     expect(readPngSize(await readFile(summary.outPath))).toEqual({ width: 1024, height: 512 });
     const preview = image(result);
-    expect(readPngSize(preview)).toEqual({ width: 256, height: 128 });
-    expect(pngPixel(preview, 10, 64).a).toBe(0);
-    expect(pngPixel(preview, 200, 64)).toMatchObject({ r: 255, g: 0, b: 0, a: 255 });
+    expect(readPngSize(preview)).toEqual({ width: 128, height: 64 });
+    expect(pngPixel(preview, 5, 32).a).toBe(0);
+    expect(pngPixel(preview, 100, 32)).toMatchObject({ r: 255, g: 0, b: 0, a: 255 });
 
     const small = (await client.callTool({
       name: "export_png",
-      arguments: { path: file, outPath: path.join(dir, "small.png"), size: "64w" },
+      arguments: { path: file, outPath: path.join(dir, "small.png"), size: "64w", preview: 128 },
     })) as ToolResult;
     expect(readPngSize(image(small))).toEqual({ width: 64, height: 32 });
+
+    const tooWide = (await client.callTool({
+      name: "export_png",
+      arguments: { path: file, outPath: path.join(dir, "wide.png"), preview: 512 },
+    })) as ToolResult;
+    expect(tooWide.isError).toBe(true);
   });
 });

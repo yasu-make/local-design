@@ -145,7 +145,7 @@ describe("trial4 3: layout warnings use drawn bounds", () => {
     const rot = await tempFile("rot.design.json");
     await createDocumentFile(rot, "Bar", { width: 512, height: 512, fill: "#ffffff" });
     await addNodesOp(rot, [
-      { type: "rect", x: 236, y: 16, width: 40, height: 460, fill: "#111111", rotation: 90 },
+      { type: "rect", x: 236, y: 26, width: 40, height: 460, fill: "#111111", rotation: 90 },
     ]);
     const rotExport = await exportPngOp(rot, rot.replace(/\.design\.json$/, ".png"));
     expect(rotExport.warnings).toEqual([]);

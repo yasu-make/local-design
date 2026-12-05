@@ -7,11 +7,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { alignNodes, distributeNodes } from "../src/core/align.js";
 import { addNodes, createEmptyDocument, findNode, firstFrame } from "../src/core/document.js";
 import { saveDocumentFile } from "../src/core/io.js";
-import { exportPngOp, exportReviewOp } from "../src/core/ops.js";
+import { addNodesOp, createDocumentFile, exportPngOp, exportReviewOp, openDocumentFile, updateNodesOp } from "../src/core/ops.js";
 import { lowContrastWarnings, textOverflowWarnings } from "../src/core/text-warnings.js";
 import { measureFrameTexts } from "../src/core/text-measure.js";
 import { drawnBoxInParent } from "../src/core/transform.js";
-import type { AddNodeInput, DesignDocument, DesignNode } from "../src/core/types.js";
+import { layoutWarnings } from "../src/core/warnings.js";
+import { warningText } from "../src/editor/warning-text.js";
+import type { AddNodeInput, DesignDocument, DesignNode, PlacedNodeInput } from "../src/core/types.js";
 import { MCP, ROOT, tempDir } from "./helpers.js";
 
 function docWith(nodes: AddNodeInput[], fill: string | null = "#ffffff"): { doc: DesignDocument; ids: string[] } {
@@ -100,6 +102,205 @@ describe("distribute_nodes", () => {
     expect(box(next, ids[0]).minY).toBe(90);
   });
 });
+
+const STAR_D = "M140 0 L173 100 L280 100 L193 160 L226 266 L140 200 L54 266 L87 160 L0 100 L107 100 Z";
+
+const ICON_NODES: PlacedNodeInput[] = [
+  { type: "rect", name: "bg", width: 512, height: 512, cornerRadius: 112, fill: "#6c5ce7" },
+  { type: "path", name: "star", d: STAR_D, fill: "#ffd34d", x: { center: "parent" }, y: 60 },
+  { type: "text", name: "GO", content: "GO", fontSize: 96, fontWeight: 800, fill: "#ffffff", x: { center: "parent" }, y: { below: "star", gap: 16 } },
+];
+
+async function iconFile(): Promise<string> {
+  const file = path.join(await tempDir(), "icon.design.json");
+  await createDocumentFile(file, "icon", undefined, "Game icon 512");
+  return file;
+}
+
+async function savedBox(file: string, id: string) {
+  const doc = await openDocumentFile(file);
+  return box(doc, id);
+}
+
+describe("x/y placements on add_nodes and update_nodes", () => {
+  it("centers text by its glyph ink and stacks it below a sibling in one call", async () => {
+    const file = await iconFile();
+    const result = await addNodesOp(file, ICON_NODES);
+    const [, star, go] = result.ids;
+    const goBox = await savedBox(file, go.id);
+    const starBox = await savedBox(file, star.id);
+    expect(Math.abs((goBox.minX + goBox.maxX) / 2 - 256)).toBeLessThanOrEqual(1);
+    expect(Math.abs((starBox.minX + starBox.maxX) / 2 - 256)).toBeLessThanOrEqual(1);
+    expect(Math.abs(goBox.minY - (starBox.maxY + 16))).toBeLessThanOrEqual(1);
+    const saved = findNode(await openDocumentFile(file), go.id)!;
+    expect(go).toEqual({ id: go.id, parent: go.parent, type: "text", x: saved.x, y: saved.y, width: saved.width, height: saved.height });
+    expect(go.width).toBeGreaterThan(96 * 0.5);
+    expect(star).toMatchObject({ type: "path", width: 280, height: 266 });
+  });
+
+  it("keeps numeric x/y exactly as given", async () => {
+    const file = await iconFile();
+    const result = await addNodesOp(file, [
+      { type: "rect", x: 10, y: 20, width: 30, height: 40 },
+      { type: "text", x: 12, y: 80, content: "MCP" },
+    ]);
+    expect(result.ids.map(({ x, y }) => [x, y])).toEqual([
+      [10, 20],
+      [12, 80],
+    ]);
+  });
+
+  it("aligns to a sibling edge and places above it", async () => {
+    const file = await iconFile();
+    const result = await addNodesOp(file, [
+      { type: "rect", name: "base", x: 100, y: 300, width: 200, height: 50 },
+      { type: "rect", name: "cap", width: 40, height: 20, x: { right: "base" }, y: { above: "base", gap: 10 } },
+    ]);
+    const cap = await savedBox(file, result.ids[1].id);
+    expect(cap.maxX).toBeCloseTo(300, 5);
+    expect(cap.maxY).toBeCloseTo(290, 5);
+  });
+
+  it("insets text ink from the parent edges with numeric left/right/top/bottom", async () => {
+    const file = await iconFile();
+    const text = { type: "text", content: "GO", fontSize: 96, fontWeight: 800 } as const;
+    const result = await addNodesOp(file, [
+      { ...text, x: { left: 16 }, y: { top: 370 } },
+      { ...text, x: { right: 16 }, y: { bottom: 16 } },
+      { ...text, x: 0, y: { top: "parent" } },
+    ]);
+    const [topLeft, bottomRight, aligned] = await Promise.all(result.ids.map((ref) => savedBox(file, ref.id)));
+    expect(Math.abs(topLeft.minX - 16)).toBeLessThanOrEqual(1);
+    expect(Math.abs(topLeft.minY - 370)).toBeLessThanOrEqual(1);
+    expect(Math.abs(bottomRight.maxX - (512 - 16))).toBeLessThanOrEqual(1);
+    expect(Math.abs(bottomRight.maxY - (512 - 16))).toBeLessThanOrEqual(1);
+    expect(Math.abs(aligned.minY)).toBeLessThanOrEqual(1);
+    await expect(addNodesOp(file, [{ type: "rect", width: 1, height: 1, y: { top: 4, gap: 2 } } as never])).rejects.toThrow(/gap works only with below\/above/);
+    await expect(addNodesOp(file, [{ type: "rect", width: 1, height: 1, y: { top: Infinity } }])).rejects.toThrow(/top offset must be a finite number/);
+    await expect(addNodesOp(file, [{ type: "rect", width: 1, height: 1, y: { middle: 4 } } as never])).rejects.toThrow(/middle must be "parent" or a sibling name, got 4/);
+  });
+
+  it("resolves sibling chains in dependency order, whatever the input order", async () => {
+    const file = await iconFile();
+    const result = await addNodesOp(file, [
+      { type: "rect", name: "c", width: 10, height: 10, x: 0, y: { below: "b", gap: 5 } },
+      { type: "rect", name: "b", width: 10, height: 10, x: 0, y: { below: "a", gap: 5 } },
+      { type: "rect", name: "a", width: 10, height: 10, x: 0, y: { top: "parent" } },
+    ]);
+    expect(result.ids.map((ref) => ref.y)).toEqual([30, 15, 0]);
+  });
+
+  it("rejects unknown references, cycles, and other shapes", async () => {
+    const file = await iconFile();
+    await expect(addNodesOp(file, [{ type: "rect", width: 1, height: 1, x: { center: "nope" } }])).rejects.toThrow(/no sibling has that name/);
+    await expect(
+      addNodesOp(file, [
+        { type: "rect", name: "a", width: 1, height: 1, y: { below: "b", gap: 0 } },
+        { type: "rect", name: "b", width: 1, height: 1, y: { below: "a", gap: 0 } },
+      ]),
+    ).rejects.toThrow(/Placement cycle/);
+    await expect(addNodesOp(file, [{ type: "rect", width: 1, height: 1, x: { middle: "parent" } } as never])).rejects.toThrow(/middle is for y/);
+    await expect(addNodesOp(file, [{ type: "rect", width: 1, height: 1, y: { below: "parent", gap: 4 } }])).rejects.toThrow(/not "parent"/);
+    expect((await openDocumentFile(file)).pages[0].frames[0].children).toHaveLength(0);
+  });
+
+  it("says what is wrong with a bad y placement and shows the accepted forms", async () => {
+    const file = await iconFile();
+    const cases: Array<[unknown, RegExp]> = [
+      [{ below: "star", gap: "16" }, /gap must be a number, got "16"/],
+      [{ center: "parent" }, /center is for x; y takes middle\|top\|bottom\|below\|above/],
+      [{ gap: 16 }, /gap needs below or above/],
+      [{ below: "star" }, /below needs a number gap/],
+      [{ middle: "parent", gap: 8 }, /gap works only with below\/above/],
+    ];
+    for (const [y, problem] of cases) {
+      const added = addNodesOp(file, [{ type: "rect", width: 1, height: 1, y } as never]);
+      await expect(added).rejects.toThrow(problem);
+      await expect(added).rejects.toThrow('Use y: 120 | y: {middle: "parent"}');
+    }
+    await expect(
+      addNodesOp(file, [
+        { type: "ellipse", name: "star", width: 10, height: 10 },
+        { type: "rect", width: 1, height: 1, y: { below: "starr", gap: 4 } },
+      ]),
+    ).rejects.toThrow(/"starr": no sibling has that name or id \(siblings: star\)/);
+  });
+
+  it("update_nodes takes flat keys like patch, and placements", async () => {
+    const flatFile = await iconFile();
+    const patchFile = await iconFile();
+    const [flat, patched] = await Promise.all(
+      [flatFile, patchFile].map((file) => addNodesOp(file, [{ type: "text", content: "GO", fontSize: 60, x: 10, y: 10 }])),
+    );
+    const flatResult = await updateNodesOp(flatFile, [{ id: flat.ids[0].id, x: 40, fontWeight: 800 }]);
+    const patchResult = await updateNodesOp(patchFile, [{ id: patched.ids[0].id, patch: { x: 40, fontWeight: 800 } }]);
+    const strip = (node: DesignNode | undefined) => ({ ...node, id: "" });
+    expect(strip(findNode(await openDocumentFile(flatFile), flat.ids[0].id))).toEqual(
+      strip(findNode(await openDocumentFile(patchFile), patched.ids[0].id)),
+    );
+    expect({ ...flatResult.ids[0], id: "", parent: "" }).toEqual({ ...patchResult.ids[0], id: "", parent: "" });
+    await expect(updateNodesOp(flatFile, [{ id: flat.ids[0].id, patch: { x: 1 }, y: 2 }])).rejects.toThrow(/inside patch/);
+
+    await updateNodesOp(flatFile, [{ id: flat.ids[0].id, x: { center: "parent" }, y: { middle: "parent" } }]);
+    const centered = await savedBox(flatFile, flat.ids[0].id);
+    expect(Math.abs((centered.minX + centered.maxX) / 2 - 256)).toBeLessThanOrEqual(1);
+    expect(Math.abs((centered.minY + centered.maxY) / 2 - 256)).toBeLessThanOrEqual(1);
+  });
+});
+
+function iconWarnings(nodes: AddNodeInput[]) {
+  const { document, nodes: created } = addNodes(createEmptyDocument({ frame: { width: 512, height: 512, fill: null } }), nodes);
+  const frame = firstFrame(document);
+  measureFrameTexts(frame);
+  return { warnings: layoutWarnings(frame).filter((w) => w.code === "near_edge" || w.code === "off_center"), ids: created.map((n) => n.id) };
+}
+
+const BG: AddNodeInput = { type: "rect", width: 512, height: 512, cornerRadius: 112, fill: "#6c5ce7" };
+const STAR: AddNodeInput = { type: "path", d: STAR_D, x: 116, y: 60, fill: "#ffd34d" };
+
+describe("layout warnings with a full-frame background", () => {
+  it("a background alone (full or 92%+ of the frame) gives no near_edge or off_center", () => {
+    expect(iconWarnings([BG]).warnings).toEqual([]);
+    expect(iconWarnings([{ type: "rect", x: 10, y: 10, width: 492, height: 492, fill: "#000000" }]).warnings).toEqual([]);
+  });
+
+  it("flags GO 28px left of center under a centered star, and only GO", () => {
+    const probe = firstFrame(
+      addNodes(createEmptyDocument({ frame: { width: 512, height: 512 } }), [{ type: "text", content: "GO", fontSize: 96, fontWeight: 800 }])
+        .document,
+    );
+    measureFrameTexts(probe);
+    const goBox = drawnBoxInParent(probe.children[0])!;
+    const centerX = 256 - (goBox.minX + goBox.maxX) / 2;
+    const { warnings, ids } = iconWarnings([
+      BG,
+      STAR,
+      { type: "text", content: "GO", fontSize: 96, fontWeight: 800, x: round(centerX - 28), y: 340 },
+    ]);
+    expect(warnings).toHaveLength(1);
+    const [warning] = warnings;
+    if (warning.code !== "off_center") throw new Error("expected off_center");
+    expect(warning.id).toBe(ids[2]);
+    expect(warning.dx).toBeCloseTo(28, 0);
+    expect(warning.dy).toBe(0);
+    expect(warning.suggest).toEqual({ id: ids[2], patch: { x: expect.closeTo(round(centerX), 0) } });
+    expect(warningText(warning)).toBe("Off center — move 28px right");
+  });
+
+  it("does not flag clearly left-aligned text", () => {
+    const { warnings } = iconWarnings([BG, STAR, { type: "text", content: "GO", fontSize: 96, x: 40, y: 340 }]);
+    expect(warnings).toEqual([]);
+  });
+
+  it("still warns for edge-hugging content without a background", () => {
+    const codes = iconWarnings([{ type: "rect", x: 0, y: 0, width: 80, height: 80 }]).warnings.map((w) => w.code);
+    expect(codes).toEqual(["near_edge", "off_center"]);
+  });
+});
+
+function round(value: number): number {
+  return Math.round(value * 100) / 100;
+}
 
 describe("text warnings", () => {
   it("text_overflow reports how far text crosses the frame edge, stroke included", () => {

@@ -31,6 +31,8 @@ export type ReturnMode = "ids" | "full";
 export type DesignWarning =
   | {
       code: "off_center";
+      /** Set when one node (not the whole content) narrowly misses the frame center. */
+      id?: string;
       contentBounds: [number, number, number, number];
       dx: number;
       dy: number;
@@ -494,6 +496,21 @@ export interface CreateDocumentOptions {
   /** Frame to create. `false` creates a page with no frames. */
   frame?: FrameInput | false;
 }
+
+/** "parent" (frame or group box) or a sibling's name or id. */
+export type PlacementRef = string;
+/** An edge placement: align to a ref, or a number = inset from the same parent edge. */
+export type EdgeRef = PlacementRef | number;
+export type XPlacement = { center: PlacementRef } | { left: EdgeRef } | { right: EdgeRef };
+export type YPlacement =
+  | { middle: PlacementRef }
+  | { top: EdgeRef }
+  | { bottom: EdgeRef }
+  | { below: PlacementRef; gap: number }
+  | { above: PlacementRef; gap: number };
+
+/** Top-level add_nodes input: x/y may be a placement resolved against drawn (ink) boxes after measuring. */
+export type PlacedNodeInput = Omit<AddNodeInput, "x" | "y"> & { x?: number | XPlacement; y?: number | YPlacement };
 
 export interface AddNodeInput {
   type: NodeType;

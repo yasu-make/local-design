@@ -129,7 +129,24 @@ From a build:
 }
 ```
 
-By default, editing tools return only `{ "ids": [{ "id", "parent" }], "warnings" }`. Pass `return: "full"` to get the full node bodies.
+By default, editing tools return only `{ "ids": [{ "id", "parent", "type", "x", "y", "width", "height" }], "warnings" }`. Pass `return: "full"` to get the full node bodies.
+
+`create_design` runs several tools on one document in one call. Each op takes the same arguments as the tool it names, without `path`. Later ops can refer to nodes by name. The document and export files are written only after every op succeeds; if one fails, nothing is written and the steps done so far come back with the error.
+
+```json
+{
+  "path": "/abs/icon.design.json",
+  "ops": [
+    { "op": "create_document", "template": "Game icon 512" },
+    { "op": "add_nodes", "nodes": [
+      { "type": "rect", "name": "bg", "width": 512, "height": 512, "cornerRadius": 112, "fill": "#6c5ce7" },
+      { "type": "path", "name": "star", "d": "M140 0 L173 100 L280 100 L193 160 L226 266 L140 200 L54 266 L87 160 L0 100 L107 100 Z", "fill": "#ffd34d", "x": { "center": "parent" }, "y": 60 },
+      { "type": "text", "content": "GO", "fontSize": 96, "fill": "#ffffff", "x": { "center": "parent" }, "y": { "below": "star", "gap": 16 } }
+    ] },
+    { "op": "export_png", "outPath": "/abs/icon.png", "preview": 128 }
+  ]
+}
+```
 
 For recipes, call the `help` tool with one of these topics: `coordinates`, `gradients`, `effects`, `shine`, `clip`, `outline`, `responses`, `export`, `text`, `compositing`, `layout`, `comic`, `components`, `style`.
 
@@ -167,7 +184,7 @@ Coordinates:
   - `"outside"` shows the full `strokeWidth` outside the glyph.
   - `"inside"` keeps the stroke within the glyph.
 - For a second or third outline, add an effect such as `{ "type": "outerStroke", "width": 23, "color": "#B8FFF4" }`. The width is measured from the glyph edge. One text node now does what used to take three stacked copies of the same text.
-- Fonts: you can use system fonts and `.ttf`, `.otf`, or `.ttc` files in the document folder, its `fonts/` folder, or an asset root. Set `fontFamily` to the font's family name. The editor canvas draws text with the browser's fonts.
+- Fonts: the default `fontFamily` is `Inter, sans-serif`. Inter 4.1 (Regular, Bold, ExtraBold; SIL OFL 1.1) ships in `fonts/` and is always loaded for export and measurement, and generic `sans-serif` also maps to it, so weights such as 800 render bold on macOS, Linux, and Windows alike. Other weights use the nearest face (600 → Bold). You can also use system fonts and `.ttf`, `.otf`, or `.ttc` files in the document folder, its `fonts/` folder, or an asset root. Set `fontFamily` to the font's family name. The editor canvas draws text with the browser's fonts.
 
 ### Compositing
 
@@ -287,14 +304,16 @@ Game-style icons (a thick outline, a radial fill, and a glow) work well at 512×
 ### Review, align, and warnings
 
 - `export_review` (CLI `review <file> --out sheet.png [--frame id] [--sizes 640w,320w,160w] [--no-gray]`) renders one frame at several small sizes side by side, plus a grayscale copy, in one PNG. The MCP tool returns it as an image together with the warnings. Thumbnails are viewed small, so check that the title still reads at 160w and that the gray copy still has enough contrast.
+- `add_nodes` and `update_nodes` take placements for `x` and `y`, resolved against drawn boxes after text is measured: `x: {"center": "parent"}`, `{"left"|"right": "<sibling name>"}`, `y: {"middle"|"top"|"bottom": ...}`, or `y: {"below"|"above": "<sibling name>", "gap": 16}`. Names from the same call work. The response lists each node's `type`, `x`, `y`, `width`, and `height`. `update_nodes` also accepts flat keys (`{id, x, fill}`) without `patch`.
 - `align_nodes` and `distribute_nodes` (CLI `align` and `distribute`) move sibling nodes by the box they are drawn in (for text, the glyphs). A single node aligns to its parent (a frame or a group); several nodes align to the box around all of them.
   - Editor shortcuts: Option/Alt + A, H, D, W, V, or S aligns left, center, right, top, middle, or bottom. Option/Alt + Shift + H or V distributes horizontally or vertically.
   - With several nodes selected, the context menu has the same commands.
 - Export warnings:
+  - `near_edge` and `off_center`: the content is too close to the edge or off center. A background that covers the frame (or 92% of both sides) does not count as content. `off_center` with an `id` means that one node's center is 2 px to 8% away from the frame center, which usually means it was meant to be centered.
   - `text_overflow`: text crosses the frame edge. The warning says by how many px on each side.
   - `low_contrast`: the contrast between text and whatever is drawn behind it is below a WCAG ratio of 3:1. Text passes if any edge in the chain fill → stroke → outer rings → background reaches 3:1, so a dark outline around light letters counts.
 - `contact_sheet` (CLI `contact-sheet <file...> --out sheet.png [--frames a,b] [--size 160w] [--columns N] [--gray]`) puts up to 48 frames from one or more documents into one labeled grid PNG, with the warnings for each frame. Use it to compare an icon set or thumbnail variations at a glance. If a frame cannot be rendered, its tile stays in the grid and gets an `error` field.
-- MCP `export_png` returns a 256 px wide preview of the exported PNG after its JSON result.
+- MCP `export_png` returns only its JSON result. Pass `preview` (a width in px, up to 256) to also get a preview image, for example `"preview": 128`. The file on disk still follows `size` or `preset`.
 - In the editor, the properties panel and the Export window list the current frame's warnings as short fixes, for example "Too close to edge — move 12px right". Click a warning to select its node. The list refreshes after each autosave. The Export window also shows the frame at 320w, at 160w, and at 160w in grayscale.
 
 ## Vectorize images

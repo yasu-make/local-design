@@ -3,6 +3,7 @@ import { McpServer, type ToolCallback } from "@modelcontextprotocol/sdk/server/m
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { TOOL_NAME, TOOL_VERSION } from "../constants.js";
+import { CREATE_DESIGN_MAX_OPS, CREATE_DESIGN_OPS, createDesign, type DesignOp } from "../core/create-design.js";
 import { contactSheetOp } from "../core/contact-sheet.js";
 import { unknownKeysMessage } from "../core/keys.js";
 import { downscalePng } from "../core/png.js";
@@ -40,11 +41,12 @@ import {
   effectSchema,
   outlineSchema,
   paintSchema,
+  PLACEMENT_FORMS,
   shapeSpecSchema,
   textPathSchema,
   vignetteSchema,
 } from "../core/schema.js";
-import type { AddNodeInput, BooleanOp, FrameInput, ReorderAction, ReturnMode, StylePatch } from "../core/types.js";
+import type { BooleanOp, FrameInput, PlacedNodeInput, ReorderAction, ReturnMode, StylePatch } from "../core/types.js";
 import { TOOL_DESCRIPTIONS } from "./descriptions.js";
 import { HELP_TOPICS, helpTopic } from "./help.js";
 
@@ -56,8 +58,9 @@ function imageBlock(png: Buffer) {
   return { type: "image" as const, data: png.toString("base64"), mimeType: "image/png" };
 }
 
-/** Width of the preview image export_png returns next to its JSON. */
-const EXPORT_PREVIEW_WIDTH = 256;
+/** Largest preview width export_png returns when asked. */
+const MAX_PREVIEW_WIDTH = 256;
+const previewShape = z.number().int().positive().max(MAX_PREVIEW_WIDTH).optional();
 
 function fail(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
@@ -79,73 +82,86 @@ type StrictInput<Shape extends z.ZodRawShape> = ReturnType<typeof strictInput<Sh
 
 const returnShape = z.enum(["ids", "full"]).optional();
 
-const addNodeShape: z.ZodType<AddNodeInput> = z.lazy(() =>
-  z
+const nodeFields = {
+  type: z.enum(["rect", "ellipse", "line", "path", "text", "image", "group"]),
+  parentId: z.string().optional(),
+  name: z.string().optional(),
+  width: z.number().optional(),
+  height: z.number().optional(),
+  rotation: z.number().optional(),
+  scaleX: z.number().optional(),
+  scaleY: z.number().optional(),
+  opacity: z.number().optional(),
+  visible: z.boolean().optional(),
+  locked: z.boolean().optional(),
+  fill: paintSchema.optional(),
+  stroke: paintSchema.optional(),
+  strokeWidth: z.number().optional(),
+  strokeAlign: z.enum(["inside", "center", "outside"]).optional(),
+  strokeLineJoin: z.enum(["miter", "round", "bevel"]).optional(),
+  strokeLineCap: z.enum(["butt", "round", "square"]).optional(),
+  cornerRadius: z.number().optional(),
+  d: z.string().optional(),
+  shape: shapeSpecSchema.optional(),
+  widthProfile: z.array(z.number()).optional(),
+  content: z.string().optional(),
+  fontFamily: z.string().optional(),
+  fontSize: z.number().optional(),
+  fontWeight: z.number().optional(),
+  textAlign: z.enum(["left", "center", "right"]).optional(),
+  letterSpacing: z.number().optional(),
+  lineHeight: z.number().optional(),
+  textPath: textPathSchema.nullable().optional(),
+  src: z.string().optional(),
+  x1: z.number().optional(),
+  y1: z.number().optional(),
+  x2: z.number().optional(),
+  y2: z.number().optional(),
+  effects: z.array(effectSchema).optional(),
+  outline: outlineSchema.nullable().optional(),
+  clip: z.boolean().optional(),
+  mask: z.enum(["alpha", "luminance"]).nullable().optional(),
+  component: z.boolean().optional(),
+  instanceOf: z.string().nullable().optional(),
+  overrides: z.record(z.string(), z.record(z.string(), z.unknown())).nullable().optional(),
+  adjust: colorAdjustSchema.nullable().optional(),
+  fit: z.enum(["fill", "cover", "contain"]).optional(),
+  pivotX: z.number().optional(),
+  pivotY: z.number().optional(),
+  seam: z.boolean().optional(),
+  role: z.enum(["shape", "decor"]).optional(),
+  blendMode: blendModeSchema.optional(),
+  // Passthrough so core reports unknown binding keys with a suggestion.
+  use: z
     .object({
-      type: z.enum(["rect", "ellipse", "line", "path", "text", "image", "group"]),
-      parentId: z.string().optional(),
-      name: z.string().optional(),
-      x: z.number().optional(),
-      y: z.number().optional(),
-      width: z.number().optional(),
-      height: z.number().optional(),
-      rotation: z.number().optional(),
-      scaleX: z.number().optional(),
-      scaleY: z.number().optional(),
-      opacity: z.number().optional(),
-      visible: z.boolean().optional(),
-      locked: z.boolean().optional(),
-      fill: paintSchema.optional(),
-      stroke: paintSchema.optional(),
-      strokeWidth: z.number().optional(),
-      strokeAlign: z.enum(["inside", "center", "outside"]).optional(),
-      strokeLineJoin: z.enum(["miter", "round", "bevel"]).optional(),
-      strokeLineCap: z.enum(["butt", "round", "square"]).optional(),
-      cornerRadius: z.number().optional(),
-      d: z.string().optional(),
-      shape: shapeSpecSchema.optional(),
-      widthProfile: z.array(z.number()).optional(),
-      content: z.string().optional(),
-      fontFamily: z.string().optional(),
-      fontSize: z.number().optional(),
-      fontWeight: z.number().optional(),
-      textAlign: z.enum(["left", "center", "right"]).optional(),
-      letterSpacing: z.number().optional(),
-      lineHeight: z.number().optional(),
-      textPath: textPathSchema.nullable().optional(),
-      src: z.string().optional(),
-      x1: z.number().optional(),
-      y1: z.number().optional(),
-      x2: z.number().optional(),
-      y2: z.number().optional(),
-      effects: z.array(effectSchema).optional(),
-      outline: outlineSchema.nullable().optional(),
-      clip: z.boolean().optional(),
-      mask: z.enum(["alpha", "luminance"]).nullable().optional(),
-      component: z.boolean().optional(),
-      instanceOf: z.string().nullable().optional(),
-      overrides: z.record(z.string(), z.record(z.string(), z.unknown())).nullable().optional(),
-      adjust: colorAdjustSchema.nullable().optional(),
-      fit: z.enum(["fill", "cover", "contain"]).optional(),
-      children: z.array(addNodeShape).optional(),
-      pivotX: z.number().optional(),
-      pivotY: z.number().optional(),
-      seam: z.boolean().optional(),
-      role: z.enum(["shape", "decor"]).optional(),
-      blendMode: blendModeSchema.optional(),
-      // Passthrough so core reports unknown binding keys with a suggestion.
-      use: z
-        .object({
-          fill: z.string().nullable().optional(),
-          stroke: z.string().nullable().optional(),
-          outline: z.string().nullable().optional(),
-          glow: z.string().nullable().optional(),
-        })
-        .passthrough()
-        .nullable()
-        .optional(),
+      fill: z.string().nullable().optional(),
+      stroke: z.string().nullable().optional(),
+      outline: z.string().nullable().optional(),
+      glow: z.string().nullable().optional(),
     })
-    .passthrough() as z.ZodType<AddNodeInput>,
+    .passthrough()
+    .nullable()
+    .optional(),
+};
+
+/** x/y: a number or a placement object; core parses placements (same path as update_nodes). */
+const placementShape = z
+  .union([z.number(), z.record(z.string(), z.unknown())], {
+    error: `x/y must be a number or a placement object. Use ${PLACEMENT_FORMS.x} | ${PLACEMENT_FORMS.y}`,
+  })
+  .optional();
+
+/** One recursive node schema so tools/list carries the node fields once; core rejects placements on nested children. */
+const addNodeShape: z.ZodType<PlacedNodeInput> = z.lazy(
+  () =>
+    z
+      .object({
+        ...nodeFields,
+        x: placementShape,
+        y: placementShape,
+        children: z.array(addNodeShape).optional(),
+      })
+      .passthrough() as z.ZodType<PlacedNodeInput>,
 );
 
 const frameInputShape = strictInput("frame", {
@@ -161,6 +177,9 @@ const frameInputShape = strictInput("frame", {
 
 const server = new McpServer({ name: TOOL_NAME, version: TOOL_VERSION });
 
+/** Per-op schemas for `create_design`: the tool's own input with `op` in place of `path`. */
+const designOpSchemas = new Map<string, z.ZodType>();
+
 function registerTool<Shape extends z.ZodRawShape>(
   name: string,
   config: { title: string; description: string; inputSchema: Shape },
@@ -171,6 +190,19 @@ function registerTool<Shape extends z.ZodRawShape>(
     { ...config, inputSchema: strictInput(name, config.inputSchema) },
     handler,
   );
+  if ((CREATE_DESIGN_OPS as readonly string[]).includes(name)) {
+    const { path: _path, ...rest } = config.inputSchema;
+    designOpSchemas.set(name, strictInput(`create_design op ${name}`, { op: z.literal(name), ...rest }));
+  }
+}
+
+function parseDesignOps(ops: Array<{ op: string }>): DesignOp[] {
+  return ops.map((op, index) => {
+    const parsed = designOpSchemas.get(op.op)!.safeParse(op);
+    if (parsed.success) return parsed.data as DesignOp;
+    const issues = parsed.error.issues.map((issue) => (issue.path.length ? `${issue.path.join(".")}: ${issue.message}` : issue.message));
+    throw new Error(`ops[${index}] ${op.op}: ${issues.join("; ")}`);
+  });
 }
 
 registerTool(
@@ -279,7 +311,7 @@ registerTool(
     inputSchema: {
       path: z.string(),
       parentId: z.string().optional(),
-      nodes: z.array(addNodeShape).min(1),
+      nodes: z.array(addNodeShape).min(1, "needs at least one node (omitted or empty parentId = the first frame)"),
       return: returnShape,
     },
   },
@@ -299,7 +331,7 @@ registerTool(
     description: TOOL_DESCRIPTIONS.update_nodes,
     inputSchema: {
       path: z.string(),
-      updates: z.array(strictInput("update", { id: z.string(), patch: z.record(z.string(), z.unknown()) })).min(1),
+      updates: z.array(z.object({ id: z.string(), patch: z.record(z.string(), z.unknown()).optional() }).catchall(z.unknown())).min(1),
       return: returnShape,
     },
   },
@@ -588,17 +620,14 @@ registerTool(
       preset: z.string().optional(),
       transparent: z.boolean().optional(),
       assetRoots: z.array(z.string()).optional(),
+      preview: previewShape,
     },
   },
-  async ({ path: filePath, outPath, frameId, ids, size, preset, transparent, assetRoots }) => {
+  async ({ path: filePath, outPath, frameId, ids, size, preset, transparent, assetRoots, preview }) => {
     try {
       const { png, ...summary } = await exportPngWithImageOp(filePath, outPath, { frameId, ids, size, preset, transparent, assetRoots });
-      return {
-        content: [
-          { type: "text" as const, text: toMcpJson(summary) },
-          imageBlock(downscalePng(png, summary.width, summary.height, EXPORT_PREVIEW_WIDTH)),
-        ],
-      };
+      const content = [{ type: "text" as const, text: toMcpJson(summary) }];
+      return { content: preview ? [...content, imageBlock(downscalePng(png, summary.width, summary.height, preview))] : content };
     } catch (error) {
       return fail(error);
     }
@@ -786,6 +815,33 @@ registerTool(
         outPath,
       };
       return { content: [imageBlock(png), { type: "text" as const, text: toMcpJson(summary) }] };
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+registerTool(
+  "create_design",
+  {
+    title: "Create design",
+    description: TOOL_DESCRIPTIONS.create_design,
+    inputSchema: {
+      path: z.string(),
+      ops: z
+        .array(z.object({ op: z.enum(CREATE_DESIGN_OPS) }).passthrough())
+        .min(1)
+        .max(CREATE_DESIGN_MAX_OPS),
+    },
+  },
+  async ({ path: filePath, ops }) => {
+    try {
+      const { preview, ...result } = await createDesign(filePath, parseDesignOps(ops));
+      const content: Array<{ type: "text"; text: string } | ReturnType<typeof imageBlock>> = [
+        { type: "text", text: toMcpJson(result) },
+      ];
+      if (preview) content.push(imageBlock(downscalePng(preview.png, preview.width, preview.height, preview.maxWidth)));
+      return { isError: Boolean(result.error), content };
     } catch (error) {
       return fail(error);
     }

@@ -532,6 +532,163 @@ describe("MCP server", () => {
     expect(textOf(bad)).toMatch(/Unknown key "fil".*fill/);
   });
 
+  it("keeps the add_nodes tool definition within its tools/list budget", async () => {
+    const listed = await client.listTools();
+    const addNodes = listed.tools.find((tool) => tool.name === "add_nodes");
+    expect(JSON.stringify(addNodes).length).toBeLessThanOrEqual(15_500);
+  });
+
+  it("explains empty nodes and treats an empty parentId as the first frame", async () => {
+    const file = await tempFile("mcp-empty.design.json");
+    parseTool(await client.callTool({ name: "create_document", arguments: { path: file, template: "Game icon 512" } }));
+    const empty = (await client.callTool({ name: "add_nodes", arguments: { path: file, parentId: "", nodes: [] } })) as ToolResult;
+    expect(empty.isError).toBe(true);
+    expect(textOf(empty)).toContain("needs at least one node (omitted or empty parentId = the first frame) at nodes");
+    const design = (await client.callTool({
+      name: "create_design",
+      arguments: { path: file, ops: [{ op: "add_nodes", parentId: "", nodes: [] }] },
+    })) as ToolResult;
+    expect(textOf(design)).toContain("ops[0] add_nodes: nodes: needs at least one node");
+    const added = parseTool<{ ids: Array<{ parent: string; y: number }> }>(
+      await client.callTool({
+        name: "add_nodes",
+        arguments: { path: file, parentId: "", nodes: [{ type: "rect", width: 10, height: 10, y: { bottom: 16 } }] },
+      }),
+    );
+    expect(added.ids[0]).toMatchObject({ y: 486 });
+  });
+
+  it("places nodes by constraints in one add_nodes and takes flat update_nodes", async () => {
+    const file = await tempFile("mcp-place.design.json");
+    parseTool(await client.callTool({ name: "create_document", arguments: { path: file, template: "Game icon 512" } }));
+    const added = parseTool<{ ids: Array<{ id: string; type: string; x: number; y: number; width: number; height: number }> }>(
+      await client.callTool({
+        name: "add_nodes",
+        arguments: {
+          path: file,
+          nodes: [
+            { type: "rect", name: "bg", width: 512, height: 512, fill: "#6c5ce7" },
+            { type: "ellipse", name: "star", width: 280, height: 240, x: { center: "parent" }, y: 40, fill: "#ffd34d" },
+            { type: "text", name: "GO", content: "GO", fontSize: 96, fill: "#ffffff", x: { center: "parent" }, y: { below: "star", gap: 16 } },
+          ],
+        },
+      }),
+    );
+    const go = added.ids[2];
+    expect(go.type).toBe("text");
+    const saved = parseTool<{ x: number; metrics: { box: number[] } }>(
+      await client.callTool({ name: "get_node", arguments: { path: file, id: go.id } }),
+    );
+    const [inkLeft, inkTop, inkRight] = saved.metrics.box;
+    expect(Math.abs(go.x + (inkLeft + inkRight) / 2 - 256)).toBeLessThanOrEqual(1);
+    expect(Math.abs(go.y + inkTop - (40 + 240 + 16))).toBeLessThanOrEqual(1);
+
+    const flat = parseTool<{ ids: Array<{ id: string; x: number }> }>(
+      await client.callTool({ name: "update_nodes", arguments: { path: file, updates: [{ id: added.ids[1].id, x: 20, fill: "#00b894" }] } }),
+    );
+    expect(flat.ids[0].x).toBe(20);
+    const bad = (await client.callTool({
+      name: "add_nodes",
+      arguments: { path: file, nodes: [{ type: "rect", width: 4, height: 4, x: { middle: "parent" } }] },
+    })) as ToolResult;
+    expect(bad.isError).toBe(true);
+    expect(textOf(bad)).toContain("middle is for y; x takes center|left|right");
+    const stringY = (await client.callTool({
+      name: "add_nodes",
+      arguments: { path: file, nodes: [{ type: "rect", width: 4, height: 4, y: "120" }] },
+    })) as ToolResult;
+    expect(stringY.isError).toBe(true);
+    expect(textOf(stringY)).toContain('y: {below: "star", gap: 16}');
+    const nested = (await client.callTool({
+      name: "add_nodes",
+      arguments: { path: file, nodes: [{ type: "group", children: [{ type: "rect", width: 4, height: 4, x: { center: "parent" } }] }] },
+    })) as ToolResult;
+    expect(nested.isError).toBe(true);
+    expect(textOf(nested)).toContain("top-level add_nodes entries only");
+  });
+
+  it("create_design builds an icon in one call: create, placed nodes, export with preview", async () => {
+    const file = await tempFile("mcp-create-design.design.json");
+    const out = path.join(path.dirname(file), "icon.png");
+    const result = (await client.callTool({
+      name: "create_design",
+      arguments: {
+        path: file,
+        ops: [
+          { op: "create_document", template: "Game icon 512", name: "icon" },
+          {
+            op: "add_nodes",
+            nodes: [
+              { type: "rect", name: "bg", width: 512, height: 512, cornerRadius: 112, fill: "#6c5ce7" },
+              { type: "ellipse", name: "star", width: 280, height: 240, x: { center: "parent" }, y: 40, fill: "#ffd34d" },
+              { type: "text", name: "GO", content: "GO", fontSize: 96, fill: "#ffffff", x: { center: "parent" }, y: { below: "star", gap: 16 } },
+            ],
+          },
+          { op: "update_nodes", updates: [{ id: "star", fill: "#ffcc00" }] },
+          { op: "export_png", outPath: out, preview: 128 },
+        ],
+      },
+    })) as ToolResult & { content: Array<{ type: string; text?: string; data?: string }> };
+    expect(result.isError).toBeFalsy();
+    expect(result.content.map((item) => item.type)).toEqual(["text", "image"]);
+    const summary = JSON.parse(textOf(result)) as { saved: boolean; steps: Array<{ op: string; warnings?: Array<{ code: string }> }> };
+    expect(summary.saved).toBe(true);
+    expect(summary.steps.map((step) => step.op)).toEqual(["create_document", "add_nodes", "update_nodes", "export_png"]);
+    expect(summary.steps[3].warnings?.map((w) => w.code)).not.toContain("near_edge");
+    expect(readPngSize(Buffer.from(result.content[1].data!, "base64"))).toEqual({ width: 128, height: 128 });
+    expect(readPngSize(await readFile(out))).toEqual({ width: 512, height: 512 });
+
+    const nodes = parseTool<Array<{ id: string; name: string }>>(await client.callTool({ name: "list_nodes", arguments: { path: file } }));
+    expect(nodes.map((node) => node.name)).toEqual(["bg", "star", "GO"]);
+    const star = parseTool<{ fill: string }>(await client.callTool({ name: "get_node", arguments: { path: file, id: nodes[1].id } }));
+    expect(star.fill).toBe("#ffcc00");
+    const go = parseTool<{ x: number; metrics: { box: number[] } }>(
+      await client.callTool({ name: "get_node", arguments: { path: file, id: nodes[2].id } }),
+    );
+    expect(Math.abs(go.x + (go.metrics.box[0] + go.metrics.box[2]) / 2 - 256)).toBeLessThanOrEqual(1);
+  });
+
+  it("create_design writes nothing when an op fails, and rejects unknown ops", async () => {
+    const file = await tempFile("mcp-create-design-fail.design.json");
+    parseTool(await client.callTool({ name: "create_document", arguments: { path: file, name: "Keep" } }));
+    const before = await readFile(file, "utf8");
+    const out = path.join(path.dirname(file), "never.png");
+    const failed = (await client.callTool({
+      name: "create_design",
+      arguments: {
+        path: file,
+        ops: [
+          { op: "add_nodes", nodes: [{ type: "rect", width: 10, height: 10 }] },
+          { op: "export_png", outPath: out },
+          { op: "update_nodes", updates: [{ id: "missing", x: 1 }] },
+        ],
+      },
+    })) as ToolResult;
+    expect(failed.isError).toBe(true);
+    const body = JSON.parse(textOf(failed)) as { saved: boolean; steps: unknown[]; error: { index: number; op: string; message: string } };
+    expect(body.saved).toBe(false);
+    expect(body.steps).toHaveLength(2);
+    expect(body.error).toMatchObject({ index: 2, op: "update_nodes" });
+    expect(body.error.message).toContain("missing");
+    expect(await readFile(file, "utf8")).toBe(before);
+    await expect(readFile(out)).rejects.toThrow();
+
+    const unknown = (await client.callTool({ name: "create_design", arguments: { path: file, ops: [{ op: "get_node", id: "x" }] } })) as ToolResult;
+    expect(unknown.isError).toBe(true);
+    const badKey = (await client.callTool({
+      name: "create_design",
+      arguments: { path: file, ops: [{ op: "add_nodes", path: file, nodes: [{ type: "rect" }] }] },
+    })) as ToolResult;
+    expect(badKey.isError).toBe(true);
+    expect(textOf(badKey)).toContain('ops[0] add_nodes: Unknown key "path"');
+    const lateCreate = (await client.callTool({
+      name: "create_design",
+      arguments: { path: file, ops: [{ op: "add_frame" }, { op: "create_document" }] },
+    })) as ToolResult;
+    expect(textOf(lateCreate)).toContain("create_document must be the first op");
+    expect(await readFile(file, "utf8")).toBe(before);
+  });
+
   it("rejects unknown tool keys and names them", async () => {
     const file = await tempFile("mcp-unknown-keys.design.json");
     parseTool(await client.callTool({ name: "create_document", arguments: { path: file, name: "U" } }));

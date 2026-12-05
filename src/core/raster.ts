@@ -3,7 +3,7 @@ import { PNG } from "pngjs";
 import { isDataUrl } from "./image-href.js";
 import { mimeForImageKind, sniffImageKind, type ImageKind } from "./image-kind.js";
 import { AssetPathError, embedImageSrc } from "./images.js";
-import { svgNeedsFonts } from "./png.js";
+import { resvgFontOptions } from "./fonts.js";
 
 export interface RgbaImage {
   width: number;
@@ -90,7 +90,7 @@ function rasterizeEmbedded(bytes: Buffer, mime: string, size?: { width: number; 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg"${box}><image href="${href}"${imageSizeAttr}/></svg>`;
   const rendered = new Resvg(svg, {
     fitTo: { mode: "original" },
-    font: { loadSystemFonts: false, defaultFontFamily: "sans-serif" },
+    font: { loadSystemFonts: false },
   }).render();
   return Buffer.from(rendered.asPng());
 }
@@ -99,7 +99,7 @@ function decodeViaResvg(bytes: Buffer, kind: ImageKind): RgbaImage {
   if (kind === "svg") {
     const rendered = new Resvg(bytes, {
       fitTo: { mode: "original" },
-      font: { loadSystemFonts: svgNeedsFonts(bytes.toString("utf8")), defaultFontFamily: "sans-serif" },
+      font: resvgFontOptions(bytes.toString("utf8")),
     }).render();
     return decodePngBytes(Buffer.from(rendered.asPng()));
   }
