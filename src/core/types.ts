@@ -31,6 +31,8 @@ export type ReturnMode = "ids" | "full";
 export type DesignWarning =
   | {
       code: "off_center";
+      /** Set when one node (not the whole content) narrowly misses the frame center. */
+      id?: string;
       contentBounds: [number, number, number, number];
       dx: number;
       dy: number;

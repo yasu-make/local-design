@@ -11,6 +11,8 @@ import { addNodesOp, createDocumentFile, exportPngOp, exportReviewOp, openDocume
 import { lowContrastWarnings, textOverflowWarnings } from "../src/core/text-warnings.js";
 import { measureFrameTexts } from "../src/core/text-measure.js";
 import { drawnBoxInParent } from "../src/core/transform.js";
+import { layoutWarnings } from "../src/core/warnings.js";
+import { warningText } from "../src/editor/warning-text.js";
 import type { AddNodeInput, DesignDocument, DesignNode, PlacedNodeInput } from "../src/core/types.js";
 import { MCP, ROOT, tempDir } from "./helpers.js";
 
@@ -204,6 +206,60 @@ describe("x/y placements on add_nodes and update_nodes", () => {
     expect(Math.abs((centered.minY + centered.maxY) / 2 - 256)).toBeLessThanOrEqual(1);
   });
 });
+
+function iconWarnings(nodes: AddNodeInput[]) {
+  const { document, nodes: created } = addNodes(createEmptyDocument({ frame: { width: 512, height: 512, fill: null } }), nodes);
+  const frame = firstFrame(document);
+  measureFrameTexts(frame);
+  return { warnings: layoutWarnings(frame).filter((w) => w.code === "near_edge" || w.code === "off_center"), ids: created.map((n) => n.id) };
+}
+
+const BG: AddNodeInput = { type: "rect", width: 512, height: 512, cornerRadius: 112, fill: "#6c5ce7" };
+const STAR: AddNodeInput = { type: "path", d: STAR_D, x: 116, y: 60, fill: "#ffd34d" };
+
+describe("layout warnings with a full-frame background", () => {
+  it("a background alone (full or 92%+ of the frame) gives no near_edge or off_center", () => {
+    expect(iconWarnings([BG]).warnings).toEqual([]);
+    expect(iconWarnings([{ type: "rect", x: 10, y: 10, width: 492, height: 492, fill: "#000000" }]).warnings).toEqual([]);
+  });
+
+  it("flags GO 28px left of center under a centered star, and only GO", () => {
+    const probe = firstFrame(
+      addNodes(createEmptyDocument({ frame: { width: 512, height: 512 } }), [{ type: "text", content: "GO", fontSize: 96, fontWeight: 800 }])
+        .document,
+    );
+    measureFrameTexts(probe);
+    const goBox = drawnBoxInParent(probe.children[0])!;
+    const centerX = 256 - (goBox.minX + goBox.maxX) / 2;
+    const { warnings, ids } = iconWarnings([
+      BG,
+      STAR,
+      { type: "text", content: "GO", fontSize: 96, fontWeight: 800, x: round(centerX - 28), y: 340 },
+    ]);
+    expect(warnings).toHaveLength(1);
+    const [warning] = warnings;
+    if (warning.code !== "off_center") throw new Error("expected off_center");
+    expect(warning.id).toBe(ids[2]);
+    expect(warning.dx).toBeCloseTo(28, 0);
+    expect(warning.dy).toBe(0);
+    expect(warning.suggest).toEqual({ id: ids[2], patch: { x: expect.closeTo(round(centerX), 0) } });
+    expect(warningText(warning)).toBe("Off center — move 28px right");
+  });
+
+  it("does not flag clearly left-aligned text", () => {
+    const { warnings } = iconWarnings([BG, STAR, { type: "text", content: "GO", fontSize: 96, x: 40, y: 340 }]);
+    expect(warnings).toEqual([]);
+  });
+
+  it("still warns for edge-hugging content without a background", () => {
+    const codes = iconWarnings([{ type: "rect", x: 0, y: 0, width: 80, height: 80 }]).warnings.map((w) => w.code);
+    expect(codes).toEqual(["near_edge", "off_center"]);
+  });
+});
+
+function round(value: number): number {
+  return Math.round(value * 100) / 100;
+}
 
 describe("text warnings", () => {
   it("text_overflow reports how far text crosses the frame edge, stroke included", () => {

@@ -2,7 +2,7 @@ import { contributesToOutline } from "./boolean.js";
 import { firstChildIsMask } from "./group-mask.js";
 import { hasPaint } from "./paint.js";
 import { SAFE_AREA_INSET } from "./safe-area.js";
-import { drawnBoxInParent, drawnLocalBox } from "./transform.js";
+import { drawnBoxInParent, drawnLocalBox, type Box } from "./transform.js";
 import type { DesignNode, DesignWarning, Frame, GroupNode } from "./types.js";
 
 function contentArea(node: DesignNode): number {
@@ -44,50 +44,66 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-function layoutSuggest(
-  frame: Frame,
-  dx: number,
-  dy: number,
-): { id: string; patch: { x?: number; y?: number } } {
-  const target = frame.children.find((node) => node.visible) ?? frame.children[0];
-  if (!target) {
-    return { id: frame.id, patch: { x: round2(dx), y: round2(dy) } };
-  }
+/** A node covering this share of the frame on both axes is a background, not content. */
+const BACKGROUND_COVERAGE = 0.92;
+/** Content center farther than this share of the frame from its center is off_center for the union. */
+const OFF_CENTER_RATIO = 0.08;
+/** One node's center within OFF_CENTER_RATIO but more than this many px from center is a near miss. */
+const NEAR_MISS_PX = 2;
+
+function box4(box: Box): [number, number, number, number] {
+  return [round2(box.minX), round2(box.minY), round2(box.maxX), round2(box.maxY)];
+}
+
+function coverage(min: number, max: number, size: number): number {
+  return (Math.min(max, size) - Math.max(min, 0)) / size;
+}
+
+function isBackground(box: Box, frame: Frame): boolean {
+  if (box.minX <= 0 && box.minY <= 0 && box.maxX >= frame.width && box.maxY >= frame.height) return true;
+  return (
+    coverage(box.minX, box.maxX, frame.width) >= BACKGROUND_COVERAGE &&
+    coverage(box.minY, box.maxY, frame.height) >= BACKGROUND_COVERAGE
+  );
+}
+
+function movePatch(node: DesignNode, dx: number, dy: number): { x?: number; y?: number } {
   const patch: { x?: number; y?: number } = {};
-  if (dx !== 0) patch.x = round2(target.x + dx);
-  if (dy !== 0) patch.y = round2(target.y + dy);
-  return { id: target.id, patch };
+  if (dx !== 0) patch.x = round2(node.x + dx);
+  if (dy !== 0) patch.y = round2(node.y + dy);
+  return patch;
 }
 
 /** Drawn box of the frame's visible content (no stroke or effects), or null when empty. */
-export function frameContentBounds(frame: Frame): { minX: number; minY: number; maxX: number; maxY: number } | null {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const node of frame.children) {
-    if (!node.visible) continue;
-    const box = drawnBoxInParent(node);
-    if (!box) continue;
-    minX = Math.min(minX, box.minX);
-    minY = Math.min(minY, box.minY);
-    maxX = Math.max(maxX, box.maxX);
-    maxY = Math.max(maxY, box.maxY);
-  }
-  return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+export function frameContentBounds(frame: Frame): Box | null {
+  const boxes = frame.children.flatMap((node) => (node.visible ? (drawnBoxInParent(node) ?? []) : []));
+  return boxes.length ? union(boxes) : null;
 }
 
+function union(boxes: Box[]): Box {
+  return {
+    minX: Math.min(...boxes.map((box) => box.minX)),
+    minY: Math.min(...boxes.map((box) => box.minY)),
+    maxX: Math.max(...boxes.map((box) => box.maxX)),
+    maxY: Math.max(...boxes.map((box) => box.maxY)),
+  };
+}
+
+/**
+ * near_edge and off_center for the union of visible top-level nodes, leaving out full-frame
+ * backgrounds. Also a per-node off_center when one node's center misses the frame center by
+ * more than NEAR_MISS_PX but no more than OFF_CENTER_RATIO on an axis (an intended center).
+ */
 export function layoutWarnings(frame: Frame): DesignWarning[] {
-  const content = frameContentBounds(frame);
-  if (!content) return [];
-  const { minX, minY, maxX, maxY } = content;
+  const content = frame.children.flatMap((node) => {
+    const box = node.visible ? drawnBoxInParent(node) : null;
+    return box && !isBackground(box, frame) ? [{ node, box }] : [];
+  });
+  if (content.length === 0) return [];
+  const { minX, minY, maxX, maxY } = union(content.map((item) => item.box));
+  const bounds = box4({ minX, minY, maxX, maxY });
+  const target = content[0].node;
   const warnings: DesignWarning[] = [];
-  const bounds: [number, number, number, number] = [
-    round2(minX),
-    round2(minY),
-    round2(maxX),
-    round2(maxY),
-  ];
   const marginX = frame.width * SAFE_AREA_INSET;
   const marginY = frame.height * SAFE_AREA_INSET;
   let edgeDx = 0;
@@ -102,18 +118,33 @@ export function layoutWarnings(frame: Frame): DesignWarning[] {
       contentBounds: bounds,
       dx: round2(edgeDx),
       dy: round2(edgeDy),
-      suggest: layoutSuggest(frame, edgeDx, edgeDy),
+      suggest: { id: target.id, patch: movePatch(target, edgeDx, edgeDy) },
     });
   }
   const dx = frame.width / 2 - (minX + maxX) / 2;
   const dy = frame.height / 2 - (minY + maxY) / 2;
-  if (Math.abs(dx) > frame.width * 0.08 || Math.abs(dy) > frame.height * 0.08) {
+  if (Math.abs(dx) > frame.width * OFF_CENTER_RATIO || Math.abs(dy) > frame.height * OFF_CENTER_RATIO) {
     warnings.push({
       code: "off_center",
       contentBounds: bounds,
       dx: round2(dx),
       dy: round2(dy),
-      suggest: layoutSuggest(frame, dx, dy),
+      suggest: { id: target.id, patch: movePatch(target, dx, dy) },
+    });
+  }
+  const nearMiss = (offset: number, size: number) =>
+    Math.abs(offset) > NEAR_MISS_PX && Math.abs(offset) <= size * OFF_CENTER_RATIO ? offset : 0;
+  for (const { node, box } of content) {
+    const ndx = nearMiss(frame.width / 2 - (box.minX + box.maxX) / 2, frame.width);
+    const ndy = nearMiss(frame.height / 2 - (box.minY + box.maxY) / 2, frame.height);
+    if (ndx === 0 && ndy === 0) continue;
+    warnings.push({
+      code: "off_center",
+      id: node.id,
+      contentBounds: box4(box),
+      dx: round2(ndx),
+      dy: round2(ndy),
+      suggest: { id: node.id, patch: movePatch(node, ndx, ndy) },
     });
   }
   return warnings;

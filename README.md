@@ -292,6 +292,7 @@ Game-style icons (a thick outline, a radial fill, and a glow) work well at 512×
   - Editor shortcuts: Option/Alt + A, H, D, W, V, or S aligns left, center, right, top, middle, or bottom. Option/Alt + Shift + H or V distributes horizontally or vertically.
   - With several nodes selected, the context menu has the same commands.
 - Export warnings:
+  - `near_edge` and `off_center`: the content is too close to the edge or off center. A background that covers the frame (or 92% of both sides) does not count as content. `off_center` with an `id` means that one node's center is 2 px to 8% away from the frame center, which usually means it was meant to be centered.
   - `text_overflow`: text crosses the frame edge. The warning says by how many px on each side.
   - `low_contrast`: the contrast between text and whatever is drawn behind it is below a WCAG ratio of 3:1. Text passes if any edge in the chain fill → stroke → outer rings → background reaches 3:1, so a dark outline around light letters counts.
 - `contact_sheet` (CLI `contact-sheet <file...> --out sheet.png [--frames a,b] [--size 160w] [--columns N] [--gray]`) puts up to 48 frames from one or more documents into one labeled grid PNG, with the warnings for each frame. Use it to compare an icon set or thumbnail variations at a glance. If a frame cannot be rendered, its tile stays in the grid and gets an `error` field.
