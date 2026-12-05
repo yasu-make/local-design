@@ -296,7 +296,7 @@ Game-style icons (a thick outline, a radial fill, and a glow) work well at 512×
   - `text_overflow`: text crosses the frame edge. The warning says by how many px on each side.
   - `low_contrast`: the contrast between text and whatever is drawn behind it is below a WCAG ratio of 3:1. Text passes if any edge in the chain fill → stroke → outer rings → background reaches 3:1, so a dark outline around light letters counts.
 - `contact_sheet` (CLI `contact-sheet <file...> --out sheet.png [--frames a,b] [--size 160w] [--columns N] [--gray]`) puts up to 48 frames from one or more documents into one labeled grid PNG, with the warnings for each frame. Use it to compare an icon set or thumbnail variations at a glance. If a frame cannot be rendered, its tile stays in the grid and gets an `error` field.
-- MCP `export_png` returns a 256 px wide preview of the exported PNG after its JSON result.
+- MCP `export_png` returns only its JSON result. Pass `preview` (a width in px, up to 256) to also get a preview image, for example `"preview": 128`. The file on disk still follows `size` or `preset`.
 - In the editor, the properties panel and the Export window list the current frame's warnings as short fixes, for example "Too close to edge — move 12px right". Click a warning to select its node. The list refreshes after each autosave. The Export window also shows the frame at 320w, at 160w, and at 160w in grayscale.
 
 ## Vectorize images

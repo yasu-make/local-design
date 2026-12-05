@@ -58,8 +58,9 @@ function imageBlock(png: Buffer) {
   return { type: "image" as const, data: png.toString("base64"), mimeType: "image/png" };
 }
 
-/** Width of the preview image export_png returns next to its JSON. */
-const EXPORT_PREVIEW_WIDTH = 256;
+/** Largest preview width export_png returns when asked. */
+const MAX_PREVIEW_WIDTH = 256;
+const previewShape = z.number().int().positive().max(MAX_PREVIEW_WIDTH).optional();
 
 function fail(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
@@ -600,17 +601,14 @@ registerTool(
       preset: z.string().optional(),
       transparent: z.boolean().optional(),
       assetRoots: z.array(z.string()).optional(),
+      preview: previewShape,
     },
   },
-  async ({ path: filePath, outPath, frameId, ids, size, preset, transparent, assetRoots }) => {
+  async ({ path: filePath, outPath, frameId, ids, size, preset, transparent, assetRoots, preview }) => {
     try {
       const { png, ...summary } = await exportPngWithImageOp(filePath, outPath, { frameId, ids, size, preset, transparent, assetRoots });
-      return {
-        content: [
-          { type: "text" as const, text: toMcpJson(summary) },
-          imageBlock(downscalePng(png, summary.width, summary.height, EXPORT_PREVIEW_WIDTH)),
-        ],
-      };
+      const content = [{ type: "text" as const, text: toMcpJson(summary) }];
+      return { content: preview ? [...content, imageBlock(downscalePng(png, summary.width, summary.height, preview))] : content };
     } catch (error) {
       return fail(error);
     }

@@ -29,7 +29,7 @@ export const TOOL_DESCRIPTIONS = {
   add_frame: "Add a frame. Defaults 800x600 and #ffffff. adjust grades the whole frame; vignette darkens the corners (help topic compositing).",
   update_frame: "Patch a frame by id: name, x, y, width, height, fill, adjust, vignette (null removes).",
   export_png:
-    "Export PNG. size is Figma-style 2x / 0.5x / 64w / 128h (default 1x), uniform scale, returns width/height/scale. preset Roblox 512 (512w) or App Store 1024 (1024w); size overrides it. ids crops to the selection visual bounds (stroke/effects/group transforms), not the frame. warnings: near_edge, off_center, text_overflow (text crosses the frame edge), low_contrast (text vs what is behind it, WCAG ratio < 3). unchangedSincePrevious is true when the file hash matches. Also returns a 256px-wide preview image of the exported PNG.",
+    "Export PNG. size is Figma-style 2x / 0.5x / 64w / 128h (default 1x), uniform scale, returns width/height/scale. preset Roblox 512 (512w) or App Store 1024 (1024w); size overrides it. ids crops to the selection visual bounds (stroke/effects/group transforms), not the frame. warnings: near_edge, off_center, text_overflow (text crosses the frame edge), low_contrast (text vs what is behind it, WCAG ratio < 3). unchangedSincePrevious is true when the file hash matches. preview (px wide, max 256) adds a preview image; without it only JSON returns. Check once with preview:128 and fix warnings once.",
   export_svg:
     "Export SVG. Size does not affect SVG. ids crops to the selection visual bounds, not the frame. warnings: near_edge, off_center, text_overflow, low_contrast. unchangedSincePrevious is true when the file hash matches.",
   export_all:
