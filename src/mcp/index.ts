@@ -41,6 +41,7 @@ import {
   effectSchema,
   outlineSchema,
   paintSchema,
+  PLACEMENT_FORMS,
   shapeSpecSchema,
   textPathSchema,
   vignetteSchema,
@@ -144,7 +145,11 @@ const nodeFields = {
 };
 
 /** x/y: a number or a placement object; core parses placements (same path as update_nodes). */
-const placementShape = z.union([z.number(), z.record(z.string(), z.unknown())]).optional();
+const placementShape = z
+  .union([z.number(), z.record(z.string(), z.unknown())], {
+    error: `x/y must be a number or a placement object. Use ${PLACEMENT_FORMS.x} | ${PLACEMENT_FORMS.y}`,
+  })
+  .optional();
 
 /** One recursive node schema so tools/list carries the node fields once; core rejects placements on nested children. */
 const addNodeShape: z.ZodType<PlacedNodeInput> = z.lazy(

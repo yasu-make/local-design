@@ -180,9 +180,31 @@ describe("x/y placements on add_nodes and update_nodes", () => {
         { type: "rect", name: "b", width: 1, height: 1, y: { below: "a", gap: 0 } },
       ]),
     ).rejects.toThrow(/Placement cycle/);
-    await expect(addNodesOp(file, [{ type: "rect", width: 1, height: 1, x: { middle: "parent" } } as never])).rejects.toThrow(/x must be a number/);
+    await expect(addNodesOp(file, [{ type: "rect", width: 1, height: 1, x: { middle: "parent" } } as never])).rejects.toThrow(/middle is for y/);
     await expect(addNodesOp(file, [{ type: "rect", width: 1, height: 1, y: { below: "parent", gap: 4 } }])).rejects.toThrow(/not "parent"/);
     expect((await openDocumentFile(file)).pages[0].frames[0].children).toHaveLength(0);
+  });
+
+  it("says what is wrong with a bad y placement and shows the accepted forms", async () => {
+    const file = await iconFile();
+    const cases: Array<[unknown, RegExp]> = [
+      [{ below: "star", gap: "16" }, /gap must be a number, got "16"/],
+      [{ center: "parent" }, /center is for x; y takes middle\|top\|bottom\|below\|above/],
+      [{ gap: 16 }, /gap needs below or above/],
+      [{ below: "star" }, /below needs a number gap/],
+      [{ middle: "parent", gap: 8 }, /gap works only with below\/above/],
+    ];
+    for (const [y, problem] of cases) {
+      const added = addNodesOp(file, [{ type: "rect", width: 1, height: 1, y } as never]);
+      await expect(added).rejects.toThrow(problem);
+      await expect(added).rejects.toThrow('Use y: 120 | y: {middle: "parent"}');
+    }
+    await expect(
+      addNodesOp(file, [
+        { type: "ellipse", name: "star", width: 10, height: 10 },
+        { type: "rect", width: 1, height: 1, y: { below: "starr", gap: 4 } },
+      ]),
+    ).rejects.toThrow(/"starr": no sibling has that name or id \(siblings: star\)/);
   });
 
   it("update_nodes takes flat keys like patch, and placements", async () => {

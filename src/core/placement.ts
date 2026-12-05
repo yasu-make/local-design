@@ -1,10 +1,9 @@
 import type { z } from "zod";
 import { findNodeLocation, updateNodes } from "./document.js";
-import { xPlacementSchema, yPlacementSchema } from "./schema.js";
+import { placementError, xPlacementSchema, yPlacementSchema, type Axis } from "./schema.js";
 import { drawnBoxInParent, drawnLocalBox, type Box } from "./transform.js";
 import type { DesignDocument, DesignNode, XPlacement, YPlacement } from "./types.js";
 
-type Axis = "x" | "y";
 type Anchor = "start" | "center" | "end" | "after" | "before";
 
 /** One x or y constraint on one node, resolved after text is measured. */
@@ -25,9 +24,9 @@ export function parentBoxOf(doc: DesignDocument, id: string): Box {
   return drawnLocalBox(group) ?? { minX: 0, minY: 0, maxX: group.width, maxY: group.height };
 }
 
-function parse<T>(schema: z.ZodType<T>, value: unknown): T {
+function parse<T>(axis: Axis, schema: z.ZodType<T>, value: unknown): T {
   const parsed = schema.safeParse(value);
-  if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid placement");
+  if (!parsed.success) throw new Error(placementError(axis, value));
   return parsed.data;
 }
 
@@ -65,9 +64,9 @@ export function splitPlacements<T extends { x?: unknown; y?: unknown }>(
   const { x, y, ...rest } = input;
   const out: Omit<T, "x" | "y"> & { x?: number; y?: number } = rest;
   const found: Array<Omit<Placement, "id">> = [];
-  if (x !== null && typeof x === "object") found.push({ axis: "x", ...xAnchor(parse(xPlacementSchema, x) as XPlacement) });
+  if (x !== null && typeof x === "object") found.push({ axis: "x", ...xAnchor(parse("x", xPlacementSchema, x) as XPlacement) });
   else if (x !== undefined) out.x = x as number;
-  if (y !== null && typeof y === "object") found.push({ axis: "y", ...yAnchor(parse(yPlacementSchema, y) as YPlacement) });
+  if (y !== null && typeof y === "object") found.push({ axis: "y", ...yAnchor(parse("y", yPlacementSchema, y) as YPlacement) });
   else if (y !== undefined) out.y = y as number;
   return { rest: out, placements: (id) => found.map((item) => ({ id, ...item })) };
 }
@@ -82,7 +81,8 @@ function siblingId(doc: DesignDocument, placement: Placement, fresh: Set<string>
   let named = others.filter((node) => node.name === placement.ref);
   if (named.length > 1) named = named.filter((node) => fresh.has(node.id));
   if (named.length === 1) return named[0].id;
-  const why = named.length === 0 ? "no sibling has that name or id" : "several siblings share that name; use an id";
+  const names = others.map((node) => node.name).slice(0, 8).join(", ");
+  const why = named.length === 0 ? `no sibling has that name or id (siblings: ${names || "none"})` : "several siblings share that name; use an id";
   throw new Error(`Cannot place ${placement.id} ${placement.axis} relative to "${placement.ref}": ${why}`);
 }
 

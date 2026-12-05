@@ -572,7 +572,13 @@ describe("MCP server", () => {
       arguments: { path: file, nodes: [{ type: "rect", width: 4, height: 4, x: { middle: "parent" } }] },
     })) as ToolResult;
     expect(bad.isError).toBe(true);
-    expect(textOf(bad)).toContain("x must be a number");
+    expect(textOf(bad)).toContain("middle is for y; x takes center|left|right");
+    const stringY = (await client.callTool({
+      name: "add_nodes",
+      arguments: { path: file, nodes: [{ type: "rect", width: 4, height: 4, y: "120" }] },
+    })) as ToolResult;
+    expect(stringY.isError).toBe(true);
+    expect(textOf(stringY)).toContain('y: {below: "star", gap: 16}');
     const nested = (await client.callTool({
       name: "add_nodes",
       arguments: { path: file, nodes: [{ type: "group", children: [{ type: "rect", width: 4, height: 4, x: { center: "parent" } }] }] },

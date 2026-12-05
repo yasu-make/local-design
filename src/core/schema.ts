@@ -191,7 +191,48 @@ const textMetricsSchema = z.object({
 });
 
 const placementRef = z.string().min(1).max(200);
-const siblingRef = placementRef.refine((ref) => ref !== "parent", 'below/above need a sibling name or id, not "parent"');
+const siblingRef = placementRef.refine((ref) => ref !== "parent");
+
+export type Axis = "x" | "y";
+const PLACEMENT_KEYS: Record<Axis, string[]> = { x: ["center", "left", "right"], y: ["middle", "top", "bottom", "below", "above"] };
+/** The accepted forms, one example each; every placement error ends with these. */
+export const PLACEMENT_FORMS: Record<Axis, string> = {
+  x: 'x: 120 | x: {center: "parent"} (or left/right; a sibling name works too)',
+  y: 'y: 120 | y: {middle: "parent"} (or top/bottom; a sibling name works too) | y: {below: "star", gap: 16} (or above)',
+};
+
+/** Echo a bad value, cut short so a huge one does not flood the error. */
+function shown(value: unknown): string {
+  const text = JSON.stringify(value) ?? String(value);
+  return text.length > 60 ? `${text.slice(0, 57)}...` : text;
+}
+
+/** What is wrong with a placement value the schema rejected. */
+function placementProblem(axis: Axis, input: unknown): string {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return `${axis} must be a number or an object, got ${shown(input)}`;
+  const value = input as Record<string, unknown>;
+  const keys = Object.keys(value).filter((key) => key !== "gap");
+  if (keys.length === 0) return value.gap === undefined ? `${axis} is empty` : `gap needs below or above`;
+  if (keys.length > 1) return `${axis} takes one key, got ${shown(keys)}`;
+  const key = keys[0];
+  if (!PLACEMENT_KEYS[axis].includes(key)) {
+    const other: Axis = axis === "x" ? "y" : "x";
+    return PLACEMENT_KEYS[other].includes(key) ? `${key} is for ${other}; ${axis} takes ${PLACEMENT_KEYS[axis].join("|")}` : `unknown ${axis} key ${shown(key)}`;
+  }
+  const ref = value[key];
+  if (typeof ref !== "string" || ref === "") return `${key} must be "parent" or a sibling name, got ${shown(ref)}`;
+  const stacked = key === "below" || key === "above";
+  if (stacked && ref === "parent") return `${key} needs a sibling name, not "parent" (use top/bottom for the parent)`;
+  if (stacked && value.gap === undefined) return `${key} needs a number gap`;
+  if (stacked && typeof value.gap !== "number") return `gap must be a number, got ${shown(value.gap)}`;
+  if (!stacked && value.gap !== undefined) return `gap works only with below/above`;
+  return `${key} name is too long`;
+}
+
+/** A short error naming the problem, then the accepted forms. */
+export function placementError(axis: Axis, input: unknown): string {
+  return `${placementProblem(axis, input)}. Use ${PLACEMENT_FORMS[axis]}`;
+}
 
 /** Node x: a number, or a placement resolved against drawn boxes. */
 export const xPlacementSchema = z.union(
@@ -199,7 +240,6 @@ export const xPlacementSchema = z.union(
     z.number().finite(),
     z.strictObject({ center: placementRef }), z.strictObject({ left: placementRef }), z.strictObject({ right: placementRef }),
   ],
-  { error: 'x must be a number or {center|left|right: "parent" or a sibling name}' },
 );
 
 /** Node y: a number, or a placement resolved against drawn boxes. */
@@ -212,7 +252,6 @@ export const yPlacementSchema = z.union(
     z.strictObject({ below: siblingRef, gap: z.number().finite() }),
     z.strictObject({ above: siblingRef, gap: z.number().finite() }),
   ],
-  { error: 'y must be a number, {middle|top|bottom: "parent" or a sibling name}, or {below|above: sibling name, gap}' },
 );
 
 export const textAlignSchema = z.enum(["left", "center", "right"]);
