@@ -5,6 +5,7 @@ import { exportCanvasBox } from "./export-bounds.js";
 import { isExportTransparent } from "./export-flags.js";
 import { DEFAULT_EXPORT_SIZE, resolveExportSize, type ResolvedExportSize } from "./export-size.js";
 import { prepareFrameForExport } from "./export-prepare.js";
+import { resvgFontOptions } from "./fonts.js";
 import { frameToSvg } from "./svg.js";
 import type { DesignDocument, Frame } from "./types.js";
 
@@ -26,25 +27,11 @@ export interface PngExportResult {
   size: ResolvedExportSize;
 }
 
-/**
- * Scanning system fonts costs ~150ms per render on a typical desktop, far more than
- * drawing the shapes. Only pay it when the SVG has a <text> element. (resvg does not draw
- * text inside nested SVG images, so those never need the font database.)
- */
-export function svgNeedsFonts(svg: string): boolean {
-  return svg.includes("<text");
-}
-
 export function rasterizeSvg(svg: string, scale = 1, background?: string, fontFiles: string[] = []): Buffer {
-  const needsFonts = svgNeedsFonts(svg);
   const resvg = new Resvg(svg, {
     fitTo: { mode: "zoom", value: scale },
     background,
-    font: {
-      loadSystemFonts: needsFonts,
-      fontFiles: needsFonts ? fontFiles : [],
-      defaultFontFamily: "sans-serif",
-    },
+    font: resvgFontOptions(svg, fontFiles),
   });
   return Buffer.from(resvg.render().asPng());
 }

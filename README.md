@@ -184,7 +184,7 @@ Coordinates:
   - `"outside"` shows the full `strokeWidth` outside the glyph.
   - `"inside"` keeps the stroke within the glyph.
 - For a second or third outline, add an effect such as `{ "type": "outerStroke", "width": 23, "color": "#B8FFF4" }`. The width is measured from the glyph edge. One text node now does what used to take three stacked copies of the same text.
-- Fonts: you can use system fonts and `.ttf`, `.otf`, or `.ttc` files in the document folder, its `fonts/` folder, or an asset root. Set `fontFamily` to the font's family name. The editor canvas draws text with the browser's fonts.
+- Fonts: the default `fontFamily` is `Inter, sans-serif`. Inter 4.1 (Regular, Bold, ExtraBold; SIL OFL 1.1) ships in `fonts/` and is always loaded for export and measurement, and generic `sans-serif` also maps to it, so weights such as 800 render bold on macOS, Linux, and Windows alike. Other weights use the nearest face (600 → Bold). You can also use system fonts and `.ttf`, `.otf`, or `.ttc` files in the document folder, its `fonts/` folder, or an asset root. Set `fontFamily` to the font's family name. The editor canvas draws text with the browser's fonts.
 
 ### Compositing
 

@@ -29,7 +29,7 @@ export const DEFAULTS = {
   rotation: 0,
   scaleX: 1,
   scaleY: 1,
-  fontFamily: "sans-serif",
+  fontFamily: "Inter, sans-serif",
   fontSize: 16,
   fontWeight: 400,
   textFill: "#222222",
