@@ -839,7 +839,7 @@ registerTool(
         { type: "text", text: toMcpJson(result) },
       ];
       if (preview) content.push(imageBlock(downscalePng(preview.png, preview.width, preview.height, preview.maxWidth)));
-      return { ...(result.error ? { isError: true } : {}), content };
+      return { isError: Boolean(result.error), content };
     } catch (error) {
       return fail(error);
     }

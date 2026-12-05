@@ -341,18 +341,24 @@ export async function addFrameOp(filePath: string, nameOrInput?: string | FrameI
   return withDocument(filePath, addFrameEdit(nameOrInput));
 }
 
-export function updateFrameEdit(id: string, patch: Partial<Pick<Frame, "name" | "x" | "y" | "width" | "height" | "fill" | "adjust" | "vignette">>) {
+type FramePatch = Partial<Pick<Frame, "name" | "x" | "y" | "width" | "height" | "fill" | "adjust" | "vignette">>;
+
+export function updateFrameEdit(id: string, patch: FramePatch) {
   return edit((doc) => {
     const document = updateFrameInDoc(doc, id, patch);
     return { document, result: requireFrame(document, id) };
   });
 }
 
-export async function updateFrameOp(filePath: string, id: string, patch: Partial<Pick<Frame, "name" | "x" | "y" | "width" | "height" | "fill" | "adjust" | "vignette">>) {
+export async function updateFrameOp(filePath: string, id: string, patch: FramePatch) {
   return withDocument(filePath, updateFrameEdit(id, patch));
 }
 
-export function duplicateNodesEdit(ids: string[], offset?: { x?: number; y?: number }, returnMode: ReturnMode = "ids") {
+export function duplicateNodesEdit(
+  ids: string[],
+  offset?: { x?: number; y?: number },
+  returnMode: ReturnMode = "ids",
+) {
   return edit((doc) => {
     const { document, nodes } = duplicateNodesInDoc(doc, ids, offset);
     const idsOut = nodes.flatMap((node) => collectEditIds([node], locationParentId(document, node.id)));
@@ -362,7 +368,12 @@ export function duplicateNodesEdit(ids: string[], offset?: { x?: number; y?: num
   });
 }
 
-export async function duplicateNodesOp(filePath: string, ids: string[], offset?: { x?: number; y?: number }, returnMode: ReturnMode = "ids") {
+export async function duplicateNodesOp(
+  filePath: string,
+  ids: string[],
+  offset?: { x?: number; y?: number },
+  returnMode: ReturnMode = "ids",
+) {
   return withDocument(filePath, duplicateNodesEdit(ids, offset, returnMode));
 }
 
@@ -374,7 +385,13 @@ export function booleanNodesEdit(ids: string[], op: BooleanOp, radius = 0, retur
   });
 }
 
-export async function booleanNodesOp(filePath: string, ids: string[], op: BooleanOp, radius = 0, returnMode: ReturnMode = "ids") {
+export async function booleanNodesOp(
+  filePath: string,
+  ids: string[],
+  op: BooleanOp,
+  radius = 0,
+  returnMode: ReturnMode = "ids",
+) {
   return withDocument(filePath, booleanNodesEdit(ids, op, radius, returnMode));
 }
 
@@ -395,7 +412,12 @@ export async function previewVectorizeOp(
   return runPreviewVectorize(filePath, nodeId, options);
 }
 
-export function alignNodesEdit(ids: string[], align: AlignTo, relativeTo: AlignRelativeTo = "auto", returnMode: ReturnMode = "ids") {
+export function alignNodesEdit(
+  ids: string[],
+  align: AlignTo,
+  relativeTo: AlignRelativeTo = "auto",
+  returnMode: ReturnMode = "ids",
+) {
   return edit((doc) => {
     const parent = locationParentId(doc, ids[0]);
     const document = alignNodesInDoc(doc, ids, align, relativeTo);
@@ -404,7 +426,13 @@ export function alignNodesEdit(ids: string[], align: AlignTo, relativeTo: AlignR
   });
 }
 
-export async function alignNodesOp(filePath: string, ids: string[], align: AlignTo, relativeTo: AlignRelativeTo = "auto", returnMode: ReturnMode = "ids") {
+export async function alignNodesOp(
+  filePath: string,
+  ids: string[],
+  align: AlignTo,
+  relativeTo: AlignRelativeTo = "auto",
+  returnMode: ReturnMode = "ids",
+) {
   return withDocument(filePath, alignNodesEdit(ids, align, relativeTo, returnMode));
 }
 
@@ -417,7 +445,13 @@ export function distributeNodesEdit(ids: string[], axis: DistributeAxis, gap?: n
   });
 }
 
-export async function distributeNodesOp(filePath: string, ids: string[], axis: DistributeAxis, gap?: number, returnMode: ReturnMode = "ids") {
+export async function distributeNodesOp(
+  filePath: string,
+  ids: string[],
+  axis: DistributeAxis,
+  gap?: number,
+  returnMode: ReturnMode = "ids",
+) {
   return withDocument(filePath, distributeNodesEdit(ids, axis, gap, returnMode));
 }
 

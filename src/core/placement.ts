@@ -102,32 +102,45 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+type Resolved = { placement: Placement; refId: string | null };
+
+/** Move a batch of independent placements in one update, measured against `doc`. */
+function moveAll(doc: DesignDocument, batch: Resolved[]): DesignDocument {
+  return updateNodes(
+    doc,
+    batch.map(({ placement, refId }) => {
+      const node = findNodeLocation(doc, placement.id)!.node;
+      const target = refId === null ? parentBoxOf(doc, placement.id) : inkBox(findNodeLocation(doc, refId)!.node);
+      const move = delta(placement, inkBox(node), target);
+      return { id: node.id, patch: { [placement.axis]: round2(node[placement.axis] + move) } };
+    }),
+  );
+}
+
 /**
  * Move nodes so their drawn boxes meet their placements. Parent placements go first, then sibling
  * placements in dependency order (a node placed relative to another waits until that one is placed
  * on the same axis). Cycles error. `fresh` holds ids created in this call, preferred for names.
  */
 export function resolvePlacements(doc: DesignDocument, placements: Placement[], fresh: Set<string> = new Set()): DesignDocument {
-  const withRefs = placements.map((placement) => ({
+  const resolved: Resolved[] = placements.map((placement) => ({
     placement,
     refId: placement.ref === "parent" ? null : siblingId(doc, placement, fresh),
   }));
-  let todo = [...withRefs.filter((item) => item.refId === null), ...withRefs.filter((item) => item.refId !== null)];
-  let next = doc;
+  const parents = resolved.filter((item) => item.refId === null);
+  let next = parents.length ? moveAll(doc, parents) : doc;
+  const key = (id: string, axis: Axis) => `${id}.${axis}`;
+  let todo = resolved.filter((item) => item.refId !== null);
+  const pending = new Set(todo.map(({ placement }) => key(placement.id, placement.axis)));
   while (todo.length) {
-    const ready = todo.filter(
-      ({ placement, refId }) => !todo.some((other) => other.placement.id === refId && other.placement.axis === placement.axis),
-    );
-    if (ready.length === 0) {
-      throw new Error(`Placement cycle: ${todo.map(({ placement }) => `${placement.id}.${placement.axis} -> ${placement.ref}`).join(", ")}`);
+    const ready = new Set(todo.filter(({ placement, refId }) => !pending.has(key(refId!, placement.axis))));
+    if (ready.size === 0) {
+      const chain = todo.map(({ placement }) => `${placement.id}.${placement.axis} -> ${placement.ref}`);
+      throw new Error(`Placement cycle: ${chain.join(", ")}`);
     }
-    for (const { placement, refId } of ready) {
-      const node = findNodeLocation(next, placement.id)!.node;
-      const target = refId === null ? parentBoxOf(next, placement.id) : inkBox(findNodeLocation(next, refId)!.node);
-      const move = delta(placement, inkBox(node), target);
-      next = updateNodes(next, [{ id: node.id, patch: { [placement.axis]: round2(node[placement.axis] + move) } }]);
-    }
-    todo = todo.filter((item) => !ready.includes(item));
+    next = moveAll(next, [...ready]);
+    for (const { placement } of ready) pending.delete(key(placement.id, placement.axis));
+    todo = todo.filter((item) => !ready.has(item));
   }
   return next;
 }

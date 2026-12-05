@@ -167,7 +167,7 @@ export async function applyOps(filePath: string, ops: ApplyOp[]): Promise<ApplyR
         const { png, ...summary } = await renderPngExport(doc, resolved, outPath, options);
         writes.push(() => writePngFile(summary.outPath, png));
         steps.push({ op: op.op, ...summary });
-        preview = maxWidth && index === ops.length - 1 ? { png, width: summary.width, height: summary.height, maxWidth } : undefined;
+        if (maxWidth && index === ops.length - 1) preview = { png, width: summary.width, height: summary.height, maxWidth };
       } else if (op.op === "export_svg") {
         const { op: _op, outPath, ...options } = op;
         const { svg, ...summary } = await renderSvgExport(doc, resolved, outPath, options);
