@@ -287,6 +287,7 @@ Game-style icons (a thick outline, a radial fill, and a glow) work well at 512×
 ### Review, align, and warnings
 
 - `export_review` (CLI `review <file> --out sheet.png [--frame id] [--sizes 640w,320w,160w] [--no-gray]`) renders one frame at several small sizes side by side, plus a grayscale copy, in one PNG. The MCP tool returns it as an image together with the warnings. Thumbnails are viewed small, so check that the title still reads at 160w and that the gray copy still has enough contrast.
+- `add_nodes` and `update_nodes` take placements for `x` and `y`, resolved against drawn boxes after text is measured: `x: {"center": "parent"}`, `{"left"|"right": "<sibling name>"}`, `y: {"middle"|"top"|"bottom": ...}`, or `y: {"below"|"above": "<sibling name>", "gap": 16}`. Names from the same call work. The response lists each node's `type`, `x`, `y`, `width`, and `height`. `update_nodes` also accepts flat keys (`{id, x, fill}`) without `patch`.
 - `align_nodes` and `distribute_nodes` (CLI `align` and `distribute`) move sibling nodes by the box they are drawn in (for text, the glyphs). A single node aligns to its parent (a frame or a group); several nodes align to the box around all of them.
   - Editor shortcuts: Option/Alt + A, H, D, W, V, or S aligns left, center, right, top, middle, or bottom. Option/Alt + Shift + H or V distributes horizontally or vertically.
   - With several nodes selected, the context menu has the same commands.

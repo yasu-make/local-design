@@ -1,0 +1,133 @@
+import type { z } from "zod";
+import { findNodeLocation, updateNodes } from "./document.js";
+import { xPlacementSchema, yPlacementSchema } from "./schema.js";
+import { drawnBoxInParent, drawnLocalBox, type Box } from "./transform.js";
+import type { DesignDocument, DesignNode, XPlacement, YPlacement } from "./types.js";
+
+type Axis = "x" | "y";
+type Anchor = "start" | "center" | "end" | "after" | "before";
+
+/** One x or y constraint on one node, resolved after text is measured. */
+export interface Placement {
+  id: string;
+  axis: Axis;
+  anchor: Anchor;
+  ref: string;
+  gap: number;
+}
+
+/** Parent box in the parent's space: frame bounds, or a group's drawn box (as align_nodes uses). */
+export function parentBoxOf(doc: DesignDocument, id: string): Box {
+  const location = findNodeLocation(doc, id);
+  if (!location) throw new Error(`Node not found: ${id}`);
+  if (!Array.isArray(location.parent)) return { minX: 0, minY: 0, maxX: location.parent.width, maxY: location.parent.height };
+  const group = location.ancestors[location.ancestors.length - 1];
+  return drawnLocalBox(group) ?? { minX: 0, minY: 0, maxX: group.width, maxY: group.height };
+}
+
+function parse<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid placement");
+  return parsed.data;
+}
+
+function xAnchor(value: XPlacement): { anchor: Anchor; ref: string; gap: number } {
+  if ("center" in value) return { anchor: "center", ref: value.center, gap: 0 };
+  if ("left" in value) return { anchor: "start", ref: value.left, gap: 0 };
+  return { anchor: "end", ref: value.right, gap: 0 };
+}
+
+function yAnchor(value: YPlacement): { anchor: Anchor; ref: string; gap: number } {
+  if ("middle" in value) return { anchor: "center", ref: value.middle, gap: 0 };
+  if ("top" in value) return { anchor: "start", ref: value.top, gap: 0 };
+  if ("bottom" in value) return { anchor: "end", ref: value.bottom, gap: 0 };
+  if ("below" in value) return { anchor: "after", ref: value.below, gap: value.gap };
+  return { anchor: "before", ref: value.above, gap: value.gap };
+}
+
+/**
+ * Split constrained x/y out of an input or patch. Numbers stay; objects become placements
+ * for `resolvePlacements` once the node exists (and its text is measured).
+ */
+export function splitPlacements<T extends { x?: unknown; y?: unknown }>(
+  input: T,
+): { rest: Omit<T, "x" | "y"> & { x?: number; y?: number }; placements: (id: string) => Placement[] } {
+  const { x, y, ...rest } = input;
+  const out: Omit<T, "x" | "y"> & { x?: number; y?: number } = rest;
+  const found: Array<Omit<Placement, "id">> = [];
+  if (x !== null && typeof x === "object") found.push({ axis: "x", ...xAnchor(parse(xPlacementSchema, x) as XPlacement) });
+  else if (x !== undefined) out.x = x as number;
+  if (y !== null && typeof y === "object") found.push({ axis: "y", ...yAnchor(parse(yPlacementSchema, y) as YPlacement) });
+  else if (y !== undefined) out.y = y as number;
+  return { rest: out, placements: (id) => found.map((item) => ({ id, ...item })) };
+}
+
+/** A sibling by id, else by name; a name shared by several siblings must pick one created in this call. */
+function siblingId(doc: DesignDocument, placement: Placement, fresh: Set<string>): string {
+  const location = findNodeLocation(doc, placement.id)!;
+  const siblings = Array.isArray(location.parent) ? location.parent : location.parent.children;
+  const others = siblings.filter((node) => node.id !== placement.id);
+  const byId = others.find((node) => node.id === placement.ref);
+  if (byId) return byId.id;
+  let named = others.filter((node) => node.name === placement.ref);
+  if (named.length > 1) named = named.filter((node) => fresh.has(node.id));
+  if (named.length === 1) return named[0].id;
+  const why = named.length === 0 ? "no sibling has that name or id" : "several siblings share that name; use an id";
+  throw new Error(`Cannot place ${placement.id} ${placement.axis} relative to "${placement.ref}": ${why}`);
+}
+
+function inkBox(node: DesignNode): Box {
+  const box = drawnBoxInParent(node);
+  if (!box) throw new Error(`Node is hidden and has no box: ${node.id}`);
+  return box;
+}
+
+function delta(placement: Placement, box: Box, target: Box): number {
+  const [min, max] = placement.axis === "x" ? (["minX", "maxX"] as const) : (["minY", "maxY"] as const);
+  switch (placement.anchor) {
+    case "start":
+      return target[min] - box[min];
+    case "center":
+      return (target[min] + target[max]) / 2 - (box[min] + box[max]) / 2;
+    case "end":
+      return target[max] - box[max];
+    case "after":
+      return target[max] + placement.gap - box[min];
+    case "before":
+      return target[min] - placement.gap - box[max];
+  }
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * Move nodes so their drawn boxes meet their placements. Parent placements go first, then sibling
+ * placements in dependency order (a node placed relative to another waits until that one is placed
+ * on the same axis). Cycles error. `fresh` holds ids created in this call, preferred for names.
+ */
+export function resolvePlacements(doc: DesignDocument, placements: Placement[], fresh: Set<string> = new Set()): DesignDocument {
+  const withRefs = placements.map((placement) => ({
+    placement,
+    refId: placement.ref === "parent" ? null : siblingId(doc, placement, fresh),
+  }));
+  let todo = [...withRefs.filter((item) => item.refId === null), ...withRefs.filter((item) => item.refId !== null)];
+  let next = doc;
+  while (todo.length) {
+    const ready = todo.filter(
+      ({ placement, refId }) => !todo.some((other) => other.placement.id === refId && other.placement.axis === placement.axis),
+    );
+    if (ready.length === 0) {
+      throw new Error(`Placement cycle: ${todo.map(({ placement }) => `${placement.id}.${placement.axis} -> ${placement.ref}`).join(", ")}`);
+    }
+    for (const { placement, refId } of ready) {
+      const node = findNodeLocation(next, placement.id)!.node;
+      const target = refId === null ? parentBoxOf(next, placement.id) : inkBox(findNodeLocation(next, refId)!.node);
+      const move = delta(placement, inkBox(node), target);
+      next = updateNodes(next, [{ id: node.id, patch: { [placement.axis]: round2(node[placement.axis] + move) } }]);
+    }
+    todo = todo.filter((item) => !ready.includes(item));
+  }
+  return next;
+}

@@ -190,6 +190,31 @@ const textMetricsSchema = z.object({
   lineX: z.array(z.number().finite()),
 });
 
+const placementRef = z.string().min(1).max(200);
+const siblingRef = placementRef.refine((ref) => ref !== "parent", 'below/above need a sibling name or id, not "parent"');
+
+/** Node x: a number, or a placement resolved against drawn boxes. */
+export const xPlacementSchema = z.union(
+  [
+    z.number().finite(),
+    z.strictObject({ center: placementRef }), z.strictObject({ left: placementRef }), z.strictObject({ right: placementRef }),
+  ],
+  { error: 'x must be a number or {center|left|right: "parent" or a sibling name}' },
+);
+
+/** Node y: a number, or a placement resolved against drawn boxes. */
+export const yPlacementSchema = z.union(
+  [
+    z.number().finite(),
+    z.strictObject({ middle: placementRef }),
+    z.strictObject({ top: placementRef }),
+    z.strictObject({ bottom: placementRef }),
+    z.strictObject({ below: siblingRef, gap: z.number().finite() }),
+    z.strictObject({ above: siblingRef, gap: z.number().finite() }),
+  ],
+  { error: 'y must be a number, {middle|top|bottom: "parent" or a sibling name}, or {below|above: sibling name, gap}' },
+);
+
 export const textAlignSchema = z.enum(["left", "center", "right"]);
 
 export const colorAdjustSchema = z.object({

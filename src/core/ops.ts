@@ -28,7 +28,8 @@ import {
   type AlignTo,
   type DistributeAxis,
 } from "./align.js";
-import { collectEditIds, parentIdOf, summarizeEdit, type EditResult } from "./edit-response.js";
+import { collectEditIds, nodeRef, parentIdOf, summarizeEdit, type EditResult } from "./edit-response.js";
+import { resolvePlacements, splitPlacements } from "./placement.js";
 import { exportAllFrames } from "./export-batch.js";
 import { unchangedSincePrevious } from "./export-hash.js";
 import { exportCanvasBox } from "./export-bounds.js";
@@ -62,6 +63,7 @@ import type {
   DesignWarning,
   Frame,
   FrameInput,
+  PlacedNodeInput,
   ReorderAction,
   ReturnMode,
   StylePatch,
@@ -92,17 +94,23 @@ export async function saveDocument(filePath: string, doc: DesignDocument): Promi
   await saveDocumentFile(resolveDocumentPath(filePath), doc);
 }
 
+/** Measures text in place so responses and placements see real glyph boxes. */
+type Measure = (doc: DesignDocument) => void;
+
 export async function withDocument<T>(
   filePath: string,
-  mutator: (doc: DesignDocument) => { document: DesignDocument; result: T },
+  mutator: (doc: DesignDocument, measure: Measure) => { document: DesignDocument; result: T },
 ): Promise<T> {
   const resolved = resolveDocumentPath(filePath);
   const doc = await loadDocumentFile(resolved);
   const fontFiles = await documentFontFiles(resolved);
+  const measure: Measure = (target) => {
+    refreshDocumentTextMetrics(target, fontFiles);
+  };
   // Geometry edits (align, distribute) read text boxes, so measure before and after.
-  refreshDocumentTextMetrics(doc, fontFiles);
-  const { document, result } = mutator(doc);
-  refreshDocumentTextMetrics(document, fontFiles);
+  measure(doc);
+  const { document, result } = mutator(doc, measure);
+  measure(document);
   parseDocument(document);
   await saveDocumentFile(resolved, document);
   return result;
@@ -194,13 +202,20 @@ function seamPatchWarnings(
 
 export async function addNodesOp(
   filePath: string,
-  nodes: AddNodeInput[],
+  nodes: PlacedNodeInput[],
   parentId?: string,
   returnMode: ReturnMode = "ids",
 ) {
-  return withDocument(filePath, (doc) => {
+  return withDocument(filePath, (doc, measure) => {
     const parent = defaultParentId(doc, parentId);
-    const { document, nodes: created } = addNodesToDoc(doc, nodes, parentId);
+    const split = nodes.map((node) => splitPlacements(node));
+    const added = addNodesToDoc(doc, split.map((item) => item.rest as AddNodeInput), parentId);
+    const placements = split.flatMap((item, index) => item.placements(added.nodes[index].id));
+    measure(added.document);
+    const document = placements.length
+      ? resolvePlacements(added.document, placements, new Set(added.nodes.map((node) => node.id)))
+      : added.document;
+    const created = added.nodes.map((node) => findNode(document, node.id) ?? node);
     return {
       document,
       result: summarizeEdit(created, parent, collectNodeWarnings(created), returnMode),
@@ -208,18 +223,29 @@ export async function addNodesOp(
   });
 }
 
-export async function updateNodesOp(
-  filePath: string,
-  updates: Array<{ id: string; patch: Record<string, unknown> }>,
-  returnMode: ReturnMode = "ids",
-) {
-  return withDocument(filePath, (doc) => {
-    const document = updateNodesInDoc(doc, updates);
-    const nodes = updates
+/** `{id, patch}`, or `{id, ...keys}` when patch is left out. */
+export type NodeUpdate = { id: string; patch?: Record<string, unknown> } & Record<string, unknown>;
+
+function normalizeUpdate({ id, patch, ...flat }: NodeUpdate): { id: string; patch: Record<string, unknown> } {
+  if (patch === undefined) return { id, patch: flat };
+  const extra = Object.keys(flat);
+  if (extra.length) throw new Error(`Update ${id}: put ${extra.join(", ")} inside patch, or leave patch out`);
+  return { id, patch };
+}
+
+export async function updateNodesOp(filePath: string, updates: NodeUpdate[], returnMode: ReturnMode = "ids") {
+  return withDocument(filePath, (doc, measure) => {
+    const split = updates.map(normalizeUpdate).map(({ id, patch }) => ({ id, ...splitPlacements(patch) }));
+    const patches = split.map(({ id, rest }) => ({ id, patch: rest }));
+    const updated = updateNodesInDoc(doc, patches);
+    measure(updated);
+    const placements = split.flatMap((item) => item.placements(item.id));
+    const document = placements.length ? resolvePlacements(updated, placements) : updated;
+    const nodes = patches
       .map((item) => findNode(document, item.id))
       .filter((node): node is DesignNode => Boolean(node));
-    const ids = nodes.map((node) => ({ id: node.id, parent: locationParentId(document, node.id) }));
-    const warnings = [...collectNodeWarnings(nodes), ...seamPatchWarnings(document, updates)];
+    const ids = nodes.map((node) => nodeRef(node, locationParentId(document, node.id)));
+    const warnings = [...collectNodeWarnings(nodes), ...seamPatchWarnings(document, patches)];
     const result: EditResult = returnMode === "full" ? { ids, warnings, nodes } : { ids, warnings };
     return { document, result };
   });

@@ -43,8 +43,10 @@ import {
   shapeSpecSchema,
   textPathSchema,
   vignetteSchema,
+  xPlacementSchema,
+  yPlacementSchema,
 } from "../core/schema.js";
-import type { AddNodeInput, BooleanOp, FrameInput, ReorderAction, ReturnMode, StylePatch } from "../core/types.js";
+import type { AddNodeInput, BooleanOp, FrameInput, PlacedNodeInput, ReorderAction, ReturnMode, StylePatch } from "../core/types.js";
 import { TOOL_DESCRIPTIONS } from "./descriptions.js";
 import { HELP_TOPICS, helpTopic } from "./help.js";
 
@@ -79,74 +81,84 @@ type StrictInput<Shape extends z.ZodRawShape> = ReturnType<typeof strictInput<Sh
 
 const returnShape = z.enum(["ids", "full"]).optional();
 
-const addNodeShape: z.ZodType<AddNodeInput> = z.lazy(() =>
-  z
+const nodeFields = {
+  type: z.enum(["rect", "ellipse", "line", "path", "text", "image", "group"]),
+  parentId: z.string().optional(),
+  name: z.string().optional(),
+  width: z.number().optional(),
+  height: z.number().optional(),
+  rotation: z.number().optional(),
+  scaleX: z.number().optional(),
+  scaleY: z.number().optional(),
+  opacity: z.number().optional(),
+  visible: z.boolean().optional(),
+  locked: z.boolean().optional(),
+  fill: paintSchema.optional(),
+  stroke: paintSchema.optional(),
+  strokeWidth: z.number().optional(),
+  strokeAlign: z.enum(["inside", "center", "outside"]).optional(),
+  strokeLineJoin: z.enum(["miter", "round", "bevel"]).optional(),
+  strokeLineCap: z.enum(["butt", "round", "square"]).optional(),
+  cornerRadius: z.number().optional(),
+  d: z.string().optional(),
+  shape: shapeSpecSchema.optional(),
+  widthProfile: z.array(z.number()).optional(),
+  content: z.string().optional(),
+  fontFamily: z.string().optional(),
+  fontSize: z.number().optional(),
+  fontWeight: z.number().optional(),
+  textAlign: z.enum(["left", "center", "right"]).optional(),
+  letterSpacing: z.number().optional(),
+  lineHeight: z.number().optional(),
+  textPath: textPathSchema.nullable().optional(),
+  src: z.string().optional(),
+  x1: z.number().optional(),
+  y1: z.number().optional(),
+  x2: z.number().optional(),
+  y2: z.number().optional(),
+  effects: z.array(effectSchema).optional(),
+  outline: outlineSchema.nullable().optional(),
+  clip: z.boolean().optional(),
+  mask: z.enum(["alpha", "luminance"]).nullable().optional(),
+  component: z.boolean().optional(),
+  instanceOf: z.string().nullable().optional(),
+  overrides: z.record(z.string(), z.record(z.string(), z.unknown())).nullable().optional(),
+  adjust: colorAdjustSchema.nullable().optional(),
+  fit: z.enum(["fill", "cover", "contain"]).optional(),
+  pivotX: z.number().optional(),
+  pivotY: z.number().optional(),
+  seam: z.boolean().optional(),
+  role: z.enum(["shape", "decor"]).optional(),
+  blendMode: blendModeSchema.optional(),
+  // Passthrough so core reports unknown binding keys with a suggestion.
+  use: z
     .object({
-      type: z.enum(["rect", "ellipse", "line", "path", "text", "image", "group"]),
-      parentId: z.string().optional(),
-      name: z.string().optional(),
-      x: z.number().optional(),
-      y: z.number().optional(),
-      width: z.number().optional(),
-      height: z.number().optional(),
-      rotation: z.number().optional(),
-      scaleX: z.number().optional(),
-      scaleY: z.number().optional(),
-      opacity: z.number().optional(),
-      visible: z.boolean().optional(),
-      locked: z.boolean().optional(),
-      fill: paintSchema.optional(),
-      stroke: paintSchema.optional(),
-      strokeWidth: z.number().optional(),
-      strokeAlign: z.enum(["inside", "center", "outside"]).optional(),
-      strokeLineJoin: z.enum(["miter", "round", "bevel"]).optional(),
-      strokeLineCap: z.enum(["butt", "round", "square"]).optional(),
-      cornerRadius: z.number().optional(),
-      d: z.string().optional(),
-      shape: shapeSpecSchema.optional(),
-      widthProfile: z.array(z.number()).optional(),
-      content: z.string().optional(),
-      fontFamily: z.string().optional(),
-      fontSize: z.number().optional(),
-      fontWeight: z.number().optional(),
-      textAlign: z.enum(["left", "center", "right"]).optional(),
-      letterSpacing: z.number().optional(),
-      lineHeight: z.number().optional(),
-      textPath: textPathSchema.nullable().optional(),
-      src: z.string().optional(),
-      x1: z.number().optional(),
-      y1: z.number().optional(),
-      x2: z.number().optional(),
-      y2: z.number().optional(),
-      effects: z.array(effectSchema).optional(),
-      outline: outlineSchema.nullable().optional(),
-      clip: z.boolean().optional(),
-      mask: z.enum(["alpha", "luminance"]).nullable().optional(),
-      component: z.boolean().optional(),
-      instanceOf: z.string().nullable().optional(),
-      overrides: z.record(z.string(), z.record(z.string(), z.unknown())).nullable().optional(),
-      adjust: colorAdjustSchema.nullable().optional(),
-      fit: z.enum(["fill", "cover", "contain"]).optional(),
-      children: z.array(addNodeShape).optional(),
-      pivotX: z.number().optional(),
-      pivotY: z.number().optional(),
-      seam: z.boolean().optional(),
-      role: z.enum(["shape", "decor"]).optional(),
-      blendMode: blendModeSchema.optional(),
-      // Passthrough so core reports unknown binding keys with a suggestion.
-      use: z
-        .object({
-          fill: z.string().nullable().optional(),
-          stroke: z.string().nullable().optional(),
-          outline: z.string().nullable().optional(),
-          glow: z.string().nullable().optional(),
-        })
-        .passthrough()
-        .nullable()
-        .optional(),
+      fill: z.string().nullable().optional(),
+      stroke: z.string().nullable().optional(),
+      outline: z.string().nullable().optional(),
+      glow: z.string().nullable().optional(),
     })
-    .passthrough() as z.ZodType<AddNodeInput>,
+    .passthrough()
+    .nullable()
+    .optional(),
+};
+
+const addNodeShape: z.ZodType<AddNodeInput> = z.lazy(
+  () =>
+    z
+      .object({ ...nodeFields, x: z.number().optional(), y: z.number().optional(), children: z.array(addNodeShape).optional() })
+      .passthrough() as z.ZodType<AddNodeInput>,
 );
+
+/** Top-level add_nodes entries also take x/y placements; nested children stay numeric. */
+const placedNodeShape = z
+  .object({
+    ...nodeFields,
+    x: xPlacementSchema.optional(),
+    y: yPlacementSchema.optional(),
+    children: z.array(addNodeShape).optional(),
+  })
+  .passthrough() as z.ZodType<PlacedNodeInput>;
 
 const frameInputShape = strictInput("frame", {
   name: z.string().optional(),
@@ -279,7 +291,7 @@ registerTool(
     inputSchema: {
       path: z.string(),
       parentId: z.string().optional(),
-      nodes: z.array(addNodeShape).min(1),
+      nodes: z.array(placedNodeShape).min(1),
       return: returnShape,
     },
   },
@@ -299,7 +311,7 @@ registerTool(
     description: TOOL_DESCRIPTIONS.update_nodes,
     inputSchema: {
       path: z.string(),
-      updates: z.array(strictInput("update", { id: z.string(), patch: z.record(z.string(), z.unknown()) })).min(1),
+      updates: z.array(z.object({ id: z.string(), patch: z.record(z.string(), z.unknown()).optional() }).catchall(z.unknown())).min(1),
       return: returnShape,
     },
   },

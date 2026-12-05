@@ -495,6 +495,19 @@ export interface CreateDocumentOptions {
   frame?: FrameInput | false;
 }
 
+/** "parent" (frame or group box) or a sibling's name or id. */
+export type PlacementRef = string;
+export type XPlacement = { center: PlacementRef } | { left: PlacementRef } | { right: PlacementRef };
+export type YPlacement =
+  | { middle: PlacementRef }
+  | { top: PlacementRef }
+  | { bottom: PlacementRef }
+  | { below: PlacementRef; gap: number }
+  | { above: PlacementRef; gap: number };
+
+/** Top-level add_nodes input: x/y may be a placement resolved against drawn (ink) boxes after measuring. */
+export type PlacedNodeInput = Omit<AddNodeInput, "x" | "y"> & { x?: number | XPlacement; y?: number | YPlacement };
+
 export interface AddNodeInput {
   type: NodeType;
   parentId?: string;

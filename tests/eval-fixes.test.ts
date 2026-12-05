@@ -133,7 +133,7 @@ describe("1: minimal editing responses", () => {
     ]);
     const groupId = added.ids[0].id;
     const updated = await updateNodesOp(file, [{ id: groupId, patch: { name: "Body" } }]);
-    expect(updated.ids).toEqual([{ id: groupId, parent: updated.ids[0].parent }]);
+    expect(updated.ids).toMatchObject([{ id: groupId, parent: updated.ids[0].parent }]);
     expect(updated.ids).toHaveLength(1);
   });
 });

@@ -1,5 +1,6 @@
 import { findNodeLocation, updateNodes } from "./document.js";
-import { drawnBoxInParent, drawnLocalBox, type Box } from "./transform.js";
+import { parentBoxOf } from "./placement.js";
+import { drawnBoxInParent, type Box } from "./transform.js";
 import type { DesignDocument, DesignNode } from "./types.js";
 
 export type AlignTo = "left" | "center" | "right" | "top" | "middle" | "bottom";
@@ -28,14 +29,7 @@ function siblingsWithBoxes(doc: DesignDocument, ids: string[]): { placed: Placed
     if (!box) throw new Error(`Node is hidden and has no box: ${node.id}`);
     return { node, box };
   });
-  let parentBox: Box;
-  if (Array.isArray(parent)) {
-    const group = locations[0].ancestors[locations[0].ancestors.length - 1];
-    parentBox = drawnLocalBox(group) ?? { minX: 0, minY: 0, maxX: group.width, maxY: group.height };
-  } else {
-    parentBox = { minX: 0, minY: 0, maxX: parent.width, maxY: parent.height };
-  }
-  return { placed, parentBox };
+  return { placed, parentBox: parentBoxOf(doc, ids[0]) };
 }
 
 function union(boxes: Box[]): Box {

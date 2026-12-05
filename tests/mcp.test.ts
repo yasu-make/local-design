@@ -532,6 +532,43 @@ describe("MCP server", () => {
     expect(textOf(bad)).toMatch(/Unknown key "fil".*fill/);
   });
 
+  it("places nodes by constraints in one add_nodes and takes flat update_nodes", async () => {
+    const file = await tempFile("mcp-place.design.json");
+    parseTool(await client.callTool({ name: "create_document", arguments: { path: file, template: "Game icon 512" } }));
+    const added = parseTool<{ ids: Array<{ id: string; type: string; x: number; y: number; width: number; height: number }> }>(
+      await client.callTool({
+        name: "add_nodes",
+        arguments: {
+          path: file,
+          nodes: [
+            { type: "rect", name: "bg", width: 512, height: 512, fill: "#6c5ce7" },
+            { type: "ellipse", name: "star", width: 280, height: 240, x: { center: "parent" }, y: 40, fill: "#ffd34d" },
+            { type: "text", name: "GO", content: "GO", fontSize: 96, fill: "#ffffff", x: { center: "parent" }, y: { below: "star", gap: 16 } },
+          ],
+        },
+      }),
+    );
+    const go = added.ids[2];
+    expect(go.type).toBe("text");
+    const saved = parseTool<{ x: number; metrics: { box: number[] } }>(
+      await client.callTool({ name: "get_node", arguments: { path: file, id: go.id } }),
+    );
+    const [inkLeft, inkTop, inkRight] = saved.metrics.box;
+    expect(Math.abs(go.x + (inkLeft + inkRight) / 2 - 256)).toBeLessThanOrEqual(1);
+    expect(Math.abs(go.y + inkTop - (40 + 240 + 16))).toBeLessThanOrEqual(1);
+
+    const flat = parseTool<{ ids: Array<{ id: string; x: number }> }>(
+      await client.callTool({ name: "update_nodes", arguments: { path: file, updates: [{ id: added.ids[1].id, x: 20, fill: "#00b894" }] } }),
+    );
+    expect(flat.ids[0].x).toBe(20);
+    const bad = (await client.callTool({
+      name: "add_nodes",
+      arguments: { path: file, nodes: [{ type: "rect", width: 4, height: 4, x: { middle: "parent" } }] },
+    })) as ToolResult;
+    expect(bad.isError).toBe(true);
+    expect(textOf(bad)).toContain("x must be a number");
+  });
+
   it("rejects unknown tool keys and names them", async () => {
     const file = await tempFile("mcp-unknown-keys.design.json");
     parseTool(await client.callTool({ name: "create_document", arguments: { path: file, name: "U" } }));
