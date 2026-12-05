@@ -102,7 +102,7 @@ export async function saveDocument(filePath: string, doc: DesignDocument): Promi
 /** Measures text in place so responses and placements see real glyph boxes. */
 export type Measure = (doc: DesignDocument) => void;
 
-/** A document edit with no file I/O: file ops and `apply` both run these. */
+/** A document edit with no file I/O: file ops and `create_design` both run these. */
 export type Edit<T> = (doc: DesignDocument, measure: Measure) => { document: DesignDocument; result: T };
 
 function edit<T>(fn: Edit<T>): Edit<T> {

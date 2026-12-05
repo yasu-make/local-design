@@ -3,7 +3,7 @@ import { McpServer, type ToolCallback } from "@modelcontextprotocol/sdk/server/m
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { TOOL_NAME, TOOL_VERSION } from "../constants.js";
-import { APPLY_MAX_OPS, APPLY_OPS, applyOps, type ApplyOp } from "../core/apply.js";
+import { CREATE_DESIGN_MAX_OPS, CREATE_DESIGN_OPS, createDesign, type DesignOp } from "../core/create-design.js";
 import { contactSheetOp } from "../core/contact-sheet.js";
 import { unknownKeysMessage } from "../core/keys.js";
 import { downscalePng } from "../core/png.js";
@@ -172,8 +172,8 @@ const frameInputShape = strictInput("frame", {
 
 const server = new McpServer({ name: TOOL_NAME, version: TOOL_VERSION });
 
-/** Per-op schemas for `apply`: the tool's own input with `op` in place of `path`. */
-const applyOpSchemas = new Map<string, z.ZodType>();
+/** Per-op schemas for `create_design`: the tool's own input with `op` in place of `path`. */
+const designOpSchemas = new Map<string, z.ZodType>();
 
 function registerTool<Shape extends z.ZodRawShape>(
   name: string,
@@ -185,16 +185,16 @@ function registerTool<Shape extends z.ZodRawShape>(
     { ...config, inputSchema: strictInput(name, config.inputSchema) },
     handler,
   );
-  if ((APPLY_OPS as readonly string[]).includes(name)) {
+  if ((CREATE_DESIGN_OPS as readonly string[]).includes(name)) {
     const { path: _path, ...rest } = config.inputSchema;
-    applyOpSchemas.set(name, strictInput(`apply op ${name}`, { op: z.literal(name), ...rest }));
+    designOpSchemas.set(name, strictInput(`create_design op ${name}`, { op: z.literal(name), ...rest }));
   }
 }
 
-function parseApplyOps(ops: Array<{ op: string }>): ApplyOp[] {
+function parseDesignOps(ops: Array<{ op: string }>): DesignOp[] {
   return ops.map((op, index) => {
-    const parsed = applyOpSchemas.get(op.op)!.safeParse(op);
-    if (parsed.success) return parsed.data as ApplyOp;
+    const parsed = designOpSchemas.get(op.op)!.safeParse(op);
+    if (parsed.success) return parsed.data as DesignOp;
     const issues = parsed.error.issues.map((issue) => (issue.path.length ? `${issue.path.join(".")}: ${issue.message}` : issue.message));
     throw new Error(`ops[${index}] ${op.op}: ${issues.join("; ")}`);
   });
@@ -817,21 +817,21 @@ registerTool(
 );
 
 registerTool(
-  "apply",
+  "create_design",
   {
-    title: "Apply ops",
-    description: TOOL_DESCRIPTIONS.apply,
+    title: "Create design",
+    description: TOOL_DESCRIPTIONS.create_design,
     inputSchema: {
       path: z.string(),
       ops: z
-        .array(z.object({ op: z.enum(APPLY_OPS) }).passthrough())
+        .array(z.object({ op: z.enum(CREATE_DESIGN_OPS) }).passthrough())
         .min(1)
-        .max(APPLY_MAX_OPS),
+        .max(CREATE_DESIGN_MAX_OPS),
     },
   },
   async ({ path: filePath, ops }) => {
     try {
-      const { preview, ...result } = await applyOps(filePath, parseApplyOps(ops));
+      const { preview, ...result } = await createDesign(filePath, parseDesignOps(ops));
       const content: Array<{ type: "text"; text: string } | ReturnType<typeof imageBlock>> = [
         { type: "text", text: toMcpJson(result) },
       ];

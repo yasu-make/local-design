@@ -1,12 +1,12 @@
 export const TOOL_DESCRIPTIONS = {
   create_document:
-    "Create a JSON document (to also add nodes and export, use apply instead). frame sets the first artboard (fill null = transparent). frame:false creates no frames. template: Blank (800x600 white), Game icon 512 (512x512 transparent), App Store 1024 (1024x1024 white); frame fields override it.",
+    "Create a JSON document (to also add nodes and export, use create_design). frame sets the first artboard (fill null = transparent). frame:false creates no frames. template: Blank (800x600 white), Game icon 512 (512x512 transparent), App Store 1024 (1024x1024 white); frame fields override it.",
   open_document: "Load a document from disk.",
   list_frames: "List frames (artboards).",
   list_nodes: "List nodes, optionally in one frame.",
   get_node: "Get one node by id.",
   add_nodes:
-    'Add nodes to a frame or group (new document + export: use apply). Returns {ids:[{id,parent,type,x,y,width,height}], warnings} (sizes measured); return:"full" for nodes. Coordinates: parent origin top-left; x,y is local origin (default 0,0). Top-level x/y also take placements by drawn box (text = glyph ink): x {center|left|right: "parent" or sibling name}, y {middle|top|bottom: same} or {below|above: sibling name, gap}; names from the same call work. Use x:{center:"parent"} to center text; path d and line x1..y2 are local. New stroke is null. Omit group/path width/height to size from content. Image src: data URL or a path in the document folder. Text width/height are measured from the glyphs (help topic text). Groups: clip (hard), mask "alpha"/"luminance" (soft, first child), component:true (master) / instanceOf + overrides. adjust grades colors. Images: fit cover/contain, cornerRadius. path shape {kind: rays|speedLines|burst|sparkle|bubble} builds comic shapes; widthProfile tapers strokes; fill pattern/noise. See help topics coordinates, gradients, effects, shine, clip, outline, text, compositing, comic, components.',
+    'Add nodes to a frame or group (new document + export: use create_design). Returns {ids:[{id,parent,type,x,y,width,height}], warnings} (sizes measured); return:"full" for nodes. Coordinates: parent origin top-left; x,y is local origin (default 0,0). Top-level x/y also take placements by drawn box (text = glyph ink): x {center|left|right: "parent" or sibling name}, y {middle|top|bottom: same} or {below|above: sibling name, gap}; names from the same call work. Use x:{center:"parent"} to center text; path d and line x1..y2 are local. New stroke is null. Omit group/path width/height to size from content. Image src: data URL or a path in the document folder. Text width/height are measured from the glyphs (help topic text). Groups: clip (hard), mask "alpha"/"luminance" (soft, first child), component:true (master) / instanceOf + overrides. adjust grades colors. Images: fit cover/contain, cornerRadius. path shape {kind: rays|speedLines|burst|sparkle|bubble} builds comic shapes; widthProfile tapers strokes; fill pattern/noise. See help topics coordinates, gradients, effects, shine, clip, outline, text, compositing, comic, components.',
   update_nodes:
     'Patch nodes by id: {id, patch:{...}} or flat {id, x, fill}. Same coordinates and x/y placements as add_nodes. Unknown keys error with a suggestion. Default {ids, warnings} of patched nodes only; return:"full" for nodes. Cannot change type. Patching d or line endpoints recomputes width/height; patching a shape path\'s width/height/shape rebuilds d. Patching a component master updates its instances.',
   delete_nodes: "Delete nodes by ids. Returns {ids, warnings} including nested children.",
@@ -29,7 +29,7 @@ export const TOOL_DESCRIPTIONS = {
   add_frame: "Add a frame. Defaults 800x600 and #ffffff. adjust grades the whole frame; vignette darkens the corners (help topic compositing).",
   update_frame: "Patch a frame by id: name, x, y, width, height, fill, adjust, vignette (null removes).",
   export_png:
-    "Export PNG (create + add + export: use apply). size is Figma-style 2x / 0.5x / 64w / 128h (default 1x), uniform scale, returns width/height/scale. preset Roblox 512 (512w) or App Store 1024 (1024w); size overrides it. ids crops to the selection visual bounds (stroke/effects/group transforms), not the frame. warnings: near_edge, off_center, text_overflow (text crosses the frame edge), low_contrast (text vs what is behind it, WCAG ratio < 3). unchangedSincePrevious: file hash unchanged. preview (px wide, max 256) adds a preview image; without it only JSON returns. Check once with preview:128 and fix warnings once.",
+    "Export PNG (create + add + export: use create_design). size is Figma-style 2x / 0.5x / 64w / 128h (default 1x), uniform scale, returns width/height/scale. preset Roblox 512 (512w) or App Store 1024 (1024w); size overrides it. ids crops to the selection visual bounds (stroke/effects/group transforms), not the frame. warnings: near_edge, off_center, text_overflow (text crosses the frame edge), low_contrast (text vs what is behind it, WCAG ratio < 3). unchangedSincePrevious: file hash unchanged. preview (px wide, max 256) adds a preview image; without it only JSON returns. Check once with preview:128 and fix warnings once.",
   export_svg:
     "Export SVG. Size does not affect SVG. ids crops to the selection visual bounds, not the frame. warnings: near_edge, off_center, text_overflow, low_contrast. unchangedSincePrevious is true when the file hash matches.",
   export_all:
@@ -39,7 +39,7 @@ export const TOOL_DESCRIPTIONS = {
   get_style: "Style tokens with the ids of nodes using each (missing lists bindings to absent tokens).",
   check_set:
     "Check a set of icons for consistency: every frame of every document is one item. Flags off_palette colors (palette = color tokens + palette), outline_width far from the set median, and silhouette_size far from the median. Reads only. help topic style.",
-  apply:
-    'Preferred for create + add + export: build a whole icon or document in one call. ops [{op, ...that tool\'s arguments without path}], create_document first only; later ops may use names instead of ids. Writes files only if every op succeeds, else {steps, error}. A last export_png with preview adds one image.',
+  create_design:
+    'Create + add + export in one call: build a whole icon or document. ops [{op, ...that tool\'s arguments without path}], create_document first only; later ops may use names instead of ids. Writes files only if every op succeeds, else {steps, error}. A last export_png with preview adds one image.',
   help: "Recipes for coordinates, gradients, effects, shine, clip, outline, responses, export, text, compositing, layout, comic, components, style. Omit topic for the list.",
 } as const;

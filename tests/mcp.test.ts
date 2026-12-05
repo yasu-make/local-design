@@ -581,11 +581,11 @@ describe("MCP server", () => {
     expect(textOf(nested)).toContain("top-level add_nodes entries only");
   });
 
-  it("apply builds an icon in one call: create, placed nodes, export with preview", async () => {
-    const file = await tempFile("mcp-apply.design.json");
+  it("create_design builds an icon in one call: create, placed nodes, export with preview", async () => {
+    const file = await tempFile("mcp-create-design.design.json");
     const out = path.join(path.dirname(file), "icon.png");
     const result = (await client.callTool({
-      name: "apply",
+      name: "create_design",
       arguments: {
         path: file,
         ops: [
@@ -622,13 +622,13 @@ describe("MCP server", () => {
     expect(Math.abs(go.x + (go.metrics.box[0] + go.metrics.box[2]) / 2 - 256)).toBeLessThanOrEqual(1);
   });
 
-  it("apply writes nothing when an op fails, and rejects unknown ops", async () => {
-    const file = await tempFile("mcp-apply-fail.design.json");
+  it("create_design writes nothing when an op fails, and rejects unknown ops", async () => {
+    const file = await tempFile("mcp-create-design-fail.design.json");
     parseTool(await client.callTool({ name: "create_document", arguments: { path: file, name: "Keep" } }));
     const before = await readFile(file, "utf8");
     const out = path.join(path.dirname(file), "never.png");
     const failed = (await client.callTool({
-      name: "apply",
+      name: "create_design",
       arguments: {
         path: file,
         ops: [
@@ -647,16 +647,16 @@ describe("MCP server", () => {
     expect(await readFile(file, "utf8")).toBe(before);
     await expect(readFile(out)).rejects.toThrow();
 
-    const unknown = (await client.callTool({ name: "apply", arguments: { path: file, ops: [{ op: "get_node", id: "x" }] } })) as ToolResult;
+    const unknown = (await client.callTool({ name: "create_design", arguments: { path: file, ops: [{ op: "get_node", id: "x" }] } })) as ToolResult;
     expect(unknown.isError).toBe(true);
     const badKey = (await client.callTool({
-      name: "apply",
+      name: "create_design",
       arguments: { path: file, ops: [{ op: "add_nodes", path: file, nodes: [{ type: "rect" }] }] },
     })) as ToolResult;
     expect(badKey.isError).toBe(true);
     expect(textOf(badKey)).toContain('ops[0] add_nodes: Unknown key "path"');
     const lateCreate = (await client.callTool({
-      name: "apply",
+      name: "create_design",
       arguments: { path: file, ops: [{ op: "add_frame" }, { op: "create_document" }] },
     })) as ToolResult;
     expect(textOf(lateCreate)).toContain("create_document must be the first op");

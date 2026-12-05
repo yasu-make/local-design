@@ -29,8 +29,8 @@ import { writePngFile } from "./png.js";
 import { documentFontFiles } from "./text-measure.js";
 import type { DesignDocument, FrameInput, PlacedNodeInput, ReturnMode, StylePatch } from "./types.js";
 
-/** Tools `apply` can run, by tool name. boolean_op is left out: its own `op` field would clash. */
-export const APPLY_OPS = [
+/** Tools `create_design` can run, by tool name. boolean_op is left out: its own `op` field would clash. */
+export const CREATE_DESIGN_OPS = [
   "create_document",
   "add_nodes",
   "update_nodes",
@@ -48,12 +48,12 @@ export const APPLY_OPS = [
   "export_svg",
 ] as const;
 
-export const APPLY_MAX_OPS = 50;
+export const CREATE_DESIGN_MAX_OPS = 50;
 
 type Ret = { return?: ReturnMode };
 
 /** Each op takes the same arguments as the tool of that name, without `path`. */
-export type ApplyOp =
+export type DesignOp =
   | { op: "create_document"; name?: string; frame?: FrameInput | false; template?: string }
   | ({ op: "add_nodes"; nodes: PlacedNodeInput[]; parentId?: string } & Ret)
   | ({ op: "update_nodes"; updates: NodeUpdate[] } & Ret)
@@ -70,9 +70,9 @@ export type ApplyOp =
   | ({ op: "export_png"; outPath: string; preview?: number } & ExportPngOptions)
   | ({ op: "export_svg"; outPath: string } & ExportSvgOptions);
 
-type EditOp = Exclude<ApplyOp, { op: "create_document" | "export_png" | "export_svg" }>;
+type EditOp = Exclude<DesignOp, { op: "create_document" | "export_png" | "export_svg" }>;
 
-export interface ApplyResult {
+export interface CreateDesignResult {
   saved: boolean;
   path: string;
   steps: Array<Record<string, unknown>>;
@@ -92,7 +92,7 @@ function idFor(doc: DesignDocument, ref: string): string {
 }
 
 /** Let later ops refer to nodes and frames made earlier in the same call by name. */
-function withIds<T extends ApplyOp>(doc: DesignDocument, op: T): T {
+function withIds<T extends DesignOp>(doc: DesignDocument, op: T): T {
   const out: Record<string, unknown> = { ...op };
   for (const key of ["id", "parentId", "frameId"] as const) {
     if (typeof out[key] === "string") out[key] = idFor(doc, out[key]);
@@ -142,14 +142,14 @@ function editFor(op: EditOp): Edit<unknown> {
  * only after all ops succeed; on a failure nothing is written and the steps done so far come back
  * with the error. create_document may only be the first op.
  */
-export async function applyOps(filePath: string, ops: ApplyOp[]): Promise<ApplyResult> {
+export async function createDesign(filePath: string, ops: DesignOp[]): Promise<CreateDesignResult> {
   const resolved = resolveDocumentPath(filePath);
   const measure = textMeasure(await documentFontFiles(resolved));
-  const steps: ApplyResult["steps"] = [];
+  const steps: CreateDesignResult["steps"] = [];
   const writes: Array<() => Promise<void>> = [];
   let doc: DesignDocument | undefined;
   let changed = false;
-  let preview: ApplyResult["preview"];
+  let preview: CreateDesignResult["preview"];
   for (const [index, raw] of ops.entries()) {
     try {
       if (raw.op === "create_document") {

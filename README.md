@@ -131,7 +131,7 @@ From a build:
 
 By default, editing tools return only `{ "ids": [{ "id", "parent", "type", "x", "y", "width", "height" }], "warnings" }`. Pass `return: "full"` to get the full node bodies.
 
-`apply` runs several tools on one document in one call. Each op takes the same arguments as the tool it names, without `path`. Later ops can refer to nodes by name. The document and export files are written only after every op succeeds; if one fails, nothing is written and the steps done so far come back with the error.
+`create_design` runs several tools on one document in one call. Each op takes the same arguments as the tool it names, without `path`. Later ops can refer to nodes by name. The document and export files are written only after every op succeeds; if one fails, nothing is written and the steps done so far come back with the error.
 
 ```json
 {
