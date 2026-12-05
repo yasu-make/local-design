@@ -45,6 +45,16 @@ function yAnchor(value: YPlacement): { anchor: Anchor; ref: string; gap: number 
   return { anchor: "before", ref: value.above, gap: value.gap };
 }
 
+/** Placements resolve only on top-level add_nodes entries; nested children take numbers. */
+export function rejectNestedPlacements(children: ReadonlyArray<{ x?: unknown; y?: unknown; children?: unknown }> = []): void {
+  for (const child of children) {
+    if (typeof child.x === "object" || typeof child.y === "object") {
+      throw new Error("x/y placements work on top-level add_nodes entries only; use numbers inside children");
+    }
+    rejectNestedPlacements(child.children as typeof children | undefined);
+  }
+}
+
 /**
  * Split constrained x/y out of an input or patch. Numbers stay; objects become placements
  * for `resolvePlacements` once the node exists (and its text is measured).

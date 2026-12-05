@@ -44,10 +44,8 @@ import {
   shapeSpecSchema,
   textPathSchema,
   vignetteSchema,
-  xPlacementSchema,
-  yPlacementSchema,
 } from "../core/schema.js";
-import type { AddNodeInput, BooleanOp, FrameInput, PlacedNodeInput, ReorderAction, ReturnMode, StylePatch } from "../core/types.js";
+import type { BooleanOp, FrameInput, PlacedNodeInput, ReorderAction, ReturnMode, StylePatch } from "../core/types.js";
 import { TOOL_DESCRIPTIONS } from "./descriptions.js";
 import { HELP_TOPICS, helpTopic } from "./help.js";
 
@@ -145,22 +143,21 @@ const nodeFields = {
     .optional(),
 };
 
-const addNodeShape: z.ZodType<AddNodeInput> = z.lazy(
+/** x/y: a number or a placement object; core parses placements (same path as update_nodes). */
+const placementShape = z.union([z.number(), z.record(z.string(), z.unknown())]).optional();
+
+/** One recursive node schema so tools/list carries the node fields once; core rejects placements on nested children. */
+const addNodeShape: z.ZodType<PlacedNodeInput> = z.lazy(
   () =>
     z
-      .object({ ...nodeFields, x: z.number().optional(), y: z.number().optional(), children: z.array(addNodeShape).optional() })
-      .passthrough() as z.ZodType<AddNodeInput>,
+      .object({
+        ...nodeFields,
+        x: placementShape,
+        y: placementShape,
+        children: z.array(addNodeShape).optional(),
+      })
+      .passthrough() as z.ZodType<PlacedNodeInput>,
 );
-
-/** Top-level add_nodes entries also take x/y placements; nested children stay numeric. */
-const placedNodeShape = z
-  .object({
-    ...nodeFields,
-    x: xPlacementSchema.optional(),
-    y: yPlacementSchema.optional(),
-    children: z.array(addNodeShape).optional(),
-  })
-  .passthrough() as z.ZodType<PlacedNodeInput>;
 
 const frameInputShape = strictInput("frame", {
   name: z.string().optional(),
@@ -309,7 +306,7 @@ registerTool(
     inputSchema: {
       path: z.string(),
       parentId: z.string().optional(),
-      nodes: z.array(placedNodeShape).min(1),
+      nodes: z.array(addNodeShape).min(1),
       return: returnShape,
     },
   },

@@ -29,7 +29,7 @@ import {
   type DistributeAxis,
 } from "./align.js";
 import { collectEditIds, nodeRef, parentIdOf, summarizeEdit, type EditResult } from "./edit-response.js";
-import { resolvePlacements, splitPlacements } from "./placement.js";
+import { rejectNestedPlacements, resolvePlacements, splitPlacements } from "./placement.js";
 import { exportAllFrames } from "./export-batch.js";
 import { unchangedSincePrevious } from "./export-hash.js";
 import { exportCanvasBox } from "./export-bounds.js";
@@ -223,6 +223,7 @@ function seamPatchWarnings(
 export function addNodesEdit(nodes: PlacedNodeInput[], parentId?: string, returnMode: ReturnMode = "ids") {
   return edit((doc, measure) => {
     const parent = defaultParentId(doc, parentId);
+    for (const node of nodes) rejectNestedPlacements(node.children);
     const split = nodes.map((node) => splitPlacements(node));
     const added = addNodesToDoc(doc, split.map((item) => item.rest as AddNodeInput), parentId);
     const placements = split.flatMap((item, index) => item.placements(added.nodes[index].id));

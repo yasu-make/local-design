@@ -532,6 +532,12 @@ describe("MCP server", () => {
     expect(textOf(bad)).toMatch(/Unknown key "fil".*fill/);
   });
 
+  it("keeps the add_nodes tool definition within its tools/list budget", async () => {
+    const listed = await client.listTools();
+    const addNodes = listed.tools.find((tool) => tool.name === "add_nodes");
+    expect(JSON.stringify(addNodes).length).toBeLessThanOrEqual(15_500);
+  });
+
   it("places nodes by constraints in one add_nodes and takes flat update_nodes", async () => {
     const file = await tempFile("mcp-place.design.json");
     parseTool(await client.callTool({ name: "create_document", arguments: { path: file, template: "Game icon 512" } }));
@@ -567,6 +573,12 @@ describe("MCP server", () => {
     })) as ToolResult;
     expect(bad.isError).toBe(true);
     expect(textOf(bad)).toContain("x must be a number");
+    const nested = (await client.callTool({
+      name: "add_nodes",
+      arguments: { path: file, nodes: [{ type: "group", children: [{ type: "rect", width: 4, height: 4, x: { center: "parent" } }] }] },
+    })) as ToolResult;
+    expect(nested.isError).toBe(true);
+    expect(textOf(nested)).toContain("top-level add_nodes entries only");
   });
 
   it("apply builds an icon in one call: create, placed nodes, export with preview", async () => {
