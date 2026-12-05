@@ -3,6 +3,7 @@ import { McpServer, type ToolCallback } from "@modelcontextprotocol/sdk/server/m
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { TOOL_NAME, TOOL_VERSION } from "../constants.js";
+import { APPLY_MAX_OPS, APPLY_OPS, applyOps, type ApplyOp } from "../core/apply.js";
 import { contactSheetOp } from "../core/contact-sheet.js";
 import { unknownKeysMessage } from "../core/keys.js";
 import { downscalePng } from "../core/png.js";
@@ -174,6 +175,9 @@ const frameInputShape = strictInput("frame", {
 
 const server = new McpServer({ name: TOOL_NAME, version: TOOL_VERSION });
 
+/** Per-op schemas for `apply`: the tool's own input with `op` in place of `path`. */
+const applyOpSchemas = new Map<string, z.ZodType>();
+
 function registerTool<Shape extends z.ZodRawShape>(
   name: string,
   config: { title: string; description: string; inputSchema: Shape },
@@ -184,6 +188,19 @@ function registerTool<Shape extends z.ZodRawShape>(
     { ...config, inputSchema: strictInput(name, config.inputSchema) },
     handler,
   );
+  if ((APPLY_OPS as readonly string[]).includes(name)) {
+    const { path: _path, ...rest } = config.inputSchema;
+    applyOpSchemas.set(name, strictInput(`apply op ${name}`, { op: z.literal(name), ...rest }));
+  }
+}
+
+function parseApplyOps(ops: Array<{ op: string }>): ApplyOp[] {
+  return ops.map((op, index) => {
+    const parsed = applyOpSchemas.get(op.op)!.safeParse(op);
+    if (parsed.success) return parsed.data as ApplyOp;
+    const issues = parsed.error.issues.map((issue) => (issue.path.length ? `${issue.path.join(".")}: ${issue.message}` : issue.message));
+    throw new Error(`ops[${index}] ${op.op}: ${issues.join("; ")}`);
+  });
 }
 
 registerTool(
@@ -796,6 +813,33 @@ registerTool(
         outPath,
       };
       return { content: [imageBlock(png), { type: "text" as const, text: toMcpJson(summary) }] };
+    } catch (error) {
+      return fail(error);
+    }
+  },
+);
+
+registerTool(
+  "apply",
+  {
+    title: "Apply ops",
+    description: TOOL_DESCRIPTIONS.apply,
+    inputSchema: {
+      path: z.string(),
+      ops: z
+        .array(z.object({ op: z.enum(APPLY_OPS) }).passthrough())
+        .min(1)
+        .max(APPLY_MAX_OPS),
+    },
+  },
+  async ({ path: filePath, ops }) => {
+    try {
+      const { preview, ...result } = await applyOps(filePath, parseApplyOps(ops));
+      const content: Array<{ type: "text"; text: string } | ReturnType<typeof imageBlock>> = [
+        { type: "text", text: toMcpJson(result) },
+      ];
+      if (preview) content.push(imageBlock(downscalePng(preview.png, preview.width, preview.height, preview.maxWidth)));
+      return { ...(result.error ? { isError: true } : {}), content };
     } catch (error) {
       return fail(error);
     }

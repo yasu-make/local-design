@@ -39,5 +39,7 @@ export const TOOL_DESCRIPTIONS = {
   get_style: "Style tokens with the ids of nodes using each (missing lists bindings to absent tokens).",
   check_set:
     "Check a set of icons for consistency: every frame of every document is one item. Flags off_palette colors (palette = color tokens + palette), outline_width far from the set median, and silhouette_size far from the median. Reads only. help topic style.",
+  apply:
+    'Run several tools on one document in one call: ops [{op, ...that tool\'s arguments without path}]. op: create_document (first only), add_nodes, update_nodes, delete_nodes, group_nodes, ungroup_node, duplicate_nodes, reorder_nodes, align_nodes, distribute_nodes, add_frame, update_frame, set_style, export_png, export_svg. Later ops may use names instead of ids. Files are written only after every op succeeds; on failure nothing is written and {steps, error} returns. A last export_png with preview adds one image. Icon in one call: create_document, add_nodes with x/y placements, export_png preview:128.',
   help: "Recipes for coordinates, gradients, effects, shine, clip, outline, responses, export, text, compositing, layout, comic, components, style. Omit topic for the list.",
 } as const;

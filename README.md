@@ -129,7 +129,24 @@ From a build:
 }
 ```
 
-By default, editing tools return only `{ "ids": [{ "id", "parent" }], "warnings" }`. Pass `return: "full"` to get the full node bodies.
+By default, editing tools return only `{ "ids": [{ "id", "parent", "type", "x", "y", "width", "height" }], "warnings" }`. Pass `return: "full"` to get the full node bodies.
+
+`apply` runs several tools on one document in one call. Each op takes the same arguments as the tool it names, without `path`. Later ops can refer to nodes by name. The document and export files are written only after every op succeeds; if one fails, nothing is written and the steps done so far come back with the error.
+
+```json
+{
+  "path": "/abs/icon.design.json",
+  "ops": [
+    { "op": "create_document", "template": "Game icon 512" },
+    { "op": "add_nodes", "nodes": [
+      { "type": "rect", "name": "bg", "width": 512, "height": 512, "cornerRadius": 112, "fill": "#6c5ce7" },
+      { "type": "path", "name": "star", "d": "M140 0 L173 100 L280 100 L193 160 L226 266 L140 200 L54 266 L87 160 L0 100 L107 100 Z", "fill": "#ffd34d", "x": { "center": "parent" }, "y": 60 },
+      { "type": "text", "content": "GO", "fontSize": 96, "fill": "#ffffff", "x": { "center": "parent" }, "y": { "below": "star", "gap": 16 } }
+    ] },
+    { "op": "export_png", "outPath": "/abs/icon.png", "preview": 128 }
+  ]
+}
+```
 
 For recipes, call the `help` tool with one of these topics: `coordinates`, `gradients`, `effects`, `shine`, `clip`, `outline`, `responses`, `export`, `text`, `compositing`, `layout`, `comic`, `components`, `style`.
 
