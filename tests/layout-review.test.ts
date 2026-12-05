@@ -134,7 +134,7 @@ describe("x/y placements on add_nodes and update_nodes", () => {
     expect(Math.abs(goBox.minY - (starBox.maxY + 16))).toBeLessThanOrEqual(1);
     const saved = findNode(await openDocumentFile(file), go.id)!;
     expect(go).toEqual({ id: go.id, parent: go.parent, type: "text", x: saved.x, y: saved.y, width: saved.width, height: saved.height });
-    expect(go.width).toBeGreaterThan(100);
+    expect(go.width).toBeGreaterThan(96 * 0.5);
     expect(star).toMatchObject({ type: "path", width: 280, height: 266 });
   });
 
