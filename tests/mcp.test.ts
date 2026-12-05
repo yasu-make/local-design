@@ -538,6 +538,26 @@ describe("MCP server", () => {
     expect(JSON.stringify(addNodes).length).toBeLessThanOrEqual(15_500);
   });
 
+  it("explains empty nodes and treats an empty parentId as the first frame", async () => {
+    const file = await tempFile("mcp-empty.design.json");
+    parseTool(await client.callTool({ name: "create_document", arguments: { path: file, template: "Game icon 512" } }));
+    const empty = (await client.callTool({ name: "add_nodes", arguments: { path: file, parentId: "", nodes: [] } })) as ToolResult;
+    expect(empty.isError).toBe(true);
+    expect(textOf(empty)).toContain("needs at least one node (omitted or empty parentId = the first frame) at nodes");
+    const design = (await client.callTool({
+      name: "create_design",
+      arguments: { path: file, ops: [{ op: "add_nodes", parentId: "", nodes: [] }] },
+    })) as ToolResult;
+    expect(textOf(design)).toContain("ops[0] add_nodes: nodes: needs at least one node");
+    const added = parseTool<{ ids: Array<{ parent: string; y: number }> }>(
+      await client.callTool({
+        name: "add_nodes",
+        arguments: { path: file, parentId: "", nodes: [{ type: "rect", width: 10, height: 10, y: { bottom: 16 } }] },
+      }),
+    );
+    expect(added.ids[0]).toMatchObject({ y: 486 });
+  });
+
   it("places nodes by constraints in one add_nodes and takes flat update_nodes", async () => {
     const file = await tempFile("mcp-place.design.json");
     parseTool(await client.callTool({ name: "create_document", arguments: { path: file, template: "Game icon 512" } }));

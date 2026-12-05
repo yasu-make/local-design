@@ -161,6 +161,25 @@ describe("x/y placements on add_nodes and update_nodes", () => {
     expect(cap.maxY).toBeCloseTo(290, 5);
   });
 
+  it("insets text ink from the parent edges with numeric left/right/top/bottom", async () => {
+    const file = await iconFile();
+    const text = { type: "text", content: "GO", fontSize: 96, fontWeight: 800 } as const;
+    const result = await addNodesOp(file, [
+      { ...text, x: { left: 16 }, y: { top: 370 } },
+      { ...text, x: { right: 16 }, y: { bottom: 16 } },
+      { ...text, x: 0, y: { top: "parent" } },
+    ]);
+    const [topLeft, bottomRight, aligned] = await Promise.all(result.ids.map((ref) => savedBox(file, ref.id)));
+    expect(Math.abs(topLeft.minX - 16)).toBeLessThanOrEqual(1);
+    expect(Math.abs(topLeft.minY - 370)).toBeLessThanOrEqual(1);
+    expect(Math.abs(bottomRight.maxX - (512 - 16))).toBeLessThanOrEqual(1);
+    expect(Math.abs(bottomRight.maxY - (512 - 16))).toBeLessThanOrEqual(1);
+    expect(Math.abs(aligned.minY)).toBeLessThanOrEqual(1);
+    await expect(addNodesOp(file, [{ type: "rect", width: 1, height: 1, y: { top: 4, gap: 2 } } as never])).rejects.toThrow(/gap works only with below\/above/);
+    await expect(addNodesOp(file, [{ type: "rect", width: 1, height: 1, y: { top: Infinity } }])).rejects.toThrow(/top offset must be a finite number/);
+    await expect(addNodesOp(file, [{ type: "rect", width: 1, height: 1, y: { middle: 4 } } as never])).rejects.toThrow(/middle must be "parent" or a sibling name, got 4/);
+  });
+
   it("resolves sibling chains in dependency order, whatever the input order", async () => {
     const file = await iconFile();
     const result = await addNodesOp(file, [

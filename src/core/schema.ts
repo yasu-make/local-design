@@ -192,13 +192,16 @@ const textMetricsSchema = z.object({
 
 const placementRef = z.string().min(1).max(200);
 const siblingRef = placementRef.refine((ref) => ref !== "parent");
+/** left/right/top/bottom: a ref to align with, or a number = inset from that parent edge. */
+const edgeRef = z.union([placementRef, z.number().finite()]);
+const EDGE_KEYS = ["left", "right", "top", "bottom"];
 
 export type Axis = "x" | "y";
 const PLACEMENT_KEYS: Record<Axis, string[]> = { x: ["center", "left", "right"], y: ["middle", "top", "bottom", "below", "above"] };
 /** The accepted forms, one example each; every placement error ends with these. */
 export const PLACEMENT_FORMS: Record<Axis, string> = {
-  x: 'x: 120 | x: {center: "parent"} (or left/right; a sibling name works too)',
-  y: 'y: 120 | y: {middle: "parent"} (or top/bottom; a sibling name works too) | y: {below: "star", gap: 16} (or above)',
+  x: 'x: 120 | x: {center: "parent"} (or left/right; a sibling name works too) | x: {left: 16} (or right; inset from the parent edge)',
+  y: 'y: 120 | y: {middle: "parent"} (or top/bottom; a sibling name works too) | y: {top: 370} (or bottom; inset from the parent edge) | y: {below: "star", gap: 16} (or above)',
 };
 
 /** Echo a bad value, cut short so a huge one does not flood the error. */
@@ -220,12 +223,14 @@ function placementProblem(axis: Axis, input: unknown): string {
     return PLACEMENT_KEYS[other].includes(key) ? `${key} is for ${other}; ${axis} takes ${PLACEMENT_KEYS[axis].join("|")}` : `unknown ${axis} key ${shown(key)}`;
   }
   const ref = value[key];
-  if (typeof ref !== "string" || ref === "") return `${key} must be "parent" or a sibling name, got ${shown(ref)}`;
   const stacked = key === "below" || key === "above";
+  if (!stacked && value.gap !== undefined) return `gap works only with below/above`;
+  const edge = EDGE_KEYS.includes(key);
+  if (edge && typeof ref === "number") return `${key} offset must be a finite number`;
+  if (typeof ref !== "string" || ref === "") return `${key} must be "parent" or a sibling name${edge ? " (or a number offset)" : ""}, got ${shown(ref)}`;
   if (stacked && ref === "parent") return `${key} needs a sibling name, not "parent" (use top/bottom for the parent)`;
   if (stacked && value.gap === undefined) return `${key} needs a number gap`;
   if (stacked && typeof value.gap !== "number") return `gap must be a number, got ${shown(value.gap)}`;
-  if (!stacked && value.gap !== undefined) return `gap works only with below/above`;
   return `${key} name is too long`;
 }
 
@@ -238,7 +243,7 @@ export function placementError(axis: Axis, input: unknown): string {
 export const xPlacementSchema = z.union(
   [
     z.number().finite(),
-    z.strictObject({ center: placementRef }), z.strictObject({ left: placementRef }), z.strictObject({ right: placementRef }),
+    z.strictObject({ center: placementRef }), z.strictObject({ left: edgeRef }), z.strictObject({ right: edgeRef }),
   ],
 );
 
@@ -247,8 +252,8 @@ export const yPlacementSchema = z.union(
   [
     z.number().finite(),
     z.strictObject({ middle: placementRef }),
-    z.strictObject({ top: placementRef }),
-    z.strictObject({ bottom: placementRef }),
+    z.strictObject({ top: edgeRef }),
+    z.strictObject({ bottom: edgeRef }),
     z.strictObject({ below: siblingRef, gap: z.number().finite() }),
     z.strictObject({ above: siblingRef, gap: z.number().finite() }),
   ],

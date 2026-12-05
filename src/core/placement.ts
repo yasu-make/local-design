@@ -12,6 +12,7 @@ export interface Placement {
   axis: Axis;
   anchor: Anchor;
   ref: string;
+  /** below/above gap, or the inset from the parent edge for start/end. */
   gap: number;
 }
 
@@ -30,16 +31,23 @@ function parse<T>(axis: Axis, schema: z.ZodType<T>, value: unknown): T {
   return parsed.data;
 }
 
-function xAnchor(value: XPlacement): { anchor: Anchor; ref: string; gap: number } {
-  if ("center" in value) return { anchor: "center", ref: value.center, gap: 0 };
-  if ("left" in value) return { anchor: "start", ref: value.left, gap: 0 };
-  return { anchor: "end", ref: value.right, gap: 0 };
+type Anchored = { anchor: Anchor; ref: string; gap: number };
+
+/** Align an edge to a ref, or inset it `ref` px from the same parent edge. */
+function edge(anchor: "start" | "end", ref: string | number): Anchored {
+  return typeof ref === "number" ? { anchor, ref: "parent", gap: ref } : { anchor, ref, gap: 0 };
 }
 
-function yAnchor(value: YPlacement): { anchor: Anchor; ref: string; gap: number } {
+function xAnchor(value: XPlacement): Anchored {
+  if ("center" in value) return { anchor: "center", ref: value.center, gap: 0 };
+  if ("left" in value) return edge("start", value.left);
+  return edge("end", value.right);
+}
+
+function yAnchor(value: YPlacement): Anchored {
   if ("middle" in value) return { anchor: "center", ref: value.middle, gap: 0 };
-  if ("top" in value) return { anchor: "start", ref: value.top, gap: 0 };
-  if ("bottom" in value) return { anchor: "end", ref: value.bottom, gap: 0 };
+  if ("top" in value) return edge("start", value.top);
+  if ("bottom" in value) return edge("end", value.bottom);
   if ("below" in value) return { anchor: "after", ref: value.below, gap: value.gap };
   return { anchor: "before", ref: value.above, gap: value.gap };
 }
@@ -96,11 +104,11 @@ function delta(placement: Placement, box: Box, target: Box): number {
   const [min, max] = placement.axis === "x" ? (["minX", "maxX"] as const) : (["minY", "maxY"] as const);
   switch (placement.anchor) {
     case "start":
-      return target[min] - box[min];
+      return target[min] + placement.gap - box[min];
     case "center":
       return (target[min] + target[max]) / 2 - (box[min] + box[max]) / 2;
     case "end":
-      return target[max] - box[max];
+      return target[max] - placement.gap - box[max];
     case "after":
       return target[max] + placement.gap - box[min];
     case "before":

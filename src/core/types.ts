@@ -499,11 +499,13 @@ export interface CreateDocumentOptions {
 
 /** "parent" (frame or group box) or a sibling's name or id. */
 export type PlacementRef = string;
-export type XPlacement = { center: PlacementRef } | { left: PlacementRef } | { right: PlacementRef };
+/** An edge placement: align to a ref, or a number = inset from the same parent edge. */
+export type EdgeRef = PlacementRef | number;
+export type XPlacement = { center: PlacementRef } | { left: EdgeRef } | { right: EdgeRef };
 export type YPlacement =
   | { middle: PlacementRef }
-  | { top: PlacementRef }
-  | { bottom: PlacementRef }
+  | { top: EdgeRef }
+  | { bottom: EdgeRef }
   | { below: PlacementRef; gap: number }
   | { above: PlacementRef; gap: number };
 

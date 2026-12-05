@@ -311,7 +311,7 @@ registerTool(
     inputSchema: {
       path: z.string(),
       parentId: z.string().optional(),
-      nodes: z.array(addNodeShape).min(1),
+      nodes: z.array(addNodeShape).min(1, "needs at least one node (omitted or empty parentId = the first frame)"),
       return: returnShape,
     },
   },
