@@ -1,7 +1,6 @@
-import { writeFile } from "node:fs/promises";
 import type { AlignRelativeTo, AlignTo, DistributeAxis } from "./align.js";
 import { findFrame, findNode, flattenNodes } from "./document.js";
-import { loadDocumentFile, resolveDocumentPath, saveDocumentFile } from "./io.js";
+import { loadDocumentFile, resolveDocumentPath, serializeDocument, WriteFilesError, writeFiles } from "./io.js";
 import {
   addFrameEdit,
   addNodesEdit,
@@ -25,7 +24,6 @@ import {
   type ExportSvgOptions,
   type NodeUpdate,
 } from "./ops.js";
-import { writePngFile } from "./png.js";
 import { documentFontFiles } from "./text-measure.js";
 import type { DesignDocument, FrameInput, PlacedNodeInput, ReturnMode, StylePatch } from "./types.js";
 
@@ -76,7 +74,7 @@ export interface CreateDesignResult {
   saved: boolean;
   path: string;
   steps: Array<Record<string, unknown>>;
-  /** The op that failed; nothing was written. */
+  /** The op that failed (or whose file could not be written); nothing was written. */
   error?: { index: number; op: string; message: string };
   /** PNG of the last op when it is export_png with preview. */
   preview?: { png: Buffer; width: number; height: number; maxWidth: number };
@@ -139,23 +137,24 @@ function editFor(op: EditOp): Edit<unknown> {
 
 /**
  * Run ops in order on one document in memory. The document and every export file are written
- * only after all ops succeed; on a failure nothing is written and the steps done so far come back
- * with the error. create_document may only be the first op.
+ * only after all ops succeed, all or none (see writeFiles); on a failure nothing is written and
+ * the steps done so far come back with the error. create_document may only be the first op.
  */
 export async function createDesign(filePath: string, ops: DesignOp[]): Promise<CreateDesignResult> {
   const resolved = resolveDocumentPath(filePath);
   const measure = textMeasure(await documentFontFiles(resolved));
   const steps: CreateDesignResult["steps"] = [];
-  const writes: Array<() => Promise<void>> = [];
+  /** Files to write by path, with the op that made each (a later export to the same path wins). */
+  const files = new Map<string, { data: string | Buffer; index: number; op: string }>();
   let doc: DesignDocument | undefined;
-  let changed = false;
+  let changedAt = -1;
   let preview: CreateDesignResult["preview"];
   for (const [index, raw] of ops.entries()) {
     try {
       if (raw.op === "create_document") {
         if (index !== 0) throw new Error("create_document must be the first op");
         doc = newDocument(resolved, raw.name, raw.frame, raw.template);
-        changed = true;
+        changedAt = index;
         const frames = doc.pages[0]?.frames.map(({ id, name, width, height }) => ({ id, name, width, height })) ?? [];
         steps.push({ op: raw.op, frames });
         continue;
@@ -165,18 +164,18 @@ export async function createDesign(filePath: string, ops: DesignOp[]): Promise<C
       if (op.op === "export_png") {
         const { op: _op, outPath, preview: maxWidth, ...options } = op;
         const { png, ...summary } = await renderPngExport(doc, resolved, outPath, options);
-        writes.push(() => writePngFile(summary.outPath, png));
+        files.set(summary.outPath, { data: png, index, op: op.op });
         steps.push({ op: op.op, ...summary });
         if (maxWidth && index === ops.length - 1) preview = { png, width: summary.width, height: summary.height, maxWidth };
       } else if (op.op === "export_svg") {
         const { op: _op, outPath, ...options } = op;
         const { svg, ...summary } = await renderSvgExport(doc, resolved, outPath, options);
-        writes.push(() => writeFile(summary.outPath, svg, "utf8"));
+        files.set(summary.outPath, { data: svg, index, op: op.op });
         steps.push({ op: op.op, ...summary });
       } else {
         const { document, result } = runEdit(doc, measure, editFor(op));
         doc = document;
-        changed = true;
+        changedAt = index;
         steps.push({ op: op.op, ...(result as object) });
       }
     } catch (error) {
@@ -184,7 +183,17 @@ export async function createDesign(filePath: string, ops: DesignOp[]): Promise<C
       return { saved: false, path: resolved, steps, error: { index, op: raw.op, message } };
     }
   }
-  if (doc && changed) await saveDocumentFile(resolved, doc);
-  for (const write of writes) await write();
-  return { saved: changed, path: resolved, steps, preview };
+  if (doc && changedAt >= 0) {
+    // Last, so the document is replaced only after every export file is in place.
+    files.delete(resolved);
+    files.set(resolved, { data: serializeDocument(doc), index: changedAt, op: ops[changedAt].op });
+  }
+  try {
+    await writeFiles([...files].map(([filePath, { data }]) => ({ path: filePath, data })));
+  } catch (error) {
+    const failed = error instanceof WriteFilesError && files.get(error.path);
+    if (!failed) throw error;
+    return { saved: false, path: resolved, steps, error: { index: failed.index, op: failed.op, message: (error as Error).message } };
+  }
+  return { saved: changedAt >= 0, path: resolved, steps, preview };
 }

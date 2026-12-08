@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { resolveRealPath } from "./paths.js";
 import { parseDocument } from "./schema.js";
@@ -34,11 +34,61 @@ export async function loadDocumentFile(filePath: string): Promise<DesignDocument
 }
 
 export async function saveDocumentFile(filePath: string, doc: DesignDocument): Promise<void> {
-  const json = serializeDocument(doc);
-  await mkdir(path.dirname(filePath), { recursive: true });
-  const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  await writeFile(tempPath, json, "utf8");
-  await rename(tempPath, filePath);
+  await writeFiles([{ path: filePath, data: serializeDocument(doc) }]);
+}
+
+/** A failed writeFiles: `path` is the file it failed on, `code` the fs error code. */
+export class WriteFilesError extends Error {
+  readonly code?: string;
+
+  constructor(
+    readonly path: string,
+    cause: unknown,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = "WriteFilesError";
+    this.code = (cause as NodeJS.ErrnoException | undefined)?.code;
+  }
+}
+
+export async function readIfExists(filePath: string): Promise<Buffer | null> {
+  try {
+    return await readFile(filePath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/**
+ * Write every file or none. Each is written to a temp file beside it (making missing folders),
+ * then all are renamed into place. On a failure the temp files are removed, files already replaced
+ * get their old contents back, and files that did not exist are removed again.
+ */
+export async function writeFiles(files: Array<{ path: string; data: string | Buffer }>): Promise<void> {
+  const temps: string[] = [];
+  const replaced: Array<{ path: string; previous: Buffer | null }> = [];
+  let index = 0;
+  try {
+    for (; index < files.length; index += 1) {
+      const file = files[index];
+      await mkdir(path.dirname(file.path), { recursive: true });
+      const temp = `${file.path}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
+      temps.push(temp);
+      await writeFile(temp, file.data, { flag: "wx" });
+    }
+    for (index = 0; index < files.length; index += 1) {
+      const previous = await readIfExists(files[index].path);
+      await rename(temps[index], files[index].path);
+      replaced.push({ path: files[index].path, previous });
+    }
+  } catch (error) {
+    for (const { path: filePath, previous } of replaced.reverse()) {
+      await (previous ? writeFile(filePath, previous) : rm(filePath, { force: true })).catch(() => undefined);
+    }
+    await Promise.all(temps.map((temp) => rm(temp, { force: true })));
+    throw new WriteFilesError(files[index]?.path ?? "", error);
+  }
 }
 
 export function resolveDocumentPath(inputPath: string): string {

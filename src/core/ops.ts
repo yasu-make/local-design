@@ -1,4 +1,3 @@
-import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DEFAULTS } from "../constants.js";
 import {
@@ -40,9 +39,9 @@ import { syncDocument } from "./components.js";
 import { STYLE_KINDS } from "./keys.js";
 import { styleUsage } from "./style.js";
 import { documentFontFiles, refreshDocumentTextMetrics } from "./text-measure.js";
-import { loadDocumentFile, resolveDocumentPath, saveDocumentFile } from "./io.js";
+import { loadDocumentFile, resolveDocumentPath, saveDocumentFile, writeFiles } from "./io.js";
 import { hasPaint } from "./paint.js";
-import { exportFramePngResult, writePngFile } from "./png.js";
+import { exportFramePngResult } from "./png.js";
 import { parseDocument } from "./schema.js";
 import { frameToSvg } from "./svg.js";
 import { presetSize, presetSizes, resolveCreateFrame } from "./templates.js";
@@ -508,7 +507,7 @@ export async function renderSvgExport(doc: DesignDocument, documentPath: string,
 export async function exportSvgOp(filePath: string, outPath: string, options: ExportSvgOptions = {}) {
   const resolved = resolveDocumentPath(filePath);
   const { svg, ...summary } = await renderSvgExport(await openDocumentFile(resolved), resolved, outPath, options);
-  await writeFile(summary.outPath, svg, "utf8");
+  await writeFiles([{ path: summary.outPath, data: svg }]);
   return summary;
 }
 
@@ -568,7 +567,7 @@ export async function exportPngOp(filePath: string, outPath: string, options: Ex
 export async function exportPngWithImageOp(filePath: string, outPath: string, options: ExportPngOptions = {}) {
   const resolved = resolveDocumentPath(filePath);
   const out = await renderPngExport(await openDocumentFile(resolved), resolved, outPath, options);
-  await writePngFile(out.outPath, out.png);
+  await writeFiles([{ path: out.outPath, data: out.png }]);
   return out;
 }
 

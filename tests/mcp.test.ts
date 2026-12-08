@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -687,6 +687,31 @@ describe("MCP server", () => {
     })) as ToolResult;
     expect(textOf(lateCreate)).toContain("create_document must be the first op");
     expect(await readFile(file, "utf8")).toBe(before);
+  });
+
+  it("create_design makes missing output folders and writes nothing when an export cannot be written", async () => {
+    const file = await tempFile("mcp-create-design-out.design.json");
+    const dir = path.dirname(file);
+    const out = path.join(dir, "new", "folder", "icon.png");
+    const draw = [
+      { op: "create_document", frame: { width: 32, height: 32 } },
+      { op: "add_nodes", nodes: [{ type: "rect", width: 10, height: 10 }] },
+    ];
+    const made = parseTool<{ saved: boolean }>(
+      await client.callTool({ name: "create_design", arguments: { path: file, ops: [...draw, { op: "export_png", outPath: out }] } }),
+    );
+    expect(made.saved).toBe(true);
+    expect((await readFile(out)).length).toBeGreaterThan(0);
+
+    const other = path.join(dir, "other.design.json");
+    await writeFile(path.join(dir, "blocker"), "file");
+    const failed = (await client.callTool({
+      name: "create_design",
+      arguments: { path: other, ops: [...draw, { op: "export_svg", outPath: path.join(dir, "blocker", "icon.svg") }] },
+    })) as ToolResult;
+    expect(failed.isError).toBe(true);
+    expect(JSON.parse(textOf(failed))).toMatchObject({ saved: false, error: { index: 2, op: "export_svg" } });
+    await expect(readFile(other)).rejects.toThrow();
   });
 
   it("rejects unknown tool keys and names them", async () => {

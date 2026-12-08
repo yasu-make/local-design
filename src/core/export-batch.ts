@@ -1,13 +1,20 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { DEFAULTS } from "../constants.js";
 import { listFrames, requireFrame } from "./document.js";
 import { prepareFrameForExport } from "./export-prepare.js";
 import { syncDocument } from "./components.js";
-import { DEFAULT_EXPORT_SIZE, DEFAULT_EXPORT_SIZES, formatExportNumber, parseExportSizeList, resolveExportSize } from "./export-size.js";
+import {
+  DEFAULT_EXPORT_SIZE,
+  DEFAULT_EXPORT_SIZES,
+  formatExportNumber,
+  parseExportSizeList,
+  resolveExportSize,
+  type ResolvedExportSize,
+} from "./export-size.js";
 import { ExportCollisionError, assertWritableFiles } from "./export-write.js";
-import { exportFramePngResult } from "./png.js";
-import { resolveDocumentPath } from "./io.js";
+import { framePngSource, rasterizeSvg } from "./png.js";
+import { resolveDocumentPath, writeFiles } from "./io.js";
 import { unchangedSincePrevious } from "./export-hash.js";
 import { isPathInside, resolveRealPath } from "./paths.js";
 import { frameToSvg } from "./svg.js";
@@ -72,14 +79,9 @@ function warningKey(warning: DesignWarning): string {
 
 interface PlannedFile {
   frame: Frame;
-  prepared: Frame;
-  fontFiles: string[];
   format: "png" | "svg";
-  sizeSpec: string;
-  scale: number;
-  width?: number;
-  height?: number;
-  fileName: string;
+  /** PNG only: the size to draw at. */
+  size?: ResolvedExportSize;
   outPath: string;
 }
 
@@ -118,18 +120,17 @@ export async function exportAllFrames(
 
   const planned: PlannedFile[] = [];
   const seenPaths = new Set<string>();
-  let index = 0;
   for (const frame of frames) {
-    const { frame: prepared, fontFiles } = preparedFrames.get(frame.id)!;
     for (const format of formats) {
-      if (format === "svg") {
+      const sizes = format === "svg" ? [undefined] : parsedSizes.map((parsed) => resolveExportSize(parsed, frame.width, frame.height));
+      for (const size of sizes) {
         const fileName = applyExportPattern(pattern, {
           name: frame.name,
           id: frame.id,
-          size: DEFAULT_EXPORT_SIZE,
-          scale: 1,
+          size: size?.spec ?? DEFAULT_EXPORT_SIZE,
+          scale: size?.scale ?? 1,
           ext: format,
-          index,
+          index: planned.length,
         });
         const outPath = resolveRealPath(path.join(outDir, fileName));
         if (path.isAbsolute(fileName) || fileName.includes("..") || !isPathInside(outPath, outDir, true)) {
@@ -139,50 +140,7 @@ export async function exportAllFrames(
           throw new ExportCollisionError(`Duplicate export filename: ${fileName}`);
         }
         seenPaths.add(outPath);
-        planned.push({
-          frame,
-          prepared,
-          fontFiles,
-          format,
-          sizeSpec: DEFAULT_EXPORT_SIZE,
-          scale: 1,
-          fileName,
-          outPath,
-        });
-        index += 1;
-        continue;
-      }
-      for (const parsed of parsedSizes) {
-        const resolved = resolveExportSize(parsed, frame.width, frame.height);
-        const fileName = applyExportPattern(pattern, {
-          name: frame.name,
-          id: frame.id,
-          size: resolved.spec,
-          scale: resolved.scale,
-          ext: format,
-          index,
-        });
-        const outPath = resolveRealPath(path.join(outDir, fileName));
-        if (path.isAbsolute(fileName) || fileName.includes("..") || !isPathInside(outPath, outDir, true)) {
-          throw new ExportPatternError(`Export path escapes output directory: ${fileName}`);
-        }
-        if (seenPaths.has(outPath)) {
-          throw new ExportCollisionError(`Duplicate export filename: ${fileName}`);
-        }
-        seenPaths.add(outPath);
-        planned.push({
-          frame,
-          prepared,
-          fontFiles,
-          format,
-          sizeSpec: resolved.spec,
-          scale: resolved.scale,
-          width: resolved.width,
-          height: resolved.height,
-          fileName,
-          outPath,
-        });
-        index += 1;
+        planned.push({ frame, format, size, outPath });
       }
     }
   }
@@ -192,44 +150,32 @@ export async function exportAllFrames(
     options.overwrite !== false,
   );
 
+  // Planned files come frame by frame, so the last frame's PNG source serves all its sizes.
+  let source: { frameId: string; svg: string; background?: string } | undefined;
   const files: BatchExportResult["files"] = [];
-  for (const item of planned) {
-    await mkdir(path.dirname(item.outPath), { recursive: true });
-    let unchanged = false;
-    if (item.format === "svg") {
-      const svg = frameToSvg(item.prepared, { transparent: options.transparent });
-      unchanged = await unchangedSincePrevious(item.outPath, svg);
-      await writeFile(item.outPath, svg, "utf8");
-      files.push({
-        frameId: item.frame.id,
-        name: item.frame.name,
-        size: item.sizeSpec,
-        scale: item.scale,
-        format: "svg",
-        outPath: item.outPath,
-        unchangedSincePrevious: unchanged,
-      });
+  const writes: Array<{ path: string; data: string | Buffer }> = [];
+  for (const { frame, format, size, outPath } of planned) {
+    const { frame: prepared, fontFiles } = preparedFrames.get(frame.id)!;
+    let data: string | Buffer;
+    if (size) {
+      if (source?.frameId !== frame.id) source = { frameId: frame.id, ...framePngSource(prepared, { transparent: options.transparent }) };
+      data = rasterizeSvg(source.svg, size.scale, source.background, fontFiles);
     } else {
-      const result = exportFramePngResult(item.prepared, {
-        size: item.sizeSpec,
-        transparent: options.transparent,
-        fontFiles: item.fontFiles,
-      });
-      unchanged = await unchangedSincePrevious(item.outPath, result.png);
-      await writeFile(item.outPath, result.png);
-      files.push({
-        frameId: item.frame.id,
-        name: item.frame.name,
-        size: result.size.spec,
-        scale: result.size.scale,
-        format: "png",
-        outPath: item.outPath,
-        width: result.size.width,
-        height: result.size.height,
-        unchangedSincePrevious: unchanged,
-      });
+      data = frameToSvg(prepared, { transparent: options.transparent });
     }
+    writes.push({ path: outPath, data });
+    files.push({
+      frameId: frame.id,
+      name: frame.name,
+      size: size?.spec ?? DEFAULT_EXPORT_SIZE,
+      scale: size?.scale ?? 1,
+      format,
+      outPath,
+      ...(size && { width: size.width, height: size.height }),
+      unchangedSincePrevious: await unchangedSincePrevious(outPath, data),
+    });
   }
+  await writeFiles(writes);
   return {
     files,
     warnings,

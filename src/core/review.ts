@@ -1,9 +1,8 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { assertWritableFiles } from "./export-write.js";
 import { frameWarnings, loadPreparedFrame } from "./frame-warnings.js";
-import { resolveDocumentPath } from "./io.js";
-import { exportFramePngResult, rasterizeSvg } from "./png.js";
+import { resolveExportSize } from "./export-size.js";
+import { resolveDocumentPath, writeFiles } from "./io.js";
+import { framePngSource, rasterizeSvg } from "./png.js";
 import { escapeXml } from "./xml.js";
 import type { DesignWarning } from "./types.js";
 
@@ -65,8 +64,7 @@ export function rasterizeSheet(parts: string[], width: number, height: number): 
 export async function writeSheetPng(outPath: string, png: Buffer, overwrite?: boolean): Promise<string> {
   const resolved = resolveDocumentPath(outPath);
   await assertWritableFiles([resolved], overwrite !== false);
-  await mkdir(path.dirname(resolved), { recursive: true });
-  await writeFile(resolved, png);
+  await writeFiles([{ path: resolved, data: png }]);
   return resolved;
 }
 
@@ -77,10 +75,11 @@ export async function writeSheetPng(outPath: string, png: Buffer, overwrite?: bo
 export async function exportReviewOp(filePath: string, options: ReviewOptions = {}): Promise<ReviewResult> {
   const { frame, fontFiles, frameId } = await loadPreparedFrame(filePath, options.frameId, options.assetRoots);
   const sizes = options.sizes?.length ? options.sizes : DEFAULT_REVIEW_SIZES;
+  const source = framePngSource(frame);
   const renders: Array<SheetTile & { label: string; spec: string }> = sizes.map((size) => {
-    const result = exportFramePngResult(frame, { size, fontFiles });
-    const { width, height, spec } = result.size;
-    return { label: `${spec} · ${width}×${height}`, png: result.png, width, height, spec, gray: false };
+    const { width, height, spec, scale } = resolveExportSize(size, frame.width, frame.height);
+    const png = rasterizeSvg(source.svg, scale, source.background, fontFiles);
+    return { label: `${spec} · ${width}×${height}`, png, width, height, spec, gray: false };
   });
   if (options.grayscale !== false && renders.length > 0) {
     const middle = renders[Math.floor(renders.length / 2)];
