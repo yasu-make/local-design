@@ -3,7 +3,11 @@ import { DEFAULTS } from "../constants.js";
 import type { DesignDocument, DesignNode, Paint } from "./types.js";
 
 export const HEX_COLOR = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
-const hexColor = z.string().regex(HEX_COLOR, "color must be #RGB, #RRGGBB, or #RRGGBBAA");
+/**
+ * Schemas with a registry id become one shared `definitions` entry (via `$ref`) in the MCP tools/list JSON.
+ * They are the parts that repeat inside a tool's input; parsing is unchanged.
+ */
+const hexColor = z.string().regex(HEX_COLOR, "color must be #RGB, #RRGGBB, or #RRGGBBAA").meta({ id: "color" });
 
 const TOKEN_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
 /** Valid by the pattern but also properties of plain objects or functions. */
@@ -61,10 +65,12 @@ export const styleUseSchema = z.object({
   glow: tokenNameSchema.optional(),
 });
 
-const colorStopSchema = z.object({
-  offset: z.number().finite().min(0).max(1),
-  color: hexColor,
-});
+const colorStopSchema = z
+  .object({
+    offset: z.number().finite().min(0).max(1),
+    color: hexColor,
+  })
+  .meta({ id: "colorStop" });
 
 export const linearGradientSchema = z.object({
   type: z.literal("linear"),
@@ -111,7 +117,7 @@ export const paintSchema: z.ZodType<Paint> = z.union([
   patternPaintSchema,
   noisePaintSchema,
   z.null(),
-]);
+]).meta({ id: "paint" });
 
 const dropShadowSchema = z.object({
   type: z.literal("dropShadow"),

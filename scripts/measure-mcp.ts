@@ -1,5 +1,5 @@
 /**
- * Measure MCP tools/list description sizes.
+ * Measure MCP tools/list sizes: whole payload, per tool, and descriptions.
  * Run: npx tsx scripts/measure-mcp.ts
  */
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -19,12 +19,14 @@ await client.connect(transport);
 const listed = await client.listTools();
 const descriptions = listed.tools.map((tool) => ({
   name: tool.name,
+  chars: JSON.stringify(tool).length,
   descriptionChars: (tool.description ?? "").length,
 }));
 const descriptionTotal = descriptions.reduce((sum, item) => sum + item.descriptionChars, 0);
 const addNodes = descriptions.find((item) => item.name === "add_nodes");
 const payload = JSON.stringify(listed);
 const report = {
+  instructionsChars: (client.getInstructions() ?? "").length,
   toolCount: listed.tools.length,
   descriptionTotal,
   addNodesDescriptionChars: addNodes?.descriptionChars ?? 0,

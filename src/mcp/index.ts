@@ -48,7 +48,7 @@ import {
   vignetteSchema,
 } from "../core/schema.js";
 import type { PlacedNodeInput, ReorderAction } from "../core/types.js";
-import { TOOL_DESCRIPTIONS } from "./descriptions.js";
+import { SERVER_INSTRUCTIONS, TOOL_DESCRIPTIONS } from "./descriptions.js";
 import { HELP_TOPICS, helpTopic } from "./help.js";
 
 function ok(value: unknown) {
@@ -176,7 +176,7 @@ const frameInputShape = strictInput("frame", {
   vignette: vignetteSchema.nullable().optional(),
 });
 
-const server = new McpServer({ name: TOOL_NAME, version: TOOL_VERSION });
+const server = new McpServer({ name: TOOL_NAME, version: TOOL_VERSION }, { instructions: SERVER_INSTRUCTIONS });
 
 /** Per-op schemas for `create_design`: the tool's own input with `op` in place of `path`. */
 const designOpSchemas = new Map<string, z.ZodType>();
