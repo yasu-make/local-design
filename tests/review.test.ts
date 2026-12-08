@@ -1,7 +1,10 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import pixelmatch from "pixelmatch";
+import { PNG } from "pngjs";
 import { describe, expect, it } from "vitest";
+import { DEFAULTS } from "../src/constants.js";
 import {
   addNodes,
   booleanNodes,
@@ -18,7 +21,8 @@ import { AssetPathError, resolveDocumentAssetPath } from "../src/core/images.js"
 import { loadDocumentFile } from "../src/core/io.js";
 import { exportDocumentPng, exportFramePng } from "../src/core/png.js";
 import { documentFrameToSvg, frameToSvg } from "../src/core/svg.js";
-import { apiFetch, diffPng, listenApi, pngPixel, ROOT } from "./helpers.js";
+import type { Frame } from "../src/core/types.js";
+import { apiFetch, listenApi, pngPixel, ROOT } from "./helpers.js";
 
 function clipPathBlocks(svg: string): string[] {
   return svg.match(/<clipPath\b[\s\S]*?<\/clipPath>/g) ?? [];
@@ -140,11 +144,57 @@ describe("6: 8-digit hex gradient stops emit stop-opacity", () => {
 });
 
 describe("7: v0.1 golden PNG from the pre-PR renderer", () => {
+  /** Dark ink in a region, in fully dark pixels. */
+  function ink(png: PNG, box: { x: number; y: number; width: number; height: number }): number {
+    let sum = 0;
+    for (let y = box.y; y < box.y + box.height; y += 1) {
+      for (let x = box.x; x < box.x + box.width; x += 1) {
+        const i = (y * png.width + x) * 4;
+        sum += 255 - (png.data[i] + png.data[i + 1] + png.data[i + 2]) / 3;
+      }
+    }
+    return sum / 255;
+  }
+
+  /**
+   * Shapes must match the golden outside the letter's box. The golden "A" was drawn with another
+   * font, so inside its box only the amount of ink is compared. Writes a diff image on a mismatch.
+   */
+  async function goldenMismatch(frame: Frame): Promise<string | null> {
+    const actual = PNG.sync.read(exportFramePng(frame));
+    const golden = PNG.sync.read(await readFile(path.join(ROOT, "fixtures/v0.1-render.golden.png")));
+    const letter = { x: 96, y: 48, width: 36, height: 32 };
+    const diff = new PNG({ width: golden.width, height: golden.height });
+    pixelmatch(actual.data, golden.data, diff.data, golden.width, golden.height, { threshold: DEFAULTS.pixelMatchTolerance });
+    let outside = 0;
+    for (let y = 0; y < golden.height; y += 1) {
+      for (let x = 0; x < golden.width; x += 1) {
+        const inLetter = x >= letter.x && x < letter.x + letter.width && y >= letter.y && y < letter.y + letter.height;
+        const i = (y * golden.width + x) * 4;
+        if (!inLetter && diff.data[i] === 255 && diff.data[i + 1] === 0 && diff.data[i + 2] === 0) outside += 1;
+      }
+    }
+    const inkRatio = ink(actual, letter) / ink(golden, letter);
+    const problems = [
+      outside / (golden.width * golden.height) >= 0.002 ? `${outside} px differ outside the letter` : "",
+      Math.abs(inkRatio - 1) > 0.5 ? `letter ink is ${inkRatio.toFixed(2)}x the golden` : "",
+    ].filter(Boolean);
+    if (problems.length === 0) return null;
+    const out = path.join(ROOT, "test-results", "v0.1-render.diff.png");
+    await mkdir(path.dirname(out), { recursive: true });
+    await writeFile(out, PNG.sync.write(diff));
+    return `${problems.join("; ")} (diff: ${out})`;
+  }
+
   it("matches the frozen golden export", async () => {
     const doc = await loadDocumentFile(path.join(ROOT, "fixtures/render.design.json"));
-    const png = exportFramePng(firstFrame(doc));
-    const golden = await readFile(path.join(ROOT, "fixtures/v0.1-render.golden.png"));
-    expect(diffPng(png, golden).ratio).toBeLessThan(0.02);
+    expect(await goldenMismatch(firstFrame(doc))).toBeNull();
+  });
+
+  it("fails when the letter is missing", async () => {
+    const frame = firstFrame(await loadDocumentFile(path.join(ROOT, "fixtures/render.design.json")));
+    const withoutLetter = { ...frame, children: frame.children.filter((node) => node.id !== "text_a") };
+    expect(await goldenMismatch(withoutLetter)).toContain("letter ink is 0.00x");
   });
 });
 
