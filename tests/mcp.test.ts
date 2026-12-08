@@ -400,6 +400,23 @@ describe("MCP server", () => {
     expect(gemPixel.a).toBeGreaterThan(20);
   });
 
+  it("warns in export_png when a fontFamily is not found", async () => {
+    const file = await tempFile("mcp-font.design.json");
+    parseTool(await client.callTool({ name: "create_document", arguments: { path: file, name: "Font" } }));
+    const added = parseTool<{ ids: Array<{ id: string }> }>(
+      await client.callTool({
+        name: "add_nodes",
+        arguments: { path: file, nodes: [{ type: "text", content: "GO", fontFamily: "No Such Font", x: 200, y: 200 }] },
+      }),
+    );
+    const result = parseTool<{ warnings: Array<{ code: string; id?: string; message?: string }> }>(
+      await client.callTool({ name: "export_png", arguments: { path: file, outPath: path.join(path.dirname(file), "font.png") } }),
+    );
+    expect(result.warnings).toContainEqual(
+      expect.objectContaining({ code: "font_missing", id: added.ids[0].id, fontFamily: "No Such Font", message: expect.stringContaining("Inter") }),
+    );
+  });
+
   it("exports Figma-style sizes and rejects invalid specs", async () => {
     const file = await tempFile("mcp-size.design.json");
     parseTool(

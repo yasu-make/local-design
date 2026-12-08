@@ -1,12 +1,13 @@
-import "@fontsource/inter/latin-400.css";
-import "@fontsource/inter/latin-500.css";
-import "@fontsource/inter/latin-600.css";
-import "@fontsource/inter/latin-700.css";
-import "@fontsource/inter/latin-800.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { BUNDLED_INTER_FACES } from "../constants";
 import { App } from "./App";
 import "./styles.css";
+
+// The Inter faces export draws with, served by the local server from fonts/ (not bundled again).
+for (const face of BUNDLED_INTER_FACES) {
+  document.fonts.add(new FontFace("Inter", `url(/fonts/${face.file})`, { weight: String(face.weight) }));
+}
 
 const root = document.getElementById("root");
 if (!root) throw new Error("root element missing");

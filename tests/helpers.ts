@@ -215,16 +215,18 @@ export function rawRequest(options: {
   });
 }
 
-export function diffPng(a: Buffer, b: Buffer): { mismatch: number; ratio: number; width: number; height: number } {
+export function diffPng(
+  a: Buffer,
+  b: Buffer,
+  threshold: number = DEFAULTS.pixelMatchTolerance,
+): { mismatch: number; ratio: number; width: number; height: number } {
   const imgA = PNG.sync.read(a);
   const imgB = PNG.sync.read(b);
   if (imgA.width !== imgB.width || imgA.height !== imgB.height) {
     throw new Error(`size mismatch ${imgA.width}x${imgA.height} vs ${imgB.width}x${imgB.height}`);
   }
   const diff = new PNG({ width: imgA.width, height: imgA.height });
-  const mismatch = pixelmatch(imgA.data, imgB.data, diff.data, imgA.width, imgA.height, {
-    threshold: DEFAULTS.pixelMatchTolerance,
-  });
+  const mismatch = pixelmatch(imgA.data, imgB.data, diff.data, imgA.width, imgA.height, { threshold });
   return {
     mismatch,
     ratio: mismatch / (imgA.width * imgA.height),

@@ -2,9 +2,9 @@
 
 This file lists licenses for production dependencies that are not MIT-only.
 
-## Inter (`@fontsource/inter`, and `fonts/Inter-*.ttf` from Inter 4.1) — SIL Open Font License 1.1
+## Inter (`fonts/Inter-*.ttf` from Inter 4.1) — SIL Open Font License 1.1
 
-The editor loads Inter through `@fontsource/inter`. The static Inter 4.1 TTF files in `fonts/` (Regular, Bold, ExtraBold) are unmodified copies from https://github.com/rsms/inter/releases/tag/v4.1; `fonts/OFL.txt` holds their license.
+The static Inter 4.1 TTF files in `fonts/` (Regular, Bold, ExtraBold) are unmodified copies from https://github.com/rsms/inter/releases/tag/v4.1; `fonts/OFL.txt` holds their license. Export draws with them and the editor loads the same files through `@font-face`.
 
 Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
 

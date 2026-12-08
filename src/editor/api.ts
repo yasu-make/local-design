@@ -288,3 +288,24 @@ export async function previewReview(payload: { path: string; frameId: string }):
   if (!res.ok) throw new Error(await readError(res, COPY.warnings.reviewFailed));
   return res.blob();
 }
+
+export interface DocumentFontFace {
+  index: number;
+  family: string;
+  weight: number;
+  style: string;
+}
+
+/** Fonts next to the document (and in its fonts/ folder) that the editor should load. */
+export async function fetchDocumentFonts(file: string): Promise<DocumentFontFace[]> {
+  const res = await fetch(`/api/fonts?file=${encodeURIComponent(file)}`, { headers: apiHeaders() });
+  if (!res.ok) throw new Error(await readError(res, COPY.loadFailed));
+  const body = (await res.json()) as { faces?: DocumentFontFace[] };
+  return body.faces ?? [];
+}
+
+export async function fetchDocumentFont(file: string, index: number): Promise<ArrayBuffer> {
+  const res = await fetch(`/api/font?file=${encodeURIComponent(file)}&index=${index}`, { headers: apiHeaders() });
+  if (!res.ok) throw new Error(await readError(res, COPY.loadFailed));
+  return res.arrayBuffer();
+}

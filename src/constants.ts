@@ -89,6 +89,13 @@ export const DEFAULTS = {
   vectorizeSmoothMax: 8,
 } as const;
 
+/** Inter 4.1 static faces in fonts/: export draws with them, and the editor loads them from /fonts/. */
+export const BUNDLED_INTER_FACES = [
+  { file: "Inter-Regular.ttf", weight: 400 },
+  { file: "Inter-Bold.ttf", weight: 700 },
+  { file: "Inter-ExtraBold.ttf", weight: 800 },
+] as const;
+
 export const FILE_EXTENSION = ".design.json";
 export const TOOL_NAME = "local-design";
 export const TOOL_VERSION = "0.2.0";

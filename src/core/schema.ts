@@ -194,6 +194,7 @@ const textMetricsSchema = z.object({
   key: z.string(),
   box: z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()]),
   lineX: z.array(z.number().finite()),
+  runs: z.array(z.array(z.object({ text: z.string(), x: z.number().finite(), fontFamily: z.string() }))).optional(),
 });
 
 const placementRef = z.string().min(1).max(200);
