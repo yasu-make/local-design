@@ -63,7 +63,11 @@ export type DesignWarning =
     }
   | { code: "decor_all"; id: string }
   | { code: "decor_largest"; id: string; childId: string }
-  | { code: "seam_no_effect"; id: string };
+  | { code: "seam_no_effect"; id: string }
+  /** No loaded font has this family name, so the text is drawn in Inter. */
+  | { code: "font_missing"; id: string; fontFamily: string; message: string }
+  /** A variable font: resvg draws only its default instance, at `weight`. */
+  | { code: "font_variable"; id: string; fontFamily: string; weight: number; message: string };
 
 export interface ColorStop {
   offset: number;
@@ -319,6 +323,17 @@ export interface TextMetrics {
   box: [number, number, number, number];
   /** Per-line x offset that implements textAlign. */
   lineX: number[];
+  /**
+   * Per line, pieces drawn as their own text runs at x (added to lineX). Set when a line needs
+   * another font for some characters, or when the fontFamily is missing and Inter stands in.
+   */
+  runs?: TextRun[][];
+}
+
+export interface TextRun {
+  text: string;
+  x: number;
+  fontFamily: string;
 }
 
 export interface TextNode extends BaseNode {

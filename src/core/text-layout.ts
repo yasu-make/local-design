@@ -1,6 +1,6 @@
 import { pathDBounds } from "./path-shape.js";
 import { attr, escapeXml } from "./xml.js";
-import type { TextAlign, TextMetrics, TextNode } from "./types.js";
+import type { DesignNode, TextAlign, TextMetrics, TextNode, TextRun } from "./types.js";
 
 /**
  * Text layout shared by the renderer (browser + Node) and the resvg measurer (Node).
@@ -11,6 +11,14 @@ import type { TextAlign, TextMetrics, TextNode } from "./types.js";
 const DEFAULT_LINE_HEIGHT = 1.2;
 
 type Box4 = [number, number, number, number];
+
+export function collectTextNodes(nodes: DesignNode[], out: TextNode[] = []): TextNode[] {
+  for (const node of nodes) {
+    if (node.type === "text") out.push(node);
+    else if (node.type === "group") collectTextNodes(node.children, out);
+  }
+  return out;
+}
 
 export function textLines(content: string): string[] {
   return content.split(/\r?\n/);
@@ -128,17 +136,28 @@ export function textFontAttrs(node: TextNode): string {
 /**
  * Inner markup of the <text> element. `pathId` must reference a <path> in <defs> when
  * the node has textPath. `lineX` overrides the per-line offsets (measuring uses zeros).
+ * `runs` (from metrics) draws each line as separate pieces, each with its own font.
  */
-export function textBodyXml(node: TextNode, lineX: number[], pathId?: string): string {
+export function textBodyXml(node: TextNode, lineX: number[], pathId?: string, runs?: TextRun[][]): string {
   if (node.textPath && pathId) {
     const offset = textPathStartOffset(node);
     return `<textPath href="#${escapeXml(pathId)}"${attr("startOffset", `${offset * 100}%`)}>${escapeXml(node.content.replace(/\r?\n/g, " "))}</textPath>`;
   }
   return textLines(node.content)
-    .map((line, index) => `<tspan x="${round3(lineX[index] ?? 0)}" y="${round3(lineBaseline(node, index))}">${escapeXml(line)}</tspan>`)
+    .map((line, index) => {
+      const x = lineX[index] ?? 0;
+      const y = round3(lineBaseline(node, index));
+      const pieces = runs?.[index] ?? [{ text: line, x: 0, fontFamily: node.fontFamily }];
+      return pieces
+        .map((run) => {
+          const family = run.fontFamily === node.fontFamily ? "" : attr("font-family", run.fontFamily);
+          return `<tspan x="${round3(x + run.x)}" y="${y}"${family}>${escapeXml(run.text)}</tspan>`;
+        })
+        .join("");
+    })
     .join("");
 }
 
-function round3(value: number): number {
+export function round3(value: number): number {
   return Math.round(value * 1000) / 1000;
 }

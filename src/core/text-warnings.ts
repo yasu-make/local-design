@@ -6,6 +6,7 @@ import { rasterizeSvg } from "./png.js";
 import { frameToSvg } from "./svg.js";
 import type { Box } from "./transform.js";
 import { firstChildIsMask } from "./group-mask.js";
+import { fontWarnings } from "./text-fonts.js";
 import { layoutWarnings } from "./warnings.js";
 import type { DesignNode, DesignWarning, Frame, Paint, TextNode } from "./types.js";
 
@@ -206,7 +207,12 @@ export function lowContrastWarnings(frame: Frame, fontFiles: string[] = [], thre
   return out;
 }
 
-/** Warnings returned by export: layout (near_edge/off_center) plus text overflow and contrast. */
+/** Warnings returned by export: fonts, layout (near_edge/off_center), text overflow, and contrast. */
 export function exportWarnings(frame: Frame, fontFiles: string[] = []): DesignWarning[] {
-  return [...layoutWarnings(frame), ...textOverflowWarnings(frame), ...lowContrastWarnings(frame, fontFiles)];
+  return [
+    ...fontWarnings(frame, fontFiles),
+    ...layoutWarnings(frame),
+    ...textOverflowWarnings(frame),
+    ...lowContrastWarnings(frame, fontFiles),
+  ];
 }

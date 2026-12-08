@@ -45,6 +45,9 @@ export function warningText(warning: DesignWarning): string {
       return W.decorLargest;
     case "seam_no_effect":
       return W.seamNoEffect;
+    case "font_missing":
+    case "font_variable":
+      return warning.message;
   }
 }
 

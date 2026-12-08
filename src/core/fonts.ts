@@ -1,49 +1,31 @@
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { BUNDLED_INTER_FACES } from "../constants.js";
+import { faceCodePoints, facesInFiles } from "./font-catalog.js";
 
 /**
  * Inter 4.1 static faces (SIL OFL 1.1, fonts/OFL.txt) shipped in the repo's fonts/ folder, so the
  * default text and generic sans-serif look the same on every OS. Static faces because resvg does
  * not pick weights from a variable font. Weights between them match by CSS rules (600 → 700).
  */
-const FONT_DIR = fileURLToPath(new URL("../../fonts/", import.meta.url));
-export const BUNDLED_FONT_FILES = ["Inter-Regular.ttf", "Inter-Bold.ttf", "Inter-ExtraBold.ttf"].map((file) =>
-  path.join(FONT_DIR, file),
-);
+export const BUNDLED_FONT_DIR = fileURLToPath(new URL("../../fonts/", import.meta.url));
+export const BUNDLED_FONT_FILES = BUNDLED_INTER_FACES.map((face) => path.join(BUNDLED_FONT_DIR, face.file));
 
-/** Code points with a glyph in a TrueType/OpenType font, from its format 12 cmap (Inter has one). */
-function fontCodePoints(font: Buffer): Set<number> {
-  const numTables = font.readUInt16BE(4);
-  let cmap = -1;
-  for (let i = 0; i < numTables; i += 1) {
-    const record = 12 + i * 16;
-    if (font.toString("latin1", record, record + 4) === "cmap") cmap = font.readUInt32BE(record + 8);
-  }
-  if (cmap < 0) throw new Error("Font has no cmap table");
-  for (let i = 0; i < font.readUInt16BE(cmap + 2); i += 1) {
-    const table = cmap + font.readUInt32BE(cmap + 4 + i * 8 + 4);
-    if (font.readUInt16BE(table) !== 12) continue;
-    const out = new Set<number>();
-    for (let g = 0; g < font.readUInt32BE(table + 12); g += 1) {
-      const group = table + 16 + g * 12;
-      const start = font.readUInt32BE(group);
-      const glyph = font.readUInt32BE(group + 8);
-      for (let c = start; c <= font.readUInt32BE(group + 4); c += 1) {
-        if (glyph + c - start !== 0) out.add(c);
-      }
-    }
-    return out;
-  }
-  throw new Error("Font has no format 12 cmap");
-}
+/** resvg's generic families: sans-serif is bundled Inter, the rest are its usual defaults. */
+export const GENERIC_FAMILIES: Record<string, string> = {
+  "sans-serif": "Inter",
+  serif: "Times New Roman",
+  monospace: "Courier New",
+  cursive: "Comic Sans MS",
+  fantasy: "Impact",
+};
 
 let bundledCodePoints: Set<number> | undefined;
 
 /** Code points every bundled Inter face can draw. */
-function bundledCoverage(): Set<number> {
+export function bundledCoverage(): Set<number> {
   if (!bundledCodePoints) {
-    const [first, ...rest] = BUNDLED_FONT_FILES.map((file) => fontCodePoints(readFileSync(file)));
+    const [first, ...rest] = facesInFiles(BUNDLED_FONT_FILES).map(faceCodePoints);
     bundledCodePoints = new Set([...first].filter((c) => rest.every((set) => set.has(c))));
   }
   return bundledCodePoints;
@@ -103,6 +85,10 @@ export function resvgFontOptions(svg: string, fontFiles: string[] = []) {
     loadSystemFonts: !bundledFontsSuffice(svg),
     fontFiles: [...BUNDLED_FONT_FILES, ...fontFiles],
     defaultFontFamily: "Inter",
-    sansSerifFamily: "Inter",
+    sansSerifFamily: GENERIC_FAMILIES["sans-serif"],
+    serifFamily: GENERIC_FAMILIES.serif,
+    monospaceFamily: GENERIC_FAMILIES.monospace,
+    cursiveFamily: GENERIC_FAMILIES.cursive,
+    fantasyFamily: GENERIC_FAMILIES.fantasy,
   };
 }

@@ -7,17 +7,21 @@ import { BUNDLED_FONT_FILES, resvgFontOptions } from "./fonts.js";
 import { exportAssetRoots, isAllowedAssetPath } from "./images.js";
 import { pathDBounds } from "./path-shape.js";
 import { resolveRealPath } from "./paths.js";
+import type { FontFaceInfo } from "./font-catalog.js";
+import { bundledFontDrawsNode, exportFaces, planTextFonts, type TextFontPlan } from "./text-fonts.js";
 import {
   alignLineXs,
+  collectTextNodes,
   lineBaseline,
+  round3,
   textBodyXml,
   textFontAttrs,
   textLines,
   textMetricsKey,
   unionBox4,
 } from "./text-layout.js";
-import { escapeXml } from "./xml.js";
-import type { DesignDocument, DesignNode, Frame, TextMetrics, TextNode } from "./types.js";
+import { attr, escapeXml } from "./xml.js";
+import type { DesignDocument, Frame, TextMetrics, TextNode, TextRun } from "./types.js";
 
 /**
  * Measures text with the same engine that rasterizes it. resvg converts <text> to glyph
@@ -78,8 +82,9 @@ function fontsHash(fontFiles: string[]): string {
   return hashBytes(JSON.stringify([process.platform, files])).slice(0, 16);
 }
 
-function measuredKey(node: TextNode, hash: string): string {
-  return `${textMetricsKey(node)} ${hash}`;
+function measuredKey(node: TextNode, hash: string, plan: TextFontPlan | null): string {
+  const faces = plan?.signature ? ` ${hashBytes(plan.signature).slice(0, 8)}` : "";
+  return `${textMetricsKey(node)} ${hash}${faces}`;
 }
 
 function remember(key: string, metrics: TextMetrics): void {
@@ -90,37 +95,71 @@ function remember(key: string, metrics: TextMetrics): void {
   cache.set(key, metrics);
 }
 
-interface Probe {
-  node: TextNode;
-  ids: string[];
+/** One run of a line, measured alone at x=0. */
+interface RunProbe {
+  id: string;
+  text: string;
+  fontFamily: string;
 }
 
-function probeMarkup(node: TextNode, index: number): { defs: string; body: string; ids: string[] } {
+interface Probe {
+  node: TextNode;
+  key: string;
+  /** Text on a path: the id of its one group. */
+  pathGroup?: string;
+  /** Per line, per run (one run per line unless the plan splits lines). */
+  lines: RunProbe[][];
+  /** Store the runs in metrics (the plan split the text or replaced its font). */
+  split: boolean;
+}
+
+/** Whitespace has no ink, so its advance is that of "|" + it minus that of "|". */
+const BAR = "|";
+
+function isWhitespaceRun(text: string): boolean {
+  return text !== "" && !/\S/u.test(text);
+}
+
+/**
+ * Group `${id}s` holds the run's ink at x=0. On lines with several runs, `${id}e` holds it
+ * end-anchored, so the two give the run's advance (`b` groups: the "|" used for whitespace).
+ */
+function runMarkup(node: TextNode, line: number, run: RunProbe, withAdvance: boolean): string {
   const font = textFontAttrs(node);
+  const family = run.fontFamily === node.fontFamily ? "" : attr("font-family", run.fontFamily);
+  const group = (id: string, body: string, anchor = "") =>
+    `<g id="${id}"><text${font}${anchor}><tspan x="0" y="${lineBaseline(node, line)}"${family}>${escapeXml(body)}</tspan></text></g>`;
+  if (!withAdvance) return group(`${run.id}s`, run.text);
+  const body = isWhitespaceRun(run.text) ? `${BAR}${run.text}` : run.text;
+  const pair = (id: string, text: string) => group(`${id}s`, text) + group(`${id}e`, text, ' text-anchor="end"');
+  return pair(run.id, body) + (body === run.text ? "" : pair(`${run.id}b`, BAR));
+}
+
+function probeMarkup(node: TextNode, index: number, key: string, plan: TextFontPlan | null): { defs: string; body: string; probe: Probe } {
   if (node.textPath) {
     const pathId = `mp${index}`;
-    const id = `m${index}_p`;
+    const pathGroup = `m${index}_p`;
     return {
       defs: `<path id="${pathId}" d="${escapeXml(node.textPath.d)}"/>`,
-      body: `<g id="${id}"><text${font}>${textBodyXml(node, [0], pathId)}</text></g>`,
-      ids: [id],
+      body: `<g id="${pathGroup}"><text${textFontAttrs(node)}>${textBodyXml(node, [0], pathId)}</text></g>`,
+      probe: { node, key, pathGroup, lines: [], split: false },
     };
   }
-  const ids: string[] = [];
-  // Measure each line alone at x=0 so alignment offsets can be derived from its ink span.
-  const body = textLines(node.content)
-    .map((line, lineIndex) => {
-      const id = `m${index}_${lineIndex}`;
-      ids.push(id);
-      return `<g id="${id}"><text${font}><tspan x="0" y="${lineBaseline(node, lineIndex)}">${escapeXml(line)}</tspan></text></g>`;
-    })
-    .join("");
-  return { defs: "", body, ids };
+  const runs = plan?.lines ?? textLines(node.content).map((text) => [{ text, fontFamily: node.fontFamily }]);
+  const bodies: string[] = [];
+  const lines = runs.map((line, lineIndex) =>
+    line.map((run, runIndex): RunProbe => {
+      const probe = { id: `m${index}_${lineIndex}_${runIndex}`, ...run };
+      bodies.push(runMarkup(node, lineIndex, probe, line.length > 1));
+      return probe;
+    }),
+  );
+  return { defs: "", body: bodies.join(""), probe: { node, key, lines, split: Boolean(plan?.lines) } };
 }
 
 function segmentBoxes(usvg: string): Map<string, Box4 | null> {
   const out = new Map<string, Box4 | null>();
-  const marks = [...usvg.matchAll(/<g id="(m\d+_(?:\d+|p))"(\/?)>/g)];
+  const marks = [...usvg.matchAll(/<g id="(m\d+_[0-9a-z_]+)"(\/?)>/g)];
   marks.forEach((mark, index) => {
     const id = mark[1];
     if (mark[2] === "/") {
@@ -142,13 +181,41 @@ function segmentBoxes(usvg: string): Map<string, Box4 | null> {
   return out;
 }
 
-function metricsFromProbe(probe: Probe, boxes: Map<string, Box4 | null>, fontSize: number, key: string): TextMetrics {
-  const node = probe.node;
-  if (node.textPath) {
-    const box = boxes.get(probe.ids[0]) ?? null;
+/** Pen advance of a run: start- minus end-anchored ink, plus the letter spacing resvg leaves off the end. */
+function runAdvance(boxes: Map<string, Box4 | null>, run: RunProbe, spacing: number): number {
+  const span = (id: string) => {
+    const start = boxes.get(`${id}s`);
+    const end = boxes.get(`${id}e`);
+    return start && end ? start[0] - end[0] + spacing : 0;
+  };
+  return isWhitespaceRun(run.text) ? span(run.id) - span(`${run.id}b`) : span(run.id);
+}
+
+function metricsFromProbe(probe: Probe, boxes: Map<string, Box4 | null>): TextMetrics {
+  const { node, key } = probe;
+  const fontSize = node.fontSize;
+  if (probe.pathGroup) {
+    const box = boxes.get(probe.pathGroup) ?? null;
     return { key, box: box ?? [0, 0, 1, fontSize], lineX: [0] };
   }
-  const lineBoxes = probe.ids.map((id) => boxes.get(id) ?? null);
+  const spacing = node.letterSpacing ?? 0;
+  const runs: TextRun[][] = [];
+  const lineBoxes = probe.lines.map((line) => {
+    let x = 0;
+    let box: Box4 | null = null;
+    const placed: TextRun[] = [];
+    for (const run of line) {
+      placed.push({ text: run.text, x: round3(x), fontFamily: run.fontFamily });
+      const ink = isWhitespaceRun(run.text) ? null : (boxes.get(`${run.id}s`) ?? null);
+      if (ink) {
+        const shifted: Box4 = [ink[0] + x, ink[1], ink[2] + x, ink[3]];
+        box = box ? unionBox4(box, shifted) : shifted;
+      }
+      if (line.length > 1) x += runAdvance(boxes, run, spacing);
+    }
+    runs.push(placed);
+    return box;
+  });
   const lineX = alignLineXs(
     lineBoxes.map((box) => (box ? [box[0], box[2]] : null)),
     node.textAlign ?? "left",
@@ -159,19 +226,24 @@ function metricsFromProbe(probe: Probe, boxes: Map<string, Box4 | null>, fontSiz
     const shifted: Box4 = [line[0] + lineX[index], line[1], line[2] + lineX[index], line[3]];
     box = box ? unionBox4(box, shifted) : shifted;
   });
-  return { key, box: box ?? [0, 0, 1, fontSize], lineX: lineX.map((value) => Math.round(value * 1000) / 1000) };
+  const metrics: TextMetrics = { key, box: box ?? [0, 0, 1, fontSize], lineX: lineX.map(round3) };
+  if (probe.split) metrics.runs = runs;
+  return metrics;
 }
 
 /**
  * Measure text nodes in place: sets `metrics` and sizes width/height to the ink box. Nodes whose
  * stored metrics already carry this key are not measured again. Returns the nodes that were measured.
+ * Fonts are planned first (text-fonts.ts); system fonts are read only for text Inter cannot draw.
  */
 function measureTextNodes(nodes: TextNode[], fontFiles: string[] = []): TextNode[] {
   const hash = fontsHash(fontFiles);
-  const pending: TextNode[] = [];
+  let faces: FontFaceInfo[] | undefined;
+  const pending: Array<{ node: TextNode; key: string; plan: TextFontPlan | null }> = [];
   const measured: TextNode[] = [];
   for (const node of nodes) {
-    const key = measuredKey(node, hash);
+    const plan = bundledFontDrawsNode(node) ? null : planTextFonts(node, (faces ??= exportFaces(fontFiles)));
+    const key = measuredKey(node, hash, plan);
     if (node.metrics?.key === key) {
       applyMetrics(node, node.metrics);
       continue;
@@ -179,16 +251,16 @@ function measureTextNodes(nodes: TextNode[], fontFiles: string[] = []): TextNode
     measured.push(node);
     const hit = cache.get(key);
     if (hit) applyMetrics(node, hit);
-    else pending.push(node);
+    else pending.push({ node, key, plan });
   }
   if (pending.length === 0) return measured;
   const defs: string[] = [];
   const bodies: string[] = [];
-  const probes: Probe[] = pending.map((node, index) => {
-    const markup = probeMarkup(node, index);
+  const probes: Probe[] = pending.map(({ node, key, plan }, index) => {
+    const markup = probeMarkup(node, index, key, plan);
     if (markup.defs) defs.push(markup.defs);
     bodies.push(markup.body);
-    return { node, ids: markup.ids };
+    return markup.probe;
   });
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><defs>${defs.join("")}</defs>${bodies.join("")}</svg>`;
   const usvg = new Resvg(svg, {
@@ -196,7 +268,7 @@ function measureTextNodes(nodes: TextNode[], fontFiles: string[] = []): TextNode
   }).toString();
   const boxes = segmentBoxes(usvg);
   for (const probe of probes) {
-    const metrics = metricsFromProbe(probe, boxes, probe.node.fontSize, measuredKey(probe.node, hash));
+    const metrics = metricsFromProbe(probe, boxes);
     remember(metrics.key, metrics);
     applyMetrics(probe.node, metrics);
   }
@@ -209,17 +281,11 @@ function round2(value: number): number {
 
 function applyMetrics(node: TextNode, metrics: TextMetrics): void {
   node.metrics = { key: metrics.key, box: [...metrics.box], lineX: [...metrics.lineX] };
+  if (metrics.runs) node.metrics.runs = metrics.runs.map((line) => line.map((run) => ({ ...run })));
   node.width = round2(Math.max(1, metrics.box[2]));
   node.height = round2(Math.max(1, metrics.box[3]));
 }
 
-function collectTextNodes(nodes: DesignNode[], out: TextNode[] = []): TextNode[] {
-  for (const node of nodes) {
-    if (node.type === "text") out.push(node);
-    else if (node.type === "group") collectTextNodes(node.children, out);
-  }
-  return out;
-}
 
 /** Measure every text node of a frame in place. */
 export function measureFrameTexts(frame: Frame, fontFiles: string[] = []): void {
