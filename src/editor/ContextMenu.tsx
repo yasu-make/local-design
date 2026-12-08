@@ -6,14 +6,15 @@ type ContextMenuResolution = { kind: "native" } | { kind: "open"; nodeId: string
 
 export function resolveContextMenuEvent(target: EventTarget | null): ContextMenuResolution {
   if (!(target instanceof Element)) return { kind: "native" };
-  if (isNativeContextMenuField(target)) return { kind: "native" };
+  if (isEditableField(target)) return { kind: "native" };
   if (!target.closest("[data-testid='canvas-viewport'], [data-testid='layer-panel']")) {
     return { kind: "native" };
   }
   return { kind: "open", nodeId: nodeIdFromContextMenuTarget(target) };
 }
 
-function isNativeContextMenuField(target: EventTarget | null): boolean {
+/** Form fields keep their own keys and context menu. */
+export function isEditableField(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   return Boolean(target.closest("input, textarea, select, [contenteditable='true'], [contenteditable='']"));
 }

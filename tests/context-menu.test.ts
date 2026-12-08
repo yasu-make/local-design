@@ -122,6 +122,15 @@ describe("contextMenuItems", () => {
     expect(idsOf(single)).not.toContain("alignLeft");
   });
 
+  it("disables Group when the selection spans different parents", () => {
+    const { document, nodes } = twoRects();
+    const grouped = groupNodes(document, [nodes[0].id]);
+    const mixed = menu({ document: grouped.document, selectedIds: [nodes[0].id, nodes[1].id] });
+    expect(item(mixed, "group").disabled).toBe(true);
+    const siblings = menu({ document, selectedIds: nodes.map((node) => node.id) });
+    expect(item(siblings, "group").disabled).toBe(false);
+  });
+
   it("group target shows ungroup and hides boolean ops", () => {
     const { document, nodes } = twoRects();
     const grouped = groupNodes(

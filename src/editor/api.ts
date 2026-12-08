@@ -92,7 +92,7 @@ export async function putDocument(file: string, document: DesignDocument): Promi
     body: JSON.stringify({ path: file, document }),
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error ?? COPY.saveFailedShort);
+  if (!res.ok) throw new Error(body.error ?? COPY.saveFailed);
   return (body.textMetrics ?? {}) as Record<string, MeasuredText>;
 }
 
@@ -117,9 +117,8 @@ export async function chooseExportFile(payload: {
     headers: apiHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
   });
-  const body = await res.json();
-  if (!res.ok) throw new Error(body.error ?? COPY.exportFailed);
-  return body as ChooseDestinationResult;
+  if (!res.ok) throw new Error(await readError(res, COPY.exportFailed));
+  return (await res.json()) as ChooseDestinationResult;
 }
 
 export async function chooseExportFolder(payload: { path: string }): Promise<ChooseDestinationResult> {
@@ -128,9 +127,8 @@ export async function chooseExportFolder(payload: { path: string }): Promise<Cho
     headers: apiHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
   });
-  const body = await res.json();
-  if (!res.ok) throw new Error(body.error ?? COPY.exportFailed);
-  return body as ChooseDestinationResult;
+  if (!res.ok) throw new Error(await readError(res, COPY.exportFailed));
+  return (await res.json()) as ChooseDestinationResult;
 }
 
 export async function previewExport(payload: {
@@ -220,9 +218,8 @@ export async function vectorizeViaApi(
     headers: apiHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
   });
-  const body = await res.json();
-  if (!res.ok) throw new Error(body.error ?? COPY.vectorizeFailed);
-  return body;
+  if (!res.ok) throw new Error(await readError(res, COPY.vectorizeFailed));
+  return res.json();
 }
 
 export async function previewVectorizeViaApi(payload: VectorizeApiOptions): Promise<{
@@ -239,9 +236,8 @@ export async function previewVectorizeViaApi(payload: VectorizeApiOptions): Prom
     headers: apiHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
   });
-  const body = await res.json();
-  if (!res.ok) throw new Error(body.error ?? COPY.vectorizeFailed);
-  return body;
+  if (!res.ok) throw new Error(await readError(res, COPY.vectorizeFailed));
+  return res.json();
 }
 
 export function watchDocument(file: string, onChange: () => void): () => void {

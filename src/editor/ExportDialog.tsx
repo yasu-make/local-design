@@ -5,7 +5,6 @@ import { isExportTransparent } from "../core/export-flags";
 import {
   DEFAULT_EXPORT_SIZE,
   DEFAULT_EXPORT_SIZES_TEXT,
-  ExportSizeError,
   formatExportDimensions,
   parseExportSize,
   parseExportSizeList,
@@ -102,10 +101,18 @@ export function ExportDialog({
         );
       }
       return specs.map((spec) => formatExportDimensions(resolveExportSize(spec, source.width, source.height)));
-    } catch (error) {
-      return error instanceof ExportSizeError ? [] : [];
+    } catch {
+      return [];
     }
   }, [batch, sizesText, size, frames, source]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   useEffect(() => {
     let cancelled = false;
@@ -149,6 +156,7 @@ export function ExportDialog({
             return URL.createObjectURL(result.blob);
           });
           setPreviewMeta(`${result.width} x ${result.height} px · ${result.size}`);
+          setInlineError(null);
         })
         .catch((error: unknown) => {
           if (stale) return;
