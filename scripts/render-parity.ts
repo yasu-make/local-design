@@ -14,7 +14,8 @@ import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
 import { flattenNodes } from "../src/core/document.js";
 import { loadDocumentFile } from "../src/core/io.js";
-import { exportFramePngAsync } from "../src/core/png.js";
+import { prepareFrameForExport } from "../src/core/export-prepare.js";
+import { exportFramePng } from "../src/core/png.js";
 import type { DesignNode, Frame } from "../src/core/types.js";
 import { sampleDocs } from "./sample-docs.js";
 
@@ -62,7 +63,8 @@ async function render(outDir: string): Promise<void> {
   }
   const cases: CaseResult[] = [];
   for (const job of jobs) {
-    const png = await exportFramePngAsync(job.frame, { size: job.size, documentPath: job.documentPath });
+    const prepared = await prepareFrameForExport(job.frame, job.documentPath);
+    const png = exportFramePng(prepared.frame, { size: job.size, fontFiles: prepared.fontFiles });
     await writeFile(path.join(outDir, `${job.name}.png`), png);
     cases.push({
       name: job.name,
