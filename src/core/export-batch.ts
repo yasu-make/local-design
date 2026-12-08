@@ -28,7 +28,7 @@ export class ExportPatternError extends Error {
   }
 }
 
-export function assertSafeExportPattern(pattern: string): void {
+function assertSafeExportPattern(pattern: string): void {
   if (!pattern.trim()) {
     throw new ExportPatternError("Export pattern is empty");
   }
@@ -37,12 +37,12 @@ export function assertSafeExportPattern(pattern: string): void {
   }
 }
 
-export function sanitizeFileToken(value: string): string {
+function sanitizeFileToken(value: string): string {
   const cleaned = value.replace(/[<>:"/\\|?*]/g, "_").replace(/\s+/g, " ").trim();
   return cleaned.length ? cleaned : "frame";
 }
 
-export function applyExportPattern(
+function applyExportPattern(
   pattern: string,
   tokens: { name: string; id: string; size: string; scale: number; ext: string; index: number },
 ): string {

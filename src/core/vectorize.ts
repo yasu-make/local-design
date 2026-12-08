@@ -103,7 +103,7 @@ function copyImageTransform(image: ImageNode, name: string, children: DesignNode
   };
 }
 
-export function vectorizeImageInDocument(
+function vectorizeImageInDocument(
   doc: DesignDocument,
   nodeId: string,
   layers: Array<{ fill: string; d: string }>,

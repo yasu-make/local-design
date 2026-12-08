@@ -609,15 +609,3 @@ export function documentFrameToSvg(
   const frame = requireFrame(doc, options.frameId);
   return frameToSvg(frame, options);
 }
-
-export function svgRootAttributes(
-  frame: Frame,
-  nodeIds?: string[],
-): { width: number; height: number; viewBox: string } {
-  const box = exportCanvasBox(frame, nodeIds);
-  return {
-    width: box.width,
-    height: box.height,
-    viewBox: `${box.minX} ${box.minY} ${box.width} ${box.height}`,
-  };
-}

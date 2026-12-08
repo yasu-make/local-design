@@ -8,7 +8,7 @@ import { ExportSelectionError } from "../core/export-bounds.js";
 import { ExportSizeError } from "../core/export-size.js";
 import { ExportCollisionError, ExportExistsError, ExportTargetError } from "../core/export-write.js";
 import { AssetPathError, readLocalImage, resolveDocumentAssetPath } from "../core/images.js";
-import { DocumentNotFoundError, loadDocumentFile, saveDocumentFile, serializeDocument } from "../core/io.js";
+import { DocumentNotFoundError, loadDocumentFile, saveDocumentFile } from "../core/io.js";
 import { documentFontFiles, refreshDocumentTextMetrics } from "../core/text-measure.js";
 import { resolveRealPath } from "../core/paths.js";
 import {
@@ -94,7 +94,7 @@ export function createLocalApp(config: LocalServerConfig): express.Express {
   return app;
 }
 
-export function createApiRouter(config: LocalServerConfig): express.Router {
+function createApiRouter(config: LocalServerConfig): express.Router {
   const router = express.Router();
   const destinations = destinationStore(config);
   const documents = documentStore(config);
@@ -477,5 +477,3 @@ function withFileName(message: string): string {
   const match = /^(File not found: |Invalid JSON in )(.+)$/.exec(message);
   return match ? match[1] + path.basename(match[2]) : message;
 }
-
-export { serializeDocument };

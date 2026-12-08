@@ -1,7 +1,7 @@
-export const EXPORT_MIN_SCALE = 0.01;
-export const EXPORT_MAX_SCALE = 16;
-export const EXPORT_MIN_PX = 1;
-export const EXPORT_MAX_PX = 8192;
+const EXPORT_MIN_SCALE = 0.01;
+const EXPORT_MAX_SCALE = 16;
+const EXPORT_MIN_PX = 1;
+const EXPORT_MAX_PX = 8192;
 export const DEFAULT_EXPORT_SIZE = "1x";
 export const DEFAULT_EXPORT_SIZES = ["1x", "2x"] as const;
 export const DEFAULT_EXPORT_SIZES_TEXT = "1x, 2x";

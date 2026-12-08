@@ -35,7 +35,7 @@ export function selectedSubtree(
   return out;
 }
 
-export function unionBoxes(boxes: Box[]): Box | null {
+function unionBoxes(boxes: Box[]): Box | null {
   const valid = boxes.filter((box) => Number.isFinite(box.minX));
   if (valid.length === 0) return null;
   return {
@@ -91,7 +91,7 @@ function expandEffects(box: Box, effects: Effect[] | undefined): Box {
   return out;
 }
 
-export function visualBoxLocal(node: DesignNode): Box | null {
+function visualBoxLocal(node: DesignNode): Box | null {
   if (!node.visible) return null;
   let box: Box;
   if (node.type === "group") {
@@ -112,7 +112,7 @@ export function visualBoxLocal(node: DesignNode): Box | null {
   return expandEffects(box, node.effects);
 }
 
-export function visualBoxInParent(node: DesignNode): Box | null {
+function visualBoxInParent(node: DesignNode): Box | null {
   const local = visualBoxLocal(node);
   if (!local) return null;
   return transformBox(local, nodeLocalMatrix(node));
@@ -129,7 +129,7 @@ export interface ExportCanvasBox extends Box {
   height: number;
 }
 
-export function frameCanvasBox(frame: Frame): ExportCanvasBox {
+function frameCanvasBox(frame: Frame): ExportCanvasBox {
   return { minX: 0, minY: 0, maxX: frame.width, maxY: frame.height, width: frame.width, height: frame.height };
 }
 

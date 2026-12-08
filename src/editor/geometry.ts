@@ -1,16 +1,6 @@
-import type { DesignNode } from "../core/types";
-
 export interface Point {
   x: number;
   y: number;
-}
-
-export function clientToFrame(event: { clientX: number; clientY: number }, frameEl: Element, zoom: number): Point {
-  const rect = frameEl.getBoundingClientRect();
-  return {
-    x: (event.clientX - rect.left) / zoom,
-    y: (event.clientY - rect.top) / zoom,
-  };
 }
 
 export function boxFromPoints(a: Point, b: Point): { x: number; y: number; width: number; height: number } {
@@ -22,10 +12,6 @@ export function boxFromPoints(a: Point, b: Point): { x: number; y: number; width
     width: Math.max(1, Math.abs(b.x - a.x)),
     height: Math.max(1, Math.abs(b.y - a.y)),
   };
-}
-
-export function nodeCenter(node: DesignNode): Point {
-  return { x: node.x + node.width / 2, y: node.y + node.height / 2 };
 }
 
 export function hashString(value: string): string {

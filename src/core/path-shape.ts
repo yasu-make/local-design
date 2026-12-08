@@ -45,7 +45,7 @@ export function assertPathD(d: string): void {
   }
 }
 
-export function rectToPathD(width: number, height: number, cornerRadius = 0): string {
+function rectToPathD(width: number, height: number, cornerRadius = 0): string {
   if (cornerRadius <= 0) {
     return `M 0 0 H ${width} V ${height} H 0 Z`;
   }
@@ -53,13 +53,13 @@ export function rectToPathD(width: number, height: number, cornerRadius = 0): st
   return `M ${r} 0 H ${width - r} A ${r} ${r} 0 0 1 ${width} ${r} V ${height - r} A ${r} ${r} 0 0 1 ${width - r} ${height} H ${r} A ${r} ${r} 0 0 1 0 ${height - r} V ${r} A ${r} ${r} 0 0 1 ${r} 0 Z`;
 }
 
-export function ellipseToPathD(width: number, height: number): string {
+function ellipseToPathD(width: number, height: number): string {
   const rx = width / 2;
   const ry = height / 2;
   return `M ${rx} 0 A ${rx} ${ry} 0 1 1 ${rx} ${height} A ${rx} ${ry} 0 1 1 ${rx} 0 Z`;
 }
 
-export function lineToPathD(x1: number, y1: number, x2: number, y2: number): string {
+function lineToPathD(x1: number, y1: number, x2: number, y2: number): string {
   return `M ${x1} ${y1} L ${x2} ${y2}`;
 }
 

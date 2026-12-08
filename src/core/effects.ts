@@ -120,9 +120,3 @@ export function effectsFilterXml(
   }
   return `<filter id="${escapeXml(id)}" ${region}>${parts.join("")}</filter>`;
 }
-
-/** @deprecated kept for single-effect call sites in tests */
-export function effectFilterXml(id: string, effect: Effect, width: number, height: number, minPad = 0): string {
-  const xml = effectsFilterXml(id, [effect], width + minPad, height + minPad);
-  return xml ?? "";
-}

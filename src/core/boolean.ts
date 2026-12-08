@@ -20,11 +20,6 @@ export function contributesToSeam(node: DesignNode): boolean {
   return true;
 }
 
-/** @deprecated use contributesToSeam — kept for seam drawing call sites */
-export function isStructuralNode(node: DesignNode): boolean {
-  return contributesToSeam(node);
-}
-
 let scope: paper.PaperScope | null = null;
 
 function getScope(): paper.PaperScope {
@@ -290,7 +285,7 @@ function filletItem(item: paper.PathItem, radius: number): paper.PathItem {
   }
 }
 
-export function booleanPathData(
+function booleanPathData(
   nodes: DesignNode[],
   op: BooleanOp,
   radius = 0,
@@ -455,32 +450,6 @@ export function filledExteriorPathData(
       filled = grown;
     }
     return itemToGeometry(filled);
-  } catch {
-    item.remove();
-    return null;
-  }
-}
-
-export function dilatedPathData(
-  node: DesignNode,
-  amount: number,
-): { d: string; x: number; y: number; width: number; height: number } | null {
-  const item = pathItemFromNode(node, false);
-  if (!item) return null;
-  if (amount <= 0) {
-    try {
-      return itemToGeometry(item);
-    } catch {
-      item.remove();
-      return null;
-    }
-  }
-  try {
-    const ring = item.outline({ width: amount * 2, join: "round", cap: "round", insert: false });
-    const grown = item.unite(ring);
-    item.remove();
-    ring.remove();
-    return itemToGeometry(grown);
   } catch {
     item.remove();
     return null;

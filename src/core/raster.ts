@@ -127,7 +127,7 @@ export function decodeImageBytes(bytes: Buffer): RgbaImage {
   return decodeViaResvg(bytes, kind);
 }
 
-export function parseDataUrl(src: string): { mime: string; bytes: Buffer } {
+function parseDataUrl(src: string): { mime: string; bytes: Buffer } {
   const match = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(src.trim());
   if (!match) throw new Error("Invalid data URL");
   const mime = match[1] || "application/octet-stream";

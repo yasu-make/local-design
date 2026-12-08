@@ -1,26 +1,15 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { mimeForImageKind, sniffImageKind } from "./image-kind.js";
 import { isDataUrl, isFileUrl, isRemoteUrl } from "./image-href.js";
 import { isPathInside, resolveRealPath } from "./paths.js";
 import type { DesignNode, Frame } from "./types.js";
-
-export { browserImageHref, isDataUrl, isFileUrl, isRemoteUrl } from "./image-href.js";
-
-export function isAbsoluteFilePath(src: string): boolean {
-  return path.isAbsolute(src);
-}
 
 export class AssetPathError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "AssetPathError";
   }
-}
-
-export function isInsideDirectory(filePath: string, directory: string): boolean {
-  return isPathInside(filePath, directory);
 }
 
 function rejectUrlSrc(src: string): void {
@@ -58,19 +47,7 @@ export function resolveDocumentAssetPath(src: string, documentPath: string): str
   return resolved;
 }
 
-export function resolveImagePath(src: string, documentPath?: string): string {
-  const trimmed = src.trim();
-  if (!trimmed) return trimmed;
-  if (isDataUrl(trimmed) || isRemoteUrl(trimmed)) return trimmed;
-  if (isFileUrl(trimmed)) {
-    throw new AssetPathError("file: image URLs are not allowed");
-  }
-  if (documentPath) return resolveDocumentAssetPath(trimmed, documentPath);
-  if (isAbsoluteFilePath(trimmed)) return resolveRealPath(trimmed);
-  return trimmed;
-}
-
-export function parseAssetRoots(raw?: string): string[] {
+function parseAssetRoots(raw?: string): string[] {
   if (!raw) return [];
   return raw
     .split(/[:;]/g)
@@ -167,18 +144,6 @@ export async function embedImageSrc(
   }
 }
 
-export function collectImageSrcs(nodes: DesignNode[]): string[] {
-  const out: string[] = [];
-  const walk = (list: DesignNode[]) => {
-    for (const node of list) {
-      if (node.type === "image") out.push(node.src);
-      if (node.type === "group") walk(node.children);
-    }
-  };
-  walk(nodes);
-  return out;
-}
-
 export async function embedFrameImages(
   frame: Frame,
   documentPath?: string,
@@ -195,10 +160,4 @@ export async function embedFrameImages(
   };
   await walk(clone.children);
   return clone;
-}
-
-export function fileUrlFor(src: string, documentPath?: string): string {
-  const resolved = resolveImagePath(src, documentPath);
-  if (isDataUrl(resolved) || isRemoteUrl(resolved)) return resolved;
-  return pathToFileURL(resolved).href;
 }

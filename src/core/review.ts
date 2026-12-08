@@ -7,7 +7,7 @@ import { escapeXml } from "./xml.js";
 import type { DesignWarning } from "./types.js";
 
 /** Typical small displays: game list tiles and video sidebars sit around 160–320px wide. */
-export const DEFAULT_REVIEW_SIZES = ["640w", "320w", "160w"];
+const DEFAULT_REVIEW_SIZES = ["640w", "320w", "160w"];
 
 export interface ReviewOptions {
   frameId?: string;

@@ -120,7 +120,7 @@ export function createEmptyDocument(
   };
 }
 
-export function createPage(name: string = DEFAULTS.pageName, frame: FrameInput | false = {}): Page {
+function createPage(name: string = DEFAULTS.pageName, frame: FrameInput | false = {}): Page {
   return {
     id: createId("page"),
     name,
@@ -128,7 +128,7 @@ export function createPage(name: string = DEFAULTS.pageName, frame: FrameInput |
   };
 }
 
-export function createFrame(nameOrInput: string | FrameInput = DEFAULTS.frameName): Frame {
+function createFrame(nameOrInput: string | FrameInput = DEFAULTS.frameName): Frame {
   const input: FrameInput = typeof nameOrInput === "string" ? { name: nameOrInput } : nameOrInput;
   return {
     id: createId("frame"),
@@ -148,7 +148,7 @@ export function cloneDocument(doc: DesignDocument): DesignDocument {
   return structuredClone(doc);
 }
 
-export function bumpRevision(doc: DesignDocument): DesignDocument {
+function bumpRevision(doc: DesignDocument): DesignDocument {
   return { ...doc, revision: doc.revision + 1 };
 }
 
@@ -219,7 +219,7 @@ export function findNode(doc: DesignDocument, nodeId: string): DesignNode | unde
   return findNodeLocation(doc, nodeId)?.node;
 }
 
-export function requireNode(doc: DesignDocument, nodeId: string): DesignNode {
+function requireNode(doc: DesignDocument, nodeId: string): DesignNode {
   const node = findNode(doc, nodeId);
   if (!node) throw new Error(`Node not found: ${nodeId}`);
   return node;
@@ -254,7 +254,7 @@ function childrenOf(parent: DesignNode[] | Frame): DesignNode[] {
   return Array.isArray(parent) ? parent : parent.children;
 }
 
-export function normalizeBox(x: number, y: number, width: number, height: number) {
+function normalizeBox(x: number, y: number, width: number, height: number) {
   let nextX = x;
   let nextY = y;
   let nextW = width;
@@ -977,16 +977,6 @@ export function replaceNode(
   return { document: commitValid(bumpRevision(next)), node: replacement };
 }
 
-export function frameSpaceOrigin(ancestors: DesignNode[]): { x: number; y: number; rotation: number } {
-  const m = ancestorMatrix(ancestors);
-  const origin = apply(m, 0, 0);
-  return {
-    x: origin.x,
-    y: origin.y,
-    rotation: (Math.atan2(m.b, m.a) * 180) / Math.PI,
-  };
-}
-
 export function nodeInFrameSpace(node: DesignNode, ancestors: DesignNode[]) {
   const m = multiply(ancestorMatrix(ancestors), nodeLocalMatrix(node));
   const origin = apply(m, 0, 0);
@@ -1027,14 +1017,6 @@ export function frameDeltaToLocal(
     ? multiply(ancestorMatrix(ancestors), nodeLocalMatrix(node))
     : ancestorMatrix(ancestors);
   return applyLinear(invert(m), dx, dy);
-}
-
-export function setNodeHidden(doc: DesignDocument, nodeId: string, hidden: boolean): DesignDocument {
-  return updateNodes(doc, [{ id: nodeId, patch: { visible: !hidden } }]);
-}
-
-export function setNodeLocked(doc: DesignDocument, nodeId: string, locked: boolean): DesignDocument {
-  return updateNodes(doc, [{ id: nodeId, patch: { locked } }]);
 }
 
 export function renameNode(doc: DesignDocument, nodeId: string, name: string): DesignDocument {

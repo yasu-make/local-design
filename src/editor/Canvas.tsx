@@ -3,7 +3,7 @@ import { ancestorTransformAttr, nodeTransformAttr } from "../core/document";
 import { SAFE_AREA_INSET } from "../core/safe-area";
 import type { DesignNode, Frame } from "../core/types";
 import { frameInnerSvg } from "../core/svg";
-import { clientToFrame, pathVerticesToD, type PathVertex, type Point } from "./geometry";
+import { pathVerticesToD, type PathVertex, type Point } from "./geometry";
 import { RESIZE_HANDLE_IDS, type ResizeHandleId } from "./cursor";
 
 interface DraftBox {
@@ -278,8 +278,4 @@ function handles(node: DesignNode) {
     const [fx, fy] = HANDLE_FRACTION[id];
     return { id, x: fx * node.width, y: fy * node.height };
   });
-}
-
-export function pointOnFrame(event: { clientX: number; clientY: number }, frameEl: Element, zoom: number): Point {
-  return clientToFrame(event, frameEl, zoom);
 }

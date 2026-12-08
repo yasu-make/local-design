@@ -5,7 +5,7 @@ export function hashBytes(bytes: Buffer | string): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-export async function previousFileHash(filePath: string): Promise<string | null> {
+async function previousFileHash(filePath: string): Promise<string | null> {
   const previous = await readIfExists(filePath);
   return previous && hashBytes(previous);
 }

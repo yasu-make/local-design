@@ -136,7 +136,7 @@ export function suggestKey(unknown: string, allowed: readonly string[]): string 
   return bestDistance <= maxDistance ? best : undefined;
 }
 
-export function unknownKeyError(key: string, allowed: readonly string[], where: string): Error {
+function unknownKeyError(key: string, allowed: readonly string[], where: string): Error {
   const suggestion = suggestKey(key, allowed);
   const suffix = suggestion ? ` Did you mean "${suggestion}"?` : "";
   return new Error(`Unknown key "${key}" on ${where}.${suffix}`);
@@ -146,7 +146,7 @@ export function unknownKeysMessage(keys: readonly string[], allowed: readonly st
   return keys.map((key) => unknownKeyError(key, allowed, where).message).join(" ");
 }
 
-export function assertKnownKeys(
+function assertKnownKeys(
   value: Record<string, unknown>,
   allowed: readonly string[],
   where: string,
@@ -162,7 +162,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-export function assertPaintKeys(value: unknown, where: string): void {
+function assertPaintKeys(value: unknown, where: string): void {
   if (value === null || typeof value === "string" || value === undefined) return;
   if (!isPlainObject(value)) throw new Error(`${where} must be a hex color, gradient, or null`);
   const keys =
@@ -181,12 +181,12 @@ export function assertPaintKeys(value: unknown, where: string): void {
   }
 }
 
-export function assertEffectKeys(value: unknown, where: string): void {
+function assertEffectKeys(value: unknown, where: string): void {
   if (!isPlainObject(value)) throw new Error(`${where} must be an effect object`);
   assertKnownKeys(value, EFFECT_KEYS, where);
 }
 
-export function assertOutlineKeys(value: unknown, where: string): void {
+function assertOutlineKeys(value: unknown, where: string): void {
   if (value === null || value === undefined) return;
   if (!isPlainObject(value)) throw new Error(`${where} must be an outline object or null`);
   assertKnownKeys(value, OUTLINE_KEYS, where);
@@ -227,16 +227,8 @@ export function assertStylePatchKeys(patch: Record<string, unknown>): void {
   }
 }
 
-export function isNodeType(value: unknown): value is NodeType {
+function isNodeType(value: unknown): value is NodeType {
   return typeof value === "string" && (NODE_TYPES as string[]).includes(value);
-}
-
-export function addKeysFor(type: NodeType): readonly string[] {
-  return TYPE_ADD_KEYS[type];
-}
-
-export function patchKeysFor(type: NodeType): readonly string[] {
-  return TYPE_PATCH_KEYS[type];
 }
 
 export function assertAddNodeKeys(input: Record<string, unknown>, where = "node"): void {
@@ -266,5 +258,3 @@ export function assertFramePatchKeys(patch: Record<string, unknown>): void {
     throw new Error("frame patch.fill must be a hex color or null");
   }
 }
-
-export { FRAME_PATCH_KEYS };

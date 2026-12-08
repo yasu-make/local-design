@@ -3,12 +3,9 @@ import { requireFrame } from "./document.js";
 import { exportCanvasBox } from "./export-bounds.js";
 import { isExportTransparent } from "./export-flags.js";
 import { DEFAULT_EXPORT_SIZE, resolveExportSize, type ResolvedExportSize } from "./export-size.js";
-import { prepareFrameForExport } from "./export-prepare.js";
 import { resvgFontOptions } from "./fonts.js";
 import { frameToSvg } from "./svg.js";
 import type { DesignDocument, Frame } from "./types.js";
-
-export { isExportTransparent } from "./export-flags.js";
 
 export interface PngExportOptions {
   frameId?: string;
@@ -60,19 +57,9 @@ export function exportFramePng(frame: Frame, options: PngExportOptions = {}): Bu
   return exportFramePngResult(frame, options).png;
 }
 
-export async function exportFramePngAsync(frame: Frame, options: PngExportOptions = {}): Promise<Buffer> {
-  const prepared = await prepareFrameForExport(frame, options.documentPath, options.assetRoots);
-  return exportFramePng(prepared.frame, { ...options, documentPath: undefined, fontFiles: prepared.fontFiles });
-}
-
 export function exportDocumentPng(doc: DesignDocument, options: PngExportOptions = {}): Buffer {
   const frame = requireFrame(doc, options.frameId);
   return exportFramePng(frame, options);
-}
-
-export async function exportDocumentPngAsync(doc: DesignDocument, options: PngExportOptions = {}): Promise<Buffer> {
-  const frame = requireFrame(doc, options.frameId);
-  return exportFramePngAsync(frame, options);
 }
 
 /** The PNG scaled down to at most maxWidth wide (alpha kept); returned as is when already small. */
