@@ -33,7 +33,7 @@ import type {
   StylePatch,
   TextNode,
 } from "./types.js";
-import { textMetricsKey, textMetricsOrEstimate } from "./text-layout.js";
+import { metricsKeyFitsNode, textMetricsOrEstimate } from "./text-layout.js";
 import { shapePathD } from "./shapes.js";
 import { detachInstanceNode, syncDocument } from "./components.js";
 import { applyStylePatch, cleanUse, patchedUse, resolveStyle } from "./style.js";
@@ -67,7 +67,7 @@ export function applyMeasuredText(doc: DesignDocument, measured: Record<string, 
         return children.some((child, index) => child !== node.children[index]) ? { ...node, children } : node;
       }
       const hit = node.type === "text" ? measured[node.id] : undefined;
-      if (!hit?.metrics || node.type !== "text" || hit.metrics.key !== textMetricsKey(node)) return node;
+      if (!hit?.metrics || node.type !== "text" || !metricsKeyFitsNode(hit.metrics.key, node)) return node;
       if (node.metrics?.key === hit.metrics.key && node.width === hit.width && node.height === hit.height) return node;
       changed = true;
       return { ...node, metrics: hit.metrics, width: hit.width, height: hit.height };

@@ -1,13 +1,14 @@
+import { statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { Resvg } from "@resvg/resvg-js";
-import { resvgFontOptions } from "./fonts.js";
+import { hashBytes } from "./export-hash.js";
+import { BUNDLED_FONT_FILES, resvgFontOptions } from "./fonts.js";
 import { exportAssetRoots, isAllowedAssetPath } from "./images.js";
 import { pathDBounds } from "./path-shape.js";
 import { resolveRealPath } from "./paths.js";
 import {
   alignLineXs,
-  currentTextMetrics,
   lineBaseline,
   textBodyXml,
   textFontAttrs,
@@ -21,8 +22,8 @@ import type { DesignDocument, DesignNode, Frame, TextMetrics, TextNode } from ".
 /**
  * Measures text with the same engine that rasterizes it. resvg converts <text> to glyph
  * paths, and Resvg#toString() prints those paths, so one Resvg instance measures every
- * line of every text node at once. Building it scans system fonts (~200ms), so results
- * are cached by layout key + font file list.
+ * line of every text node at once. Building it can scan system fonts (~150ms), so results
+ * are keyed by layout key + a hash of the fonts, kept in memory and in the saved `metrics.key`.
  */
 
 type Box4 = [number, number, number, number];
@@ -61,8 +62,24 @@ export async function documentFontFiles(documentPath?: string, extraRoots: strin
   return [...new Set(files)].sort();
 }
 
-function cacheKey(node: TextNode, fontFiles: string[]): string {
-  return `${textMetricsKey(node)}\u0000${fontFiles.join("\u0000")}`;
+/**
+ * Hash of the fonts a measurement used: platform (system fonts differ per OS), then path, size and
+ * mtime of the bundled and document fonts. A file measured elsewhere is measured again once.
+ */
+function fontsHash(fontFiles: string[]): string {
+  const files = [...BUNDLED_FONT_FILES, ...fontFiles].map((file) => {
+    try {
+      const stat = statSync(file);
+      return [file, stat.size, stat.mtimeMs];
+    } catch {
+      return [file];
+    }
+  });
+  return hashBytes(JSON.stringify([process.platform, files])).slice(0, 16);
+}
+
+function measuredKey(node: TextNode, hash: string): string {
+  return `${textMetricsKey(node)} ${hash}`;
 }
 
 function remember(key: string, metrics: TextMetrics): void {
@@ -125,8 +142,7 @@ function segmentBoxes(usvg: string): Map<string, Box4 | null> {
   return out;
 }
 
-function metricsFromProbe(probe: Probe, boxes: Map<string, Box4 | null>, fontSize: number): TextMetrics {
-  const key = textMetricsKey(probe.node);
+function metricsFromProbe(probe: Probe, boxes: Map<string, Box4 | null>, fontSize: number, key: string): TextMetrics {
   const node = probe.node;
   if (node.textPath) {
     const box = boxes.get(probe.ids[0]) ?? null;
@@ -146,15 +162,26 @@ function metricsFromProbe(probe: Probe, boxes: Map<string, Box4 | null>, fontSiz
   return { key, box: box ?? [0, 0, 1, fontSize], lineX: lineX.map((value) => Math.round(value * 1000) / 1000) };
 }
 
-/** Measure text nodes in place: sets `metrics` and sizes width/height to the ink box. */
-function measureTextNodes(nodes: TextNode[], fontFiles: string[] = []): void {
+/**
+ * Measure text nodes in place: sets `metrics` and sizes width/height to the ink box. Nodes whose
+ * stored metrics already carry this key are not measured again. Returns the nodes that were measured.
+ */
+function measureTextNodes(nodes: TextNode[], fontFiles: string[] = []): TextNode[] {
+  const hash = fontsHash(fontFiles);
   const pending: TextNode[] = [];
+  const measured: TextNode[] = [];
   for (const node of nodes) {
-    const hit = cache.get(cacheKey(node, fontFiles));
+    const key = measuredKey(node, hash);
+    if (node.metrics?.key === key) {
+      applyMetrics(node, node.metrics);
+      continue;
+    }
+    measured.push(node);
+    const hit = cache.get(key);
     if (hit) applyMetrics(node, hit);
     else pending.push(node);
   }
-  if (pending.length === 0) return;
+  if (pending.length === 0) return measured;
   const defs: string[] = [];
   const bodies: string[] = [];
   const probes: Probe[] = pending.map((node, index) => {
@@ -169,10 +196,11 @@ function measureTextNodes(nodes: TextNode[], fontFiles: string[] = []): void {
   }).toString();
   const boxes = segmentBoxes(usvg);
   for (const probe of probes) {
-    const metrics = metricsFromProbe(probe, boxes, probe.node.fontSize);
-    remember(cacheKey(probe.node, fontFiles), metrics);
+    const metrics = metricsFromProbe(probe, boxes, probe.node.fontSize, measuredKey(probe.node, hash));
+    remember(metrics.key, metrics);
     applyMetrics(probe.node, metrics);
   }
+  return measured;
 }
 
 function round2(value: number): number {
@@ -203,14 +231,6 @@ export function measureFrameTexts(frame: Frame, fontFiles: string[] = []): void 
  * Used before saving so the file carries sizes that match what export draws.
  */
 export function refreshDocumentTextMetrics(doc: DesignDocument, fontFiles: string[] = []): TextNode[] {
-  const stale: TextNode[] = [];
-  for (const page of doc.pages) {
-    for (const frame of page.frames) {
-      for (const node of collectTextNodes(frame.children)) {
-        if (!currentTextMetrics(node) || cache.has(cacheKey(node, fontFiles)) === false) stale.push(node);
-      }
-    }
-  }
-  measureTextNodes(stale, fontFiles);
-  return stale;
+  const nodes = doc.pages.flatMap((page) => page.frames.flatMap((frame) => collectTextNodes(frame.children)));
+  return measureTextNodes(nodes, fontFiles);
 }

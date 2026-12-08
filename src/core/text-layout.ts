@@ -33,9 +33,17 @@ export function lineBaseline(node: TextNode, index: number): number {
   return node.fontSize + index * node.fontSize * (node.lineHeight ?? DEFAULT_LINE_HEIGHT);
 }
 
+/**
+ * True when a stored metrics key was measured for this node's current layout. The key is the layout
+ * key, then (when measured in Node) the hash of the fonts that measured it, which the browser cannot check.
+ */
+export function metricsKeyFitsNode(key: string, node: TextNode): boolean {
+  return key.startsWith(textMetricsKey(node));
+}
+
 /** Stored metrics when they still describe this node, else null. */
 export function currentTextMetrics(node: TextNode): TextMetrics | null {
-  return node.metrics && node.metrics.key === textMetricsKey(node) ? node.metrics : null;
+  return node.metrics && metricsKeyFitsNode(node.metrics.key, node) ? node.metrics : null;
 }
 
 /** x offsets that align measured line ink spans [minX, maxX] (null = blank line). */

@@ -1,8 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
 import { exteriorRingPathData, unionCoverPathData, unionSilhouettePathData } from "../src/core/boolean.js";
-import { createEmptyDocument, createNodeFromInput } from "../src/core/document.js";
+import { addNodes, createEmptyDocument, createNodeFromInput, firstFrame } from "../src/core/document.js";
 import { DocumentHistory, HISTORY_LIMIT } from "../src/core/history.js";
-import type { DesignNode } from "../src/core/types.js";
+import { currentTextMetrics, textMetricsKey } from "../src/core/text-layout.js";
+import type { DesignNode, TextNode } from "../src/core/types.js";
+import { ROOT } from "./helpers.js";
 
 function squares(): DesignNode[] {
   return [
@@ -57,5 +62,54 @@ describe("DocumentHistory", () => {
     expect(history.document.name).toBe("r20");
     history.redo();
     expect(history.document.name).toBe("r21");
+  });
+});
+
+describe("saved text metrics", () => {
+  function textDoc() {
+    return addNodes(createEmptyDocument({ frame: { width: 200, height: 100 } }), [
+      { type: "text", content: "Hello", fontSize: 24 },
+      { type: "text", content: "World", fontSize: 32, fontWeight: 800 },
+    ]).document;
+  }
+
+  async function freshMeasurer() {
+    vi.resetModules();
+    return import("../src/core/text-measure.js");
+  }
+
+  it("are reused by a new process when the key (layout + fonts) matches", async () => {
+    const doc = textDoc();
+    expect((await freshMeasurer()).refreshDocumentTextMetrics(doc)).toHaveLength(2);
+    const saved = JSON.parse(JSON.stringify(doc)) as typeof doc;
+    const [hello] = firstFrame(saved).children as TextNode[];
+    expect(currentTextMetrics(hello)).toEqual(hello.metrics);
+
+    const { refreshDocumentTextMetrics } = await freshMeasurer();
+    expect(refreshDocumentTextMetrics(saved)).toEqual([]);
+    expect(saved).toEqual(doc);
+  });
+
+  it("are measured again when the fonts or the layout change, or the key has no font hash", async () => {
+    const doc = textDoc();
+    (await freshMeasurer()).refreshDocumentTextMetrics(doc);
+    const dir = await mkdtemp(path.join(os.tmpdir(), "local-design-fonts-"));
+    const extra = path.join(dir, "Extra.ttf");
+    await copyFile(path.join(ROOT, "fonts/Inter-Regular.ttf"), extra);
+    const { refreshDocumentTextMetrics } = await freshMeasurer();
+    try {
+      expect(refreshDocumentTextMetrics(structuredClone(doc), [extra])).toHaveLength(2);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+
+    const edited = structuredClone(doc);
+    (firstFrame(edited).children[0] as TextNode).content = "Hello!";
+    expect(refreshDocumentTextMetrics(edited).map((node) => node.content)).toEqual(["Hello!"]);
+
+    const old = structuredClone(doc);
+    for (const node of firstFrame(old).children as TextNode[]) node.metrics = { ...node.metrics!, key: textMetricsKey(node) };
+    expect(refreshDocumentTextMetrics(old)).toHaveLength(2);
+    expect(old).toEqual(doc);
   });
 });
