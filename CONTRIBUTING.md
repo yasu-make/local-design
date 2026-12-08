@@ -20,7 +20,7 @@ npm run test:unit
 npm run test:e2e
 ```
 
-`npm test` runs unit tests then Playwright. Keep existing sample PNG/SVG output unchanged unless a change is meant to alter rendering; confirm with `npx tsx scripts/render-samples.ts` and diff `docs/samples/`.
+`npm test` runs unit tests then Playwright. Keep existing sample PNG/SVG output unchanged unless a change is meant to alter rendering; confirm with `npx tsx scripts/render-samples.ts` and diff `docs/samples/`. CI fails when the sample SVGs change, and checks that frames without text render the same PNG on Ubuntu, Windows and macOS (`scripts/render-parity.ts`). To measure the MCP tool list size, run `npm run measure:mcp`.
 
 ## Pull requests
 
