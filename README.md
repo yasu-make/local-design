@@ -2,7 +2,7 @@
 
 local-design is a vector design tool that runs on your own computer, in the spirit of Figma. It has three front ends: a browser editor, a CLI, and an MCP server. All three read and write the same `*.design.json` documents and export PNG and SVG. There is no cloud service, no account, and no telemetry.
 
-It requires Node.js 20 or later (LTS). The editor UI is in English.
+It requires Node.js 20.19+ or 22.12+ (LTS). The editor UI is in English.
 
 ## Install from source
 
@@ -40,7 +40,7 @@ Then open `http://127.0.0.1:4173/?file=/absolute/path/example.design.json`.
 
 ## Start on Windows
 
-1. Install [Node.js](https://nodejs.org) 20 or later (LTS).
+1. Install [Node.js](https://nodejs.org) 20.19+ or 22.12+ (LTS).
 2. Get the repository with `git clone`, or download the ZIP and extract it.
 3. Double-click `start-windows.cmd`. The first run takes a few minutes because it runs `npm ci` and builds the app.
 4. The editor opens in your browser.
@@ -382,6 +382,6 @@ npx playwright install chromium   # once, for the e2e tests
 npm test
 ```
 
-`npm test` runs `npm run test:unit` (Vitest) and then `npm run test:e2e` (Playwright). The e2e tests start the editor on port 4173; set `LOCAL_DESIGN_PORT` to use another port.
+The tests need Node.js 22.12 or later (Vitest requires it). `npm test` runs `npm run test:unit` (Vitest) and then `npm run test:e2e` (Playwright). The e2e tests start the editor on port 4173; set `LOCAL_DESIGN_PORT` to use another port.
 
 To regenerate the sample PNG and SVG files, run `npx tsx scripts/render-samples.ts`.

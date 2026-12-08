@@ -8,8 +8,6 @@ import { templateFrame } from "../src/core/templates.js";
 import type { DesignDocument } from "../src/core/types.js";
 import { readPngSize } from "../tests/helpers.js";
 
-const SCREENSHOT = "/tmp/local-design-game-icon-512-safe-area.png";
-
 async function tempPath(name: string): Promise<string> {
   const dir = path.join(os.tmpdir(), `ld-e2e-templates-${Date.now()}-${Math.random().toString(16).slice(2)}`);
   await mkdir(dir, { recursive: true });
@@ -34,7 +32,7 @@ async function previewSize(page: Page, filePath: string, size: string) {
   );
 }
 
-test("New from Game icon 512 makes a transparent 512 frame with the safe area", async ({ page }) => {
+test("New from Game icon 512 makes a transparent 512 frame with the safe area", async ({ page }, testInfo) => {
   const file = await tempPath("game.design.json");
   const requests: unknown[] = [];
   await page.route("**/api/document/new", async (route) => {
@@ -67,7 +65,7 @@ test("New from Game icon 512 makes a transparent 512 frame with the safe area", 
   await expect(guide).toBeVisible();
   await expect(guide).toHaveAttribute("x", "20.48");
   await expect(guide).toHaveAttribute("width", "471.04");
-  await page.screenshot({ path: SCREENSHOT });
+  await page.screenshot({ path: testInfo.outputPath("game-icon-512-safe-area.png") });
 
   const toggle = page.getByTestId("safe-area-toggle");
   await expect(toggle).toHaveAttribute("aria-pressed", "true");

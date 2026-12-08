@@ -1,18 +1,17 @@
 import { chromium } from "@playwright/test";
-import { mkdir } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { addNodes, createEmptyDocument, firstFrame } from "../src/core/document.ts";
-import { saveDocumentFile } from "../src/core/io.ts";
-import { exportPngOp } from "../src/core/ops.ts";
+import { addNodes, createEmptyDocument, firstFrame } from "../src/core/document.js";
+import { saveDocumentFile } from "../src/core/io.js";
+import { exportPngOp } from "../src/core/ops.js";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = path.resolve(process.argv[2] ?? path.join(repo, "artifacts"));
-const docsDir = path.join(repo, "docs");
 await mkdir(outDir, { recursive: true });
-await mkdir(docsDir, { recursive: true });
 
-const file = path.join(docsDir, "demo.design.json");
+const file = path.join(await mkdtemp(path.join(os.tmpdir(), "ld-capture-")), "demo.design.json");
 const doc = createEmptyDocument("Demo");
 const frame = firstFrame(doc);
 frame.name = "Poster";

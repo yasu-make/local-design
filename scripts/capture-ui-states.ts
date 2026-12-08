@@ -3,8 +3,8 @@ import { mkdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { addNodes, createEmptyDocument } from "../src/core/document.ts";
-import { saveDocumentFile } from "../src/core/io.ts";
+import { addNodes, createEmptyDocument } from "../src/core/document.js";
+import { saveDocumentFile } from "../src/core/io.js";
 
 const prefix = process.argv[2] ?? "shot";
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
