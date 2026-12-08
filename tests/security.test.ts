@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { API_TOKEN_HEADER } from "../src/constants.js";
 import { createEmptyDocument } from "../src/core/document.js";
 import { exportAllFrames } from "../src/core/export-batch.js";
@@ -344,5 +344,28 @@ describe("export_all pattern jail", () => {
     expect(existsSync(escaped)).toBe(false);
     await expect(exportAllOp(file, { outDir, pattern: "../escaped.{ext}" })).rejects.toThrow();
     expect(existsSync(escaped)).toBe(false);
+  });
+});
+
+describe("API error responses", () => {
+  it("shows the file name only, and hides fs errors behind a fixed message", async () => {
+    const dir = await tempDir("ld-sec-errors-");
+    await writeFile(path.join(dir, "broken.design.json"), "{ not json", "utf8");
+    await mkdir(path.join(dir, "folder.design.json"));
+    const api = await listenApi(dir);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const get = async (name: string) => {
+      const res = await apiFetch(`${api.url}/api/document?file=${encodeURIComponent(path.join(dir, name))}`, api.token);
+      return { status: res.status, error: ((await res.json()) as { error: string }).error };
+    };
+    try {
+      expect(await get("missing.design.json")).toEqual({ status: 404, error: "File not found: missing.design.json" });
+      expect(await get("broken.design.json")).toEqual({ status: 400, error: "Invalid JSON in broken.design.json" });
+      expect(await get("folder.design.json")).toEqual({ status: 500, error: "Server error. See terminal." });
+      expect(logged).toHaveBeenCalledWith(expect.objectContaining({ code: "EISDIR" }));
+    } finally {
+      logged.mockRestore();
+      await api.close();
+    }
   });
 });

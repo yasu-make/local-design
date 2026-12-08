@@ -19,8 +19,9 @@ import {
   previewPngOp,
   previewVectorizeOp,
   vectorizeImageOp,
+  VectorizeSizeError,
 } from "../core/ops.js";
-import { formatValidationError, parseDocument } from "../core/schema.js";
+import { DocumentValidationError, parseDocument } from "../core/schema.js";
 import { syncStyle } from "../core/style.js";
 import { DocumentSessionStore } from "./document-session.js";
 import {
@@ -437,25 +438,44 @@ function sendError(res: express.Response, error: unknown): void {
     res.status(403).json({ error: error.message });
     return;
   }
-  if (
-    error instanceof ExportSizeError ||
-    error instanceof ExportSelectionError ||
-    error instanceof ExportPatternError ||
-    error instanceof ExportCollisionError ||
-    error instanceof ExportTargetError
-  ) {
-    res.status(400).json({ error: error.message });
-    return;
-  }
   if (error instanceof DocumentNotFoundError) {
-    res.status(404).json({ error: error.message });
+    res.status(404).json({ error: withFileName(error.message) });
     return;
   }
   if (error && typeof error === "object" && "code" in error && (error as NodeJS.ErrnoException).code === "ENOENT") {
     res.status(404).json({ error: "File not found" });
     return;
   }
-  res.status(400).json({ error: formatValidationError(error) });
+  if (isInputError(error)) {
+    res.status(400).json({ error: withFileName(error.message) });
+    return;
+  }
+  console.error(error);
+  res.status(500).json({ error: SERVER_ERROR });
+}
+
+const SERVER_ERROR = "Server error. See terminal.";
+
+const INPUT_ERRORS = [
+  DocumentValidationError,
+  VectorizeSizeError,
+  ExportSizeError,
+  ExportSelectionError,
+  ExportPatternError,
+  ExportCollisionError,
+  ExportTargetError,
+];
+
+/** Bad input, safe to show. Core also rejects input with a plain Error; fs errors and bugs stay in the terminal. */
+function isInputError(error: unknown): error is Error {
+  if (!(error instanceof Error) || "code" in error) return false;
+  return error.constructor === Error || INPUT_ERRORS.some((type) => error instanceof type);
+}
+
+/** Core messages that end in a document path; the editor gets the file name only. */
+function withFileName(message: string): string {
+  const match = /^(File not found: |Invalid JSON in )(.+)$/.exec(message);
+  return match ? match[1] + path.basename(match[2]) : message;
 }
 
 export { serializeDocument };

@@ -80,7 +80,7 @@ export class DocumentSessionStore {
       throw new RequestPathError(400, `Document path must end with ${FILE_EXTENSION}`);
     }
     if (fileKind(filePath) !== "file") {
-      throw new RequestPathError(404, `File not found: ${filePath}`);
+      throw new RequestPathError(404, `File not found: ${path.basename(filePath)}`);
     }
     return this.admit(filePath, await loadDocumentFile(filePath));
   }

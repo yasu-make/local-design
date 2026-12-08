@@ -464,13 +464,3 @@ export function parseDocument(raw: unknown): DesignDocument {
   }
   return result.data;
 }
-
-export function formatValidationError(error: unknown): string {
-  if (error instanceof DocumentValidationError) {
-    return error.message;
-  }
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return String(error);
-}
