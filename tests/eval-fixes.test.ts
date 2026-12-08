@@ -17,6 +17,7 @@ import {
   updateNodesOp,
 } from "../src/core/ops.js";
 import { exportDocumentPng } from "../src/core/png.js";
+import { designNodeSchema } from "../src/core/schema.js";
 import { compactValue, toMcpJson } from "../src/core/serialize.js";
 import { nodePivot } from "../src/core/transform.js";
 import { TOOL_DESCRIPTIONS } from "../src/mcp/descriptions.js";
@@ -163,6 +164,41 @@ describe("2: compact JSON serializer", () => {
     expect(compact.children).toHaveLength(1);
     expect(compact.x).toBe(1.23);
     expect(toMcpJson(compact)).not.toMatch(/\n\s/);
+  });
+
+  it("omits every value the document schema fills in", () => {
+    const parsed = designNodeSchema.parse({
+      id: "g",
+      name: "G",
+      type: "group",
+      x: 4,
+      y: 4,
+      width: 10,
+      height: 10,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      fill: null,
+      stroke: null,
+      strokeWidth: 0,
+      children: [],
+      effects: [{ type: "dropShadow", x: 0, y: 2, blur: 4, color: "#000000" }, { type: "outerGlow", blur: 3, color: "#ffffff" }],
+    });
+    expect(compactValue(parsed)).toEqual({
+      id: "g",
+      name: "G",
+      type: "group",
+      x: 4,
+      y: 4,
+      width: 10,
+      height: 10,
+      fill: null,
+      stroke: null,
+      strokeWidth: 0,
+      children: [],
+      effects: [{ type: "dropShadow", x: 0, y: 2, blur: 4, color: "#000000" }, { type: "outerGlow", blur: 3, color: "#ffffff" }],
+    });
   });
 });
 

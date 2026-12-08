@@ -118,17 +118,17 @@ const dropShadowSchema = z.object({
   x: z.number().finite(),
   y: z.number().finite(),
   blur: z.number().finite().nonnegative(),
-  spread: z.number().finite().nonnegative().default(0),
+  spread: z.number().finite().nonnegative().default(DEFAULTS.effect.spread),
   color: hexColor,
-  opacity: z.number().finite().min(0).max(1).default(1),
+  opacity: z.number().finite().min(0).max(1).default(DEFAULTS.effect.opacity),
 });
 
 const outerGlowSchema = z.object({
   type: z.literal("outerGlow"),
   blur: z.number().finite().nonnegative(),
-  spread: z.number().finite().nonnegative().default(0),
+  spread: z.number().finite().nonnegative().default(DEFAULTS.effect.spread),
   color: hexColor,
-  opacity: z.number().finite().min(0).max(1).default(1),
+  opacity: z.number().finite().min(0).max(1).default(DEFAULTS.effect.opacity),
 });
 
 const innerShadowSchema = z.object({
@@ -136,17 +136,17 @@ const innerShadowSchema = z.object({
   x: z.number().finite(),
   y: z.number().finite(),
   blur: z.number().finite().nonnegative(),
-  spread: z.number().finite().nonnegative().default(0),
+  spread: z.number().finite().nonnegative().default(DEFAULTS.effect.spread),
   color: hexColor,
-  opacity: z.number().finite().min(0).max(1).default(1),
+  opacity: z.number().finite().min(0).max(1).default(DEFAULTS.effect.opacity),
 });
 
 const innerGlowSchema = z.object({
   type: z.literal("innerGlow"),
   blur: z.number().finite().nonnegative(),
-  spread: z.number().finite().nonnegative().default(0),
+  spread: z.number().finite().nonnegative().default(DEFAULTS.effect.spread),
   color: hexColor,
-  opacity: z.number().finite().min(0).max(1).default(1),
+  opacity: z.number().finite().min(0).max(1).default(DEFAULTS.effect.opacity),
 });
 
 const layerBlurSchema = z.object({
@@ -158,7 +158,7 @@ const outerStrokeSchema = z.object({
   type: z.literal("outerStroke"),
   width: z.number().finite().nonnegative(),
   color: hexColor,
-  opacity: z.number().finite().min(0).max(1).default(1),
+  opacity: z.number().finite().min(0).max(1).default(DEFAULTS.effect.opacity),
   join: z.enum(["miter", "round", "bevel"]).default("round"),
 });
 
@@ -311,15 +311,15 @@ const baseFields = {
   width: z.number().finite().nonnegative(),
   height: z.number().finite().nonnegative(),
   rotation: z.number().finite(),
-  scaleX: z.number().finite().default(DEFAULTS.scaleX),
-  scaleY: z.number().finite().default(DEFAULTS.scaleY),
+  scaleX: z.number().finite().default(DEFAULTS.node.scaleX),
+  scaleY: z.number().finite().default(DEFAULTS.node.scaleY),
   opacity: z.number().finite().min(0).max(1),
   visible: z.boolean(),
   locked: z.boolean(),
-  strokeAlign: z.enum(["inside", "center", "outside"]).default(DEFAULTS.strokeAlign),
-  strokeLineJoin: z.enum(["miter", "round", "bevel"]).default(DEFAULTS.strokeLineJoin),
-  strokeLineCap: z.enum(["butt", "round", "square"]).default(DEFAULTS.strokeLineCap),
-  effects: z.array(effectSchema).default([]),
+  strokeAlign: z.enum(["inside", "center", "outside"]).default(DEFAULTS.node.strokeAlign),
+  strokeLineJoin: z.enum(["miter", "round", "bevel"]).default(DEFAULTS.node.strokeLineJoin),
+  strokeLineCap: z.enum(["butt", "round", "square"]).default(DEFAULTS.node.strokeLineCap),
+  effects: z.array(effectSchema).default(() => [...DEFAULTS.node.effects]),
   pivotX: z.number().finite().optional(),
   pivotY: z.number().finite().optional(),
   seam: z.boolean().optional(),
@@ -400,8 +400,8 @@ export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
       stroke: z.null(),
       strokeWidth: z.number().finite().nonnegative(),
       children: z.array(designNodeSchema),
-      outline: outlineSchema.nullable().default(null),
-      clip: z.boolean().default(false),
+      outline: outlineSchema.nullable().default(DEFAULTS.node.outline),
+      clip: z.boolean().default(DEFAULTS.node.clip),
       mask: z.enum(["alpha", "luminance"]).nullable().optional(),
       component: z.boolean().optional(),
       instanceOf: z.string().min(1).nullable().optional(),
