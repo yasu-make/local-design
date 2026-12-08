@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { API_TOKEN_HEADER } from "../src/constants.js";
@@ -322,10 +322,9 @@ describe("vectorize sample icons", () => {
         expect(diff.ratio, `heart mismatch ${rows[rows.length - 1].mismatchPct}%`).toBeLessThan(0.12);
       }
     }
-    const outDir = path.join(ROOT, "test-results");
-    await mkdir(outDir, { recursive: true });
-    await writeFile(path.join(outDir, "vectorize-contact-sheet.png"), contactSheet(sheets));
-    console.log("vectorize sample icons", rows);
+    const sheetPath = path.join(await tempDir("vec-sheet-"), "vectorize-contact-sheet.png");
+    await writeFile(sheetPath, contactSheet(sheets));
+    console.log("vectorize sample icons", sheetPath, rows);
   });
 
   it("lowers size when colors or detail is reduced", { timeout: 60_000 }, async () => {
@@ -354,8 +353,7 @@ describe("vectorize sample icons", () => {
   });
 
   it("keeps star/coin outlines sealed and thick at the tips", { timeout: 60_000 }, async () => {
-    const outDir = path.join(ROOT, "test-results");
-    await mkdir(outDir, { recursive: true });
+    const outDir = await tempDir("vec-tips-");
     for (const name of ["star", "coin"] as const) {
       const { file, image } = await sampleIconDoc(name);
       const orig1 = path.join(path.dirname(file), `${name}-1x-orig.png`);

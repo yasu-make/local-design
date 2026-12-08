@@ -1,13 +1,16 @@
+import { mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
 const port = Number(process.env.LOCAL_DESIGN_PORT ?? 4173);
 const workspace = JSON.stringify(os.tmpdir());
-const configHome = path.join(os.tmpdir(), "local-design-e2e-config");
+// One config folder per run (recent files). Workers load this file again and inherit the env, so they reuse it.
+const configHome = (process.env.LOCAL_DESIGN_E2E_CONFIG_HOME ??= mkdtempSync(path.join(os.tmpdir(), "local-design-e2e-config-")));
 
 export default defineConfig({
   testDir: "e2e",
+  globalTeardown: "./e2e/teardown.ts",
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
