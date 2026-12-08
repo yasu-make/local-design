@@ -488,13 +488,13 @@ export type ExportSvgOptions = {
 
 /** Render an SVG export of an in-memory document and check its target; the caller writes `svg`. */
 export async function renderSvgExport(doc: DesignDocument, documentPath: string, outPath: string, options: ExportSvgOptions = {}) {
+  const resolvedOut = resolveDocumentPath(outPath);
+  await assertWritableFiles([resolvedOut], options.overwrite !== false);
   const { frame, fontFiles } = await prepareFrame(doc, documentPath, options.frameId, options.assetRoots);
   const svg = frameToSvg(frame, {
     selectionOnly: options.ids,
     transparent: options.transparent,
   });
-  const resolvedOut = resolveDocumentPath(outPath);
-  await assertWritableFiles([resolvedOut], options.overwrite !== false);
   return {
     outPath: resolvedOut,
     bytes: Buffer.byteLength(svg),
@@ -537,6 +537,8 @@ export type ExportPngOptions = {
 /** Render a PNG export of an in-memory document and check its target; the caller writes `png`. */
 export async function renderPngExport(doc: DesignDocument, documentPath: string, outPath: string, options: ExportPngOptions = {}) {
   const size = presetSize(options.preset, options.size);
+  const resolvedOut = resolveDocumentPath(outPath);
+  await assertWritableFiles([resolvedOut], options.overwrite !== false);
   const { frame, fontFiles } = await prepareFrame(doc, documentPath, options.frameId, options.assetRoots);
   const result = exportFramePngResult(frame, {
     nodeIds: options.ids,
@@ -544,8 +546,6 @@ export async function renderPngExport(doc: DesignDocument, documentPath: string,
     transparent: options.transparent,
     fontFiles,
   });
-  const resolvedOut = resolveDocumentPath(outPath);
-  await assertWritableFiles([resolvedOut], options.overwrite !== false);
   return {
     outPath: resolvedOut,
     width: result.size.width,

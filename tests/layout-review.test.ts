@@ -1,11 +1,13 @@
 import { existsSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { PNG } from "pngjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { alignNodes, distributeNodes } from "../src/core/align.js";
-import { addNodes, createEmptyDocument, findNode, firstFrame } from "../src/core/document.js";
+import { addNodes, createEmptyDocument, findNode, firstFrame, groupNodes } from "../src/core/document.js";
+import { ExportExistsError } from "../src/core/export-write.js";
 import { saveDocumentFile } from "../src/core/io.js";
 import { addNodesOp, createDocumentFile, exportPngOp, exportReviewOp, openDocumentFile, updateNodesOp } from "../src/core/ops.js";
 import { lowContrastWarnings, textOverflowWarnings } from "../src/core/text-warnings.js";
@@ -347,6 +349,58 @@ describe("text warnings", () => {
     const frame = firstFrame(doc);
     measureFrameTexts(frame);
     expect(lowContrastWarnings(frame)).toEqual([]);
+  });
+
+  it("low_contrast samples each text's own background when texts overlap shapes, shadows, and each other", () => {
+    const text = (content: string, x: number, y: number, fill: string, extra: Partial<AddNodeInput> = {}): AddNodeInput => ({
+      type: "text",
+      name: content,
+      content,
+      x,
+      y,
+      fontSize: 24,
+      fontWeight: 700,
+      fill,
+      ...extra,
+    } as AddNodeInput);
+    const added = addNodes(createEmptyDocument({ frame: { width: 320, height: 220, fill: "#ffffff" } }), [
+      { type: "rect", x: 0, y: 0, width: 150, height: 220, fill: "#222222" },
+      text("Dark", 10, 10, "#333333"),
+      text("Ink", 14, 16, "#444444"),
+      text("Light", 170, 10, "#eeeeee"),
+      text("Over", 10, 60, "#ffffff"),
+      { type: "rect", x: 0, y: 150, width: 320, height: 70, fill: "#f0f0f0" },
+      text("Pale", 20, 160, "#dddddd"),
+      text("Shade", 170, 60, "#222222", { effects: [{ type: "dropShadow", x: 0, y: 6, blur: 4, color: "#000000", opacity: 1 }] }),
+      text("Top", 176, 72, "#ffffff"),
+      text("Grouped", 170, 110, "#cccccc"),
+      text("Next", 180, 116, "#bbbbbb"),
+    ]);
+    const frame = firstFrame(groupNodes(added.document, [added.nodes[9].id, added.nodes[10].id]).document);
+    measureFrameTexts(frame);
+    const name = (id: string) => added.nodes.find((node) => node.id === id)?.name;
+    // Values from the renderer that drew the frame once per text (before renders were shared).
+    expect(
+      lowContrastWarnings(frame).map((w) => (w.code === "low_contrast" ? [name(w.id), w.background, w.ratio] : [])),
+    ).toEqual([
+      ["Dark", "#222222", 1.26],
+      ["Ink", "#282828", 1.52],
+      ["Light", "#ffffff", 1.16],
+      ["Pale", "#f0f0f0", 1.19],
+      ["Top", "#aeaeae", 2.23],
+      ["Grouped", "#ffffff", 1.61],
+      ["Next", "#ededed", 1.64],
+    ]);
+  });
+
+  it("export checks the output path before drawing", async () => {
+    const dir = await tempDir();
+    const file = path.join(dir, "w.design.json");
+    const out = path.join(dir, "w.png");
+    await saveDocumentFile(file, docWith([{ type: "rect", width: 10, height: 10 }]).doc);
+    await writeFile(out, "old");
+    // A missing frame would fail while drawing; the existing file is reported first.
+    await expect(exportPngOp(file, out, { overwrite: false, frameId: "missing" })).rejects.toThrow(ExportExistsError);
   });
 
   it("export_png returns the new warnings", async () => {

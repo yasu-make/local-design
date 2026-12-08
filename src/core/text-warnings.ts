@@ -5,6 +5,7 @@ import { isGradient, paintBaseColor } from "./paint.js";
 import { rasterizeSvg } from "./png.js";
 import { frameToSvg } from "./svg.js";
 import type { Box } from "./transform.js";
+import { firstChildIsMask } from "./group-mask.js";
 import { layoutWarnings } from "./warnings.js";
 import type { DesignNode, DesignWarning, Frame, Paint, TextNode } from "./types.js";
 
@@ -104,13 +105,30 @@ function hex({ r, g, b }: Rgb): string {
   return `#${h(r)}${h(g)}${h(b)}`;
 }
 
-/** Paint order of every leaf node (depth-first, back to front). */
-function paintOrder(nodes: DesignNode[], out = new Map<string, number>()): Map<string, number> {
+interface Leaf {
+  node: DesignNode;
+  ancestors: DesignNode[];
+}
+
+/** Every leaf node in paint order (depth-first, back to front). */
+function paintedLeaves(nodes: DesignNode[], ancestors: DesignNode[] = [], out: Leaf[] = []): Leaf[] {
   for (const node of nodes) {
-    if (node.type === "group") paintOrder(node.children, out);
-    else out.set(node.id, out.size);
+    if (node.type === "group") paintedLeaves(node.children, [...ancestors, node], out);
+    else out.push({ node, ancestors });
   }
   return out;
+}
+
+/**
+ * Whether hiding `leaf` can change pixels inside `box`. Only a text whose groups draw nothing of
+ * their own (no effects, outline, clip or mask) is known to stay inside its own drawn box.
+ */
+function mayChangePixels(leaf: Leaf, box: Box, margin: number): boolean {
+  if (leaf.node.type !== "text") return true;
+  if (leaf.ancestors.some((group) => group.effects?.length || (group.type === "group" && group.outline) || firstChildIsMask(group))) return true;
+  const drawn = visualBoxInFrame(leaf.node, leaf.ancestors);
+  if (!drawn) return false;
+  return drawn.minX - margin < box.maxX && drawn.maxX + margin > box.minX && drawn.minY - margin < box.maxY && drawn.maxY + margin > box.minY;
 }
 
 /** Hide every leaf painted at or after `from`, so only what is behind that text remains. */
@@ -155,17 +173,23 @@ export function lowContrastWarnings(frame: Frame, fontFiles: string[] = [], thre
   if (texts.length === 0) return [];
   const scale = Math.min(1, 480 / Math.max(frame.width, frame.height));
   const background = frame.fill ? parseHexColor(frame.fill) : { r: 255, g: 255, b: 255 };
-  const order = paintOrder(frame.children);
+  const leaves = paintedLeaves(frame.children);
+  const order = new Map(leaves.map((leaf, index) => [leaf.node.id, index]));
   const out: DesignWarning[] = [];
+  let rendered: { from: number; png: PNG } | undefined;
   for (const { node, ancestors } of texts) {
     const box = visualBoxInFrame({ ...node, effects: [] }, ancestors);
     const layers = textLayers(node);
     if (!box || layers.length === 0) continue;
     // Render only what is painted below this text (a stacked outline layer counts as background).
-    const below = { ...frame, children: hideFrom(frame.children, order, order.get(node.id) ?? 0) };
-    const svg = frameToSvg(below, { transparent: false });
-    const png = PNG.sync.read(rasterizeSvg(svg, scale, frame.fill ?? undefined, fontFiles));
-    const behind = averageRgb(png, box, scale, background);
+    // The last render is reused when everything painted since then stays clear of this box.
+    const from = order.get(node.id) ?? 0;
+    if (!rendered || leaves.slice(rendered.from, from).some((leaf) => mayChangePixels(leaf, box, 2 / scale))) {
+      const below = { ...frame, children: hideFrom(frame.children, order, from) };
+      const svg = frameToSvg(below, { transparent: false });
+      rendered = { from, png: PNG.sync.read(rasterizeSvg(svg, scale, frame.fill ?? undefined, fontFiles)) };
+    }
+    const behind = averageRgb(rendered.png, box, scale, background);
     const chain = [...layers, behind];
     let best = 0;
     for (let i = 0; i + 1 < chain.length; i += 1) best = Math.max(best, contrastRatio(chain[i], chain[i + 1]));
