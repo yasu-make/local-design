@@ -8,7 +8,7 @@ import { ExportSelectionError } from "../core/export-bounds.js";
 import { ExportSizeError } from "../core/export-size.js";
 import { ExportCollisionError, ExportExistsError, ExportTargetError } from "../core/export-write.js";
 import { AssetPathError, readLocalImage, resolveDocumentAssetPath } from "../core/images.js";
-import { loadDocumentFile, saveDocumentFile, serializeDocument } from "../core/io.js";
+import { DocumentNotFoundError, loadDocumentFile, saveDocumentFile, serializeDocument } from "../core/io.js";
 import { documentFontFiles, refreshDocumentTextMetrics } from "../core/text-measure.js";
 import { resolveRealPath } from "../core/paths.js";
 import {
@@ -447,7 +447,7 @@ function sendError(res: express.Response, error: unknown): void {
     res.status(400).json({ error: error.message });
     return;
   }
-  if (error instanceof Error && error.message.startsWith("File not found")) {
+  if (error instanceof DocumentNotFoundError) {
     res.status(404).json({ error: error.message });
     return;
   }
