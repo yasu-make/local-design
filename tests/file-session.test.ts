@@ -3,7 +3,7 @@ import { readFile, symlink, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { addNodes, createEmptyDocument, firstFrame } from "../src/core/document.js";
-import { saveDocumentFile } from "../src/core/io.js";
+import { DocumentNotFoundError, loadDocumentFile, saveDocumentFile } from "../src/core/io.js";
 import { resolveRealPath } from "../src/core/paths.js";
 import { ensureDesignJsonPath } from "../src/server/document-session.js";
 import type { NativeDialogResult, NativeDialogRunner } from "../src/server/export-destination.js";
@@ -21,6 +21,15 @@ function stubDialog(result: NativeDialogResult): NativeDialogRunner {
 function emptyDoc(name = "Untitled") {
   return createEmptyDocument({ name, frame: { width: 800, height: 600, fill: "#ffffff" } });
 }
+
+describe("loadDocumentFile", () => {
+  it("throws DocumentNotFoundError with the path for a missing file", async () => {
+    const missing = path.join(await tempDir("ld-missing-"), "gone.design.json");
+    const error = await loadDocumentFile(missing).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(DocumentNotFoundError);
+    expect((error as Error).message).toBe(`File not found: ${missing}`);
+  });
+});
 
 describe("ensureDesignJsonPath", () => {
   it("appends or replaces so the path ends with .design.json", () => {

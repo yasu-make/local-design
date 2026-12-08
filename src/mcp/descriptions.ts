@@ -1,3 +1,7 @@
+/** Server instructions: Claude Code shows these even while the tool list is deferred. */
+export const SERVER_INSTRUCTIONS =
+  "To draw a new icon or design, call create_design (mcp__local-design__create_design) once: it creates the document, adds nodes, and exports. Its ops take the arguments of create_document, add_nodes, and export_png without path, so load those three tools with it. Use the other tools to edit an existing document.";
+
 export const TOOL_DESCRIPTIONS = {
   create_document:
     "Create a JSON document (to also add nodes and export, use create_design). frame sets the first artboard (fill null = transparent). frame:false creates no frames. template: Blank (800x600 white), Game icon 512 (512x512 transparent), App Store 1024 (1024x1024 white); frame fields override it.",
@@ -40,6 +44,6 @@ export const TOOL_DESCRIPTIONS = {
   check_set:
     "Check a set of icons for consistency: every frame of every document is one item. Flags off_palette colors (palette = color tokens + palette), outline_width far from the set median, and silhouette_size far from the median. Reads only. help topic style.",
   create_design:
-    'Create + add + export in one call: build a whole icon or document. ops [{op, ...that tool\'s arguments without path}], create_document first only; later ops may use names instead of ids. Writes files only if every op succeeds, else {steps, error}. A last export_png with preview adds one image.',
+    'Draw a new icon or design from scratch and export PNG/SVG in one call (create + add nodes + export). ops [{op, ...that tool\'s arguments without path}], create_document first only; later ops may use names instead of ids. Writes files only if every op succeeds, else {steps, error}. A last export_png with preview adds one image.',
   help: "Recipes for coordinates, gradients, effects, shine, clip, outline, responses, export, text, compositing, layout, comic, components, style. Omit topic for the list.",
 } as const;

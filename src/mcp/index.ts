@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { McpServer, type ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { TOOL_NAME, TOOL_VERSION } from "../constants.js";
 import { CREATE_DESIGN_MAX_OPS, CREATE_DESIGN_OPS, createDesign, type DesignOp } from "../core/create-design.js";
@@ -46,8 +47,8 @@ import {
   textPathSchema,
   vignetteSchema,
 } from "../core/schema.js";
-import type { BooleanOp, FrameInput, PlacedNodeInput, ReorderAction, ReturnMode, StylePatch } from "../core/types.js";
-import { TOOL_DESCRIPTIONS } from "./descriptions.js";
+import type { PlacedNodeInput, ReorderAction } from "../core/types.js";
+import { SERVER_INSTRUCTIONS, TOOL_DESCRIPTIONS } from "./descriptions.js";
 import { HELP_TOPICS, helpTopic } from "./help.js";
 
 function ok(value: unknown) {
@@ -175,20 +176,28 @@ const frameInputShape = strictInput("frame", {
   vignette: vignetteSchema.nullable().optional(),
 });
 
-const server = new McpServer({ name: TOOL_NAME, version: TOOL_VERSION });
+const server = new McpServer({ name: TOOL_NAME, version: TOOL_VERSION }, { instructions: SERVER_INSTRUCTIONS });
 
 /** Per-op schemas for `create_design`: the tool's own input with `op` in place of `path`. */
 const designOpSchemas = new Map<string, z.ZodType>();
 
+/** Registers a tool; a thrown error becomes an isError result with its message. */
 function registerTool<Shape extends z.ZodRawShape>(
   name: string,
   config: { title: string; description: string; inputSchema: Shape },
-  handler: ToolCallback<StrictInput<Shape>>,
+  handler: (args: z.output<StrictInput<Shape>>) => Promise<CallToolResult>,
 ) {
+  const guarded: ToolCallback<StrictInput<Shape>> = async (args) => {
+    try {
+      return await handler(args);
+    } catch (error) {
+      return fail(error);
+    }
+  };
   server.registerTool<z.ZodRawShape, StrictInput<Shape>>(
     name,
     { ...config, inputSchema: strictInput(name, config.inputSchema) },
-    handler,
+    guarded,
   );
   if ((CREATE_DESIGN_OPS as readonly string[]).includes(name)) {
     const { path: _path, ...rest } = config.inputSchema;
@@ -218,24 +227,20 @@ registerTool(
     },
   },
   async ({ path: filePath, name, frame, template }) => {
-    try {
-      const doc = await createDocumentFile(filePath, name, frame as FrameInput | false | undefined, template);
-      return ok({
-        path: filePath,
-        name: doc.name,
-        revision: doc.revision,
-        pages: doc.pages.length,
-        frames: doc.pages[0]?.frames.map((item) => ({
-          id: item.id,
-          name: item.name,
-          width: item.width,
-          height: item.height,
-          fill: item.fill,
-        })),
-      });
-    } catch (error) {
-      return fail(error);
-    }
+    const doc = await createDocumentFile(filePath, name, frame, template);
+    return ok({
+      path: filePath,
+      name: doc.name,
+      revision: doc.revision,
+      pages: doc.pages.length,
+      frames: doc.pages[0]?.frames.map((item) => ({
+        id: item.id,
+        name: item.name,
+        width: item.width,
+        height: item.height,
+        fill: item.fill,
+      })),
+    });
   },
 );
 
@@ -246,13 +251,7 @@ registerTool(
     description: TOOL_DESCRIPTIONS.open_document,
     inputSchema: { path: z.string() },
   },
-  async ({ path: filePath }) => {
-    try {
-      return ok(await openDocumentFile(filePath));
-    } catch (error) {
-      return fail(error);
-    }
-  },
+  async ({ path: filePath }) => ok(await openDocumentFile(filePath)),
 );
 
 registerTool(
@@ -262,13 +261,7 @@ registerTool(
     description: TOOL_DESCRIPTIONS.list_frames,
     inputSchema: { path: z.string() },
   },
-  async ({ path: filePath }) => {
-    try {
-      return ok(await listFramesOp(filePath));
-    } catch (error) {
-      return fail(error);
-    }
-  },
+  async ({ path: filePath }) => ok(await listFramesOp(filePath)),
 );
 
 registerTool(
@@ -278,13 +271,7 @@ registerTool(
     description: TOOL_DESCRIPTIONS.list_nodes,
     inputSchema: { path: z.string(), frameId: z.string().optional() },
   },
-  async ({ path: filePath, frameId }) => {
-    try {
-      return ok(await listNodesOp(filePath, frameId));
-    } catch (error) {
-      return fail(error);
-    }
-  },
+  async ({ path: filePath, frameId }) => ok(await listNodesOp(filePath, frameId)),
 );
 
 registerTool(
@@ -294,13 +281,7 @@ registerTool(
     description: TOOL_DESCRIPTIONS.get_node,
     inputSchema: { path: z.string(), id: z.string() },
   },
-  async ({ path: filePath, id }) => {
-    try {
-      return ok(await getNodeOp(filePath, id));
-    } catch (error) {
-      return fail(error);
-    }
-  },
+  async ({ path: filePath, id }) => ok(await getNodeOp(filePath, id)),
 );
 
 registerTool(
@@ -315,13 +296,7 @@ registerTool(
       return: returnShape,
     },
   },
-  async ({ path: filePath, parentId, nodes, return: returnMode }) => {
-    try {
-      return ok(await addNodesOp(filePath, nodes, parentId, (returnMode as ReturnMode | undefined) ?? "ids"));
-    } catch (error) {
-      return fail(error);
-    }
-  },
+  async ({ path: filePath, parentId, nodes, return: returnMode }) => ok(await addNodesOp(filePath, nodes, parentId, returnMode)),
 );
 
 registerTool(
@@ -335,13 +310,7 @@ registerTool(
       return: returnShape,
     },
   },
-  async ({ path: filePath, updates, return: returnMode }) => {
-    try {
-      return ok(await updateNodesOp(filePath, updates, (returnMode as ReturnMode | undefined) ?? "ids"));
-    } catch (error) {
-      return fail(error);
-    }
-  },
+  async ({ path: filePath, updates, return: returnMode }) => ok(await updateNodesOp(filePath, updates, returnMode)),
 );
 
 registerTool(
@@ -351,13 +320,7 @@ registerTool(
     description: TOOL_DESCRIPTIONS.delete_nodes,
     inputSchema: { path: z.string(), ids: z.array(z.string()).min(1), return: returnShape },
   },
-  async ({ path: filePath, ids, return: returnMode }) => {
-    try {
-      return ok(await deleteNodesOp(filePath, ids, (returnMode as ReturnMode | undefined) ?? "ids"));
-    } catch (error) {
-      return fail(error);
-    }
-  },
+  async ({ path: filePath, ids, return: returnMode }) => ok(await deleteNodesOp(filePath, ids, returnMode)),
 );
 
 registerTool(
@@ -367,13 +330,7 @@ registerTool(
     description: TOOL_DESCRIPTIONS.group_nodes,
     inputSchema: { path: z.string(), ids: z.array(z.string()).min(1), return: returnShape },
   },
-  async ({ path: filePath, ids, return: returnMode }) => {
-    try {
-      return ok(await groupNodesOp(filePath, ids, (returnMode as ReturnMode | undefined) ?? "ids"));
-    } catch (error) {
-      return fail(error);
-    }
-  },
+  async ({ path: filePath, ids, return: returnMode }) => ok(await groupNodesOp(filePath, ids, returnMode)),
 );
 
 registerTool(
@@ -383,13 +340,7 @@ registerTool(
     description: TOOL_DESCRIPTIONS.ungroup_node,
     inputSchema: { path: z.string(), id: z.string(), return: returnShape },
   },
-  async ({ path: filePath, id, return: returnMode }) => {
-    try {
-      return ok(await ungroupNodeOp(filePath, id, (returnMode as ReturnMode | undefined) ?? "ids"));
-    } catch (error) {
-      return fail(error);
-    }
-  },
+  async ({ path: filePath, id, return: returnMode }) => ok(await ungroupNodeOp(filePath, id, returnMode)),
 );
 
 registerTool(
@@ -405,13 +356,7 @@ registerTool(
       return: returnShape,
     },
   },
-  async ({ path: filePath, ids, dx, dy, return: returnMode }) => {
-    try {
-      return ok(await duplicateNodesOp(filePath, ids, { x: dx, y: dy }, (returnMode as ReturnMode | undefined) ?? "ids"));
-    } catch (error) {
-      return fail(error);
-    }
-  },
+  async ({ path: filePath, ids, dx, dy, return: returnMode }) => ok(await duplicateNodesOp(filePath, ids, { x: dx, y: dy }, returnMode)),
 );
 
 registerTool(
@@ -428,19 +373,15 @@ registerTool(
     },
   },
   async ({ path: filePath, ids, op, radius, return: returnMode }) => {
-    try {
-      return ok(
-        await booleanNodesOp(
-          filePath,
-          ids,
-          op as BooleanOp,
-          radius ?? 0,
-          (returnMode as ReturnMode | undefined) ?? "ids",
-        ),
-      );
-    } catch (error) {
-      return fail(error);
-    }
+    return ok(
+      await booleanNodesOp(
+        filePath,
+        ids,
+        op,
+        radius ?? 0,
+        returnMode,
+      ),
+    );
   },
 );
 
@@ -461,18 +402,14 @@ registerTool(
     },
   },
   async ({ path: filePath, id, colors, detail, smooth, removeBackground, assetRoots, return: returnMode }) => {
-    try {
-      return ok(
-        await vectorizeImageOp(
-          filePath,
-          id,
-          { colors, detail, smooth, removeBackground, assetRoots },
-          (returnMode as ReturnMode | undefined) ?? "ids",
-        ),
-      );
-    } catch (error) {
-      return fail(error);
-    }
+    return ok(
+      await vectorizeImageOp(
+        filePath,
+        id,
+        { colors, detail, smooth, removeBackground, assetRoots },
+        returnMode,
+      ),
+    );
   },
 );
 
@@ -490,13 +427,9 @@ registerTool(
     },
   },
   async ({ path: filePath, ids, to, index, return: returnMode }) => {
-    try {
-      const action: ReorderAction =
-        to === "index" ? { to: "index", index: index ?? 0 } : { to };
-      return ok(await reorderNodesOp(filePath, ids, action, (returnMode as ReturnMode | undefined) ?? "ids"));
-    } catch (error) {
-      return fail(error);
-    }
+    const action: ReorderAction =
+      to === "index" ? { to: "index", index: index ?? 0 } : { to };
+    return ok(await reorderNodesOp(filePath, ids, action, returnMode));
   },
 );
 
@@ -513,13 +446,7 @@ registerTool(
       return: returnShape,
     },
   },
-  async ({ path: filePath, ids, align, relativeTo, return: returnMode }) => {
-    try {
-      return ok(await alignNodesOp(filePath, ids, align, relativeTo ?? "auto", (returnMode as ReturnMode | undefined) ?? "ids"));
-    } catch (error) {
-      return fail(error);
-    }
-  },
+  async ({ path: filePath, ids, align, relativeTo, return: returnMode }) => ok(await alignNodesOp(filePath, ids, align, relativeTo ?? "auto", returnMode)),
 );
 
 registerTool(
@@ -535,13 +462,7 @@ registerTool(
       return: returnShape,
     },
   },
-  async ({ path: filePath, ids, axis, gap, return: returnMode }) => {
-    try {
-      return ok(await distributeNodesOp(filePath, ids, axis, gap, (returnMode as ReturnMode | undefined) ?? "ids"));
-    } catch (error) {
-      return fail(error);
-    }
-  },
+  async ({ path: filePath, ids, axis, gap, return: returnMode }) => ok(await distributeNodesOp(filePath, ids, axis, gap, returnMode)),
 );
 
 registerTool(
@@ -561,13 +482,7 @@ registerTool(
       vignette: vignetteSchema.nullable().optional(),
     },
   },
-  async ({ path: filePath, name, x, y, width, height, fill, adjust, vignette }) => {
-    try {
-      return ok(await addFrameOp(filePath, { name, x, y, width, height, fill, adjust, vignette }));
-    } catch (error) {
-      return fail(error);
-    }
-  },
+  async ({ path: filePath, name, x, y, width, height, fill, adjust, vignette }) => ok(await addFrameOp(filePath, { name, x, y, width, height, fill, adjust, vignette })),
 );
 
 registerTool(
@@ -588,22 +503,8 @@ registerTool(
       vignette: vignetteSchema.nullable().optional(),
     },
   },
-  async ({ path: filePath, id, name, x, y, width, height, fill, adjust, vignette }) => {
-    try {
-      const patch: Record<string, unknown> = {};
-      if (adjust !== undefined) patch.adjust = adjust;
-      if (vignette !== undefined) patch.vignette = vignette;
-      if (name !== undefined) patch.name = name;
-      if (x !== undefined) patch.x = x;
-      if (y !== undefined) patch.y = y;
-      if (width !== undefined) patch.width = width;
-      if (height !== undefined) patch.height = height;
-      if (fill !== undefined) patch.fill = fill;
-      return ok(await updateFrameOp(filePath, id, patch));
-    } catch (error) {
-      return fail(error);
-    }
-  },
+  // Zod leaves absent optional keys out, so the rest is exactly the fields given.
+  async ({ path: filePath, id, ...patch }) => ok(await updateFrameOp(filePath, id, patch)),
 );
 
 registerTool(
@@ -624,13 +525,9 @@ registerTool(
     },
   },
   async ({ path: filePath, outPath, frameId, ids, size, preset, transparent, assetRoots, preview }) => {
-    try {
-      const { png, ...summary } = await exportPngWithImageOp(filePath, outPath, { frameId, ids, size, preset, transparent, assetRoots });
-      const content = [{ type: "text" as const, text: toMcpJson(summary) }];
-      return { content: preview ? [...content, imageBlock(downscalePng(png, summary.width, summary.height, preview))] : content };
-    } catch (error) {
-      return fail(error);
-    }
+    const { png, ...summary } = await exportPngWithImageOp(filePath, outPath, { frameId, ids, size, preset, transparent, assetRoots });
+    const content = [{ type: "text" as const, text: toMcpJson(summary) }];
+    return { content: preview ? [...content, imageBlock(downscalePng(png, summary.width, summary.height, preview))] : content };
   },
 );
 
@@ -648,13 +545,7 @@ registerTool(
       assetRoots: z.array(z.string()).optional(),
     },
   },
-  async ({ path: filePath, outPath, frameId, ids, transparent, assetRoots }) => {
-    try {
-      return ok(await exportSvgOp(filePath, outPath, { frameId, ids, transparent, assetRoots }));
-    } catch (error) {
-      return fail(error);
-    }
-  },
+  async ({ path: filePath, outPath, frameId, ids, transparent, assetRoots }) => ok(await exportSvgOp(filePath, outPath, { frameId, ids, transparent, assetRoots })),
 );
 
 registerTool(
@@ -675,13 +566,9 @@ registerTool(
     },
   },
   async ({ path: filePath, outDir, formats, sizes, preset, frameIds, pattern, transparent, assetRoots }) => {
-    try {
-      return ok(
-        await exportAllOp(filePath, { outDir, formats, sizes, preset, frameIds, pattern, transparent, assetRoots }),
-      );
-    } catch (error) {
-      return fail(error);
-    }
+    return ok(
+      await exportAllOp(filePath, { outDir, formats, sizes, preset, frameIds, pattern, transparent, assetRoots }),
+    );
   },
 );
 
@@ -700,18 +587,13 @@ registerTool(
     },
   },
   async ({ path: filePath, frameId, sizes, grayscale, outPath, assetRoots }) => {
-    try {
-      const result = await exportReviewOp(filePath, { frameId, sizes, grayscale, outPath, assetRoots });
-      const { png, ...summary } = result;
-      return {
-        content: [
-          imageBlock(png),
-          { type: "text" as const, text: toMcpJson(summary) },
-        ],
-      };
-    } catch (error) {
-      return fail(error);
-    }
+    const { png, ...summary } = await exportReviewOp(filePath, { frameId, sizes, grayscale, outPath, assetRoots });
+    return {
+      content: [
+        imageBlock(png),
+        { type: "text" as const, text: toMcpJson(summary) },
+      ],
+    };
   },
 );
 
@@ -740,13 +622,7 @@ registerTool(
     description: TOOL_DESCRIPTIONS.set_style,
     inputSchema: { path: z.string(), ...styleTokensShape },
   },
-  async ({ path: filePath, ...patch }) => {
-    try {
-      return ok(await setStyleOp(filePath, patch as StylePatch));
-    } catch (error) {
-      return fail(error);
-    }
-  },
+  async ({ path: filePath, ...patch }) => ok(await setStyleOp(filePath, patch)),
 );
 
 registerTool(
@@ -756,13 +632,7 @@ registerTool(
     description: TOOL_DESCRIPTIONS.get_style,
     inputSchema: { path: z.string() },
   },
-  async ({ path: filePath }) => {
-    try {
-      return ok(await getStyleOp(filePath));
-    } catch (error) {
-      return fail(error);
-    }
-  },
+  async ({ path: filePath }) => ok(await getStyleOp(filePath)),
 );
 
 registerTool(
@@ -780,13 +650,7 @@ registerTool(
       assetRoots: z.array(z.string()).optional(),
     },
   },
-  async ({ paths, ...options }) => {
-    try {
-      return ok(await checkSet({ files: paths, ...options }));
-    } catch (error) {
-      return fail(error);
-    }
-  },
+  async ({ paths, ...options }) => ok(await checkSet({ files: paths, ...options })),
 );
 
 registerTool(
@@ -806,18 +670,14 @@ registerTool(
     },
   },
   async ({ path: filePath, ...options }) => {
-    try {
-      const { png, width, height, items, outPath } = await contactSheetOp(filePath, options);
-      const summary = {
-        width,
-        height,
-        items: items.map(({ file, frameId, name, warnings, error }) => ({ file, frameId, name, warnings, error })),
-        outPath,
-      };
-      return { content: [imageBlock(png), { type: "text" as const, text: toMcpJson(summary) }] };
-    } catch (error) {
-      return fail(error);
-    }
+    const { png, width, height, items, outPath } = await contactSheetOp(filePath, options);
+    const summary = {
+      width,
+      height,
+      items: items.map(({ file, frameId, name, warnings, error }) => ({ file, frameId, name, warnings, error })),
+      outPath,
+    };
+    return { content: [imageBlock(png), { type: "text" as const, text: toMcpJson(summary) }] };
   },
 );
 
@@ -835,16 +695,12 @@ registerTool(
     },
   },
   async ({ path: filePath, ops }) => {
-    try {
-      const { preview, ...result } = await createDesign(filePath, parseDesignOps(ops));
-      const content: Array<{ type: "text"; text: string } | ReturnType<typeof imageBlock>> = [
-        { type: "text", text: toMcpJson(result) },
-      ];
-      if (preview) content.push(imageBlock(downscalePng(preview.png, preview.width, preview.height, preview.maxWidth)));
-      return { isError: Boolean(result.error), content };
-    } catch (error) {
-      return fail(error);
-    }
+    const { preview, ...result } = await createDesign(filePath, parseDesignOps(ops));
+    const content: Array<{ type: "text"; text: string } | ReturnType<typeof imageBlock>> = [
+      { type: "text", text: toMcpJson(result) },
+    ];
+    if (preview) content.push(imageBlock(downscalePng(preview.png, preview.width, preview.height, preview.maxWidth)));
+    return { isError: Boolean(result.error), content };
   },
 );
 
@@ -857,9 +713,7 @@ registerTool(
       topic: z.enum(HELP_TOPICS).optional(),
     },
   },
-  async ({ topic }) => {
-    return ok(helpTopic(topic));
-  },
+  async ({ topic }) => ok(helpTopic(topic)),
 );
 
 const transport = new StdioServerTransport();

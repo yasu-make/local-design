@@ -8,7 +8,8 @@ import { createId } from "./ids.js";
 import { loadDocumentFile, resolveDocumentPath, saveDocumentFile } from "./io.js";
 import { loadImageRaster } from "./raster.js";
 import { parseDocument } from "./schema.js";
-import { normalizeTraceOptions, traceRgbaImage, type TraceOptions } from "./trace.js";
+import { normalizeTraceOptions, type TraceOptions } from "./trace-options.js";
+import { traceRgbaImageVtracer } from "./vtracer.js";
 import type { DesignDocument, DesignNode, GroupNode, ImageNode, ReturnMode } from "./types.js";
 
 export const VECTORIZE_MAX_PATHS = 256;
@@ -141,7 +142,7 @@ async function traceImageNode(filePath: string, nodeId: string, options: Vectori
   if (location.node.type !== "image") throw new Error(`Node is not an image: ${nodeId}`);
   normalizeTraceOptions(options);
   const raster = await loadImageRaster(location.node.src, resolved, options.assetRoots ?? []);
-  const layers = traceRgbaImage(raster, options);
+  const layers = traceRgbaImageVtracer(raster, options);
   return { resolved, doc, location, raster, layers, image: location.node };
 }
 

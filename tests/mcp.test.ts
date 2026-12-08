@@ -4,6 +4,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { XMLParser } from "fast-xml-parser";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { colorAdjustSchema, effectSchema, outlineSchema, paintSchema } from "../src/core/schema.js";
 import { MCP, ROOT, pngPixel, readPngSize, tempFile, TINY_RED_PNG } from "./helpers.js";
 
 type ToolResult = {
@@ -15,6 +17,26 @@ function textOf(result: ToolResult): string {
   const item = result.content?.find((entry) => entry.type === "text");
   if (!item?.text) throw new Error("MCP result had no text");
   return item.text;
+}
+
+/** Replaces `$ref`s into `definitions` with the definition (recursive `__schema` refs stay) and unwraps single-item allOf. */
+function inlineRefs(value: unknown, definitions: Record<string, unknown>): unknown {
+  if (Array.isArray(value)) return value.map((item) => inlineRefs(item, definitions));
+  if (!value || typeof value !== "object") return value;
+  const record = value as Record<string, unknown>;
+  const ref = typeof record.$ref === "string" ? /^#\/definitions\/(.+)$/.exec(record.$ref)?.[1] : undefined;
+  if (ref && !ref.startsWith("__schema")) {
+    if (!(ref in definitions)) throw new Error(`dangling $ref ${record.$ref}`);
+    return inlineRefs(definitions[ref], definitions);
+  }
+  const keys = Object.keys(record);
+  if (keys.length === 1 && Array.isArray(record.allOf) && record.allOf.length === 1) return inlineRefs(record.allOf[0], definitions);
+  const out: Record<string, unknown> = {};
+  for (const key of keys) {
+    if (key === "definitions" || key === "$schema") continue;
+    out[key] = inlineRefs(record[key], definitions);
+  }
+  return out;
 }
 
 function parseTool<T>(result: unknown): T {
@@ -532,10 +554,61 @@ describe("MCP server", () => {
     expect(textOf(bad)).toMatch(/Unknown key "fil".*fill/);
   });
 
+  it("shares paint and color as definitions without changing what the schemas accept", async () => {
+    // The SDK converts with these options; an empty registry gives the fully inlined schema.
+    const sdk = { target: "draft-7", io: "input" } as const;
+    const noIds = { ...sdk, metadata: z.registry<Record<string, unknown>>() };
+    for (const schema of [paintSchema, outlineSchema, effectSchema, colorAdjustSchema]) {
+      const shared = z.toJSONSchema(schema, sdk) as Record<string, unknown>;
+      const inline = z.toJSONSchema(schema, noIds);
+      expect(inlineRefs(shared, (shared.definitions ?? {}) as Record<string, unknown>)).toEqual(inlineRefs(inline, {}));
+    }
+    const listed = await client.listTools();
+    for (const tool of listed.tools) inlineRefs(tool.inputSchema, (tool.inputSchema.definitions ?? {}) as Record<string, unknown>);
+    const addNodes = listed.tools.find((tool) => tool.name === "add_nodes")!.inputSchema as Record<string, unknown>;
+    const definitions = addNodes.definitions as Record<string, { properties: Record<string, unknown> }>;
+    const node = definitions.__schema0.properties;
+    const paint = inlineRefs(paintSchema.optional().toJSONSchema(noIds), {});
+    expect(inlineRefs(node.fill, definitions)).toEqual(paint);
+    expect(inlineRefs(node.stroke, definitions)).toEqual(paint);
+    expect(JSON.stringify(node.fill)).toContain("#/definitions/paint");
+  });
+
+  it("lists every tool once in the README", async () => {
+    const readme = await readFile(path.join(ROOT, "README.md"), "utf8");
+    const listed = [...readme.matchAll(/^- `([a-z_]+)`: /gm)].map((match) => match[1]).sort();
+    const tools = (await client.listTools()).tools.map((tool) => tool.name).sort();
+    expect(listed).toEqual(tools);
+    expect(readme).toContain(`Tools (${tools.length}):`);
+  });
+
+  it("names create_design in the server instructions", () => {
+    const instructions = client.getInstructions() ?? "";
+    expect(instructions).toContain("mcp__local-design__create_design");
+    // Without the op tools' schemas the model guesses op arguments and calls help repeatedly.
+    for (const tool of ["create_document", "add_nodes", "export_png"]) expect(instructions).toContain(tool);
+  });
+
+  it("update_frame patches only the given fields and reports a missing frame as an error", async () => {
+    const file = await tempFile("mcp-update-frame.design.json");
+    const created = parseTool<{ frames: Array<{ id: string }> }>(
+      await client.callTool({ name: "create_document", arguments: { path: file, frame: { name: "F", width: 64, height: 48, fill: "#112233" } } }),
+    );
+    const frameId = created.frames[0].id;
+    const updated = parseTool<{ name: string; width: number; height: number; fill: string; x: number }>(
+      await client.callTool({ name: "update_frame", arguments: { path: file, id: frameId, width: 80, fill: null } }),
+    );
+    expect(updated).toMatchObject({ name: "F", width: 80, height: 48, x: 0 });
+    expect(updated.fill ?? null).toBeNull();
+    const missing = (await client.callTool({ name: "update_frame", arguments: { path: file, id: "nope", width: 10 } })) as ToolResult;
+    expect(missing.isError).toBe(true);
+    expect(textOf(missing)).toMatch(/nope/);
+  });
+
   it("keeps the add_nodes tool definition within its tools/list budget", async () => {
     const listed = await client.listTools();
     const addNodes = listed.tools.find((tool) => tool.name === "add_nodes");
-    expect(JSON.stringify(addNodes).length).toBeLessThanOrEqual(15_500);
+    expect(JSON.stringify(addNodes).length).toBeLessThanOrEqual(11_000);
   });
 
   it("explains empty nodes and treats an empty parentId as the first frame", async () => {

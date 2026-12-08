@@ -78,17 +78,16 @@ Icon-sized frames show a dashed safe-area guide 4% in from each edge. This is th
 
 ## MCP setup
 
-The MCP server uses stdio. In the examples below, replace `REPO` with the absolute path of your clone. After `npm run build`, you can run `node dist/mcp/index.js` instead of `tsx`.
+The MCP server uses stdio. Run `npm run build` first, then point your client at `dist/mcp/index.js` (it starts in about 130 ms, against about 390 ms through `npx tsx`). Rebuild after you pull changes.
 
-Claude Code (`~/.claude.json` or the project's `.mcp.json`):
+Claude Code (`~/.claude.json` or the project's `.mcp.json`) and Cursor (`~/.cursor/mcp.json`):
 
 ```json
 {
   "mcpServers": {
     "local-design": {
-      "command": "npx",
-      "args": ["tsx", "src/mcp/index.ts"],
-      "cwd": "REPO",
+      "command": "node",
+      "args": ["/absolute/path/local-design/dist/mcp/index.js"],
       "env": {
         "LOCAL_DESIGN_ASSET_ROOTS": "/absolute/path/to/assets"
       }
@@ -97,7 +96,7 @@ Claude Code (`~/.claude.json` or the project's `.mcp.json`):
 }
 ```
 
-Cursor (`~/.cursor/mcp.json`):
+For development, run the source without building:
 
 ```json
 {
@@ -113,21 +112,7 @@ Cursor (`~/.cursor/mcp.json`):
 }
 ```
 
-From a build:
-
-```json
-{
-  "mcpServers": {
-    "local-design": {
-      "command": "node",
-      "args": ["/absolute/path/local-design/dist/mcp/index.js"],
-      "env": {
-        "LOCAL_DESIGN_ASSET_ROOTS": "/absolute/path/to/assets"
-      }
-    }
-  }
-}
-```
+If your config still uses `npx tsx`, switch it to the `node dist/mcp/index.js` form above.
 
 By default, editing tools return only `{ "ids": [{ "id", "parent", "type", "x", "y", "width", "height" }], "warnings" }`. Pass `return: "full"` to get the full node bodies.
 
@@ -147,6 +132,37 @@ By default, editing tools return only `{ "ids": [{ "id", "parent", "type", "x", 
   ]
 }
 ```
+
+Tools (28):
+
+- `create_design`: create a document, add nodes, and export in one call
+- `create_document`: new document with a first frame or template
+- `open_document`: load a document
+- `list_frames`: list frames
+- `list_nodes`: list nodes, optionally in one frame
+- `get_node`: one node by id
+- `add_nodes`: add nodes, with placements such as `x: {center: "parent"}`
+- `update_nodes`: patch nodes by id
+- `delete_nodes`: delete nodes
+- `group_nodes`: group sibling nodes
+- `ungroup_node`: replace a group with its children
+- `duplicate_nodes`: copy nodes with an offset
+- `boolean_op`: union, subtract, intersect, or exclude
+- `reorder_nodes`: change z-order
+- `align_nodes`: align by drawn box
+- `distribute_nodes`: space nodes evenly
+- `vectorize_image`: trace an image node into paths
+- `add_frame`: add a frame
+- `update_frame`: patch a frame
+- `export_png`: export PNG (`preview` returns an image)
+- `export_svg`: export SVG
+- `export_all`: export frames in several formats and sizes
+- `export_review`: one frame at small sizes plus grayscale
+- `contact_sheet`: many frames as tiles in one image
+- `set_style`: set color, outline, and glow tokens
+- `get_style`: tokens and the nodes that use them
+- `check_set`: check an icon set for consistency
+- `help`: recipes by topic
 
 For recipes, call the `help` tool with one of these topics: `coordinates`, `gradients`, `effects`, `shine`, `clip`, `outline`, `responses`, `export`, `text`, `compositing`, `layout`, `comic`, `components`, `style`.
 
@@ -362,7 +378,10 @@ MIT. Copyright (c) 2026 yasu-make. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTIC
 
 ```bash
 npm ci
+npx playwright install chromium   # once, for the e2e tests
 npm test
 ```
+
+`npm test` runs `npm run test:unit` (Vitest) and then `npm run test:e2e` (Playwright). The e2e tests start the editor on port 4173; set `LOCAL_DESIGN_PORT` to use another port.
 
 To regenerate the sample PNG and SVG files, run `npx tsx scripts/render-samples.ts`.

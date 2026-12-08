@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import type { RgbaImage } from "./raster.js";
-import { normalizeTraceOptions, type TraceLayer, type TraceOptions } from "./trace.js";
+import { normalizeTraceOptions, type TraceLayer, type TraceOptions } from "./trace-options.js";
 
 const require = createRequire(import.meta.url);
 const vtracer = require("@visioncortex/vtracer") as {

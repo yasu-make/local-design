@@ -136,6 +136,7 @@ describe("document path rules", () => {
     try {
       const res = await apiFetch(`${api.url}/api/document?file=${encodeURIComponent(missing)}`, api.token);
       expect(res.status).toBe(404);
+      expect(((await res.json()) as { error: string }).error).toMatch(/^File not found: .*missing\.design\.json$/);
       expect(existsSync(missing)).toBe(false);
     } finally {
       await api.close();

@@ -1,27 +1,7 @@
 import { DEFAULTS } from "../constants.js";
 
-const NODE_DEFAULTS: Record<string, unknown> = {
-  rotation: DEFAULTS.rotation,
-  scaleX: DEFAULTS.scaleX,
-  scaleY: DEFAULTS.scaleY,
-  opacity: DEFAULTS.opacity,
-  visible: true,
-  locked: false,
-  strokeAlign: DEFAULTS.strokeAlign,
-  strokeLineJoin: DEFAULTS.strokeLineJoin,
-  strokeLineCap: DEFAULTS.strokeLineCap,
-  effects: [],
-  clip: false,
-  outline: null,
-  seam: true,
-  role: "shape",
-  blendMode: "normal",
-};
-
-const EFFECT_DEFAULTS: Record<string, unknown> = {
-  spread: 0,
-  opacity: 1,
-};
+const NODE_DEFAULTS: Record<string, unknown> = DEFAULTS.node;
+const EFFECT_DEFAULTS: Record<string, unknown> = DEFAULTS.effect;
 
 function roundNumber(value: number): number {
   if (!Number.isFinite(value)) return value;

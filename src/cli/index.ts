@@ -30,6 +30,7 @@ import {
   vectorizeImageOp,
 } from "../core/ops.js";
 import { contactSheetOp } from "../core/contact-sheet.js";
+import { DocumentNotFoundError } from "../core/io.js";
 import { STYLE_KINDS } from "../core/keys.js";
 import { resolveRealPath } from "../core/paths.js";
 import { toMcpJson } from "../core/serialize.js";
@@ -94,6 +95,11 @@ function flag(args: string[], name: string): boolean {
     const raw = item.slice(name.length + 1).toLowerCase();
     return raw === "" || raw === "true" || raw === "1" || raw === "yes";
   });
+}
+
+/** Comma-separated flag value as trimmed, non-empty parts. */
+function csvFlag(args: string[], name: string): string[] | undefined {
+  return argValue(args, name)?.split(",").map((part) => part.trim()).filter(Boolean);
 }
 
 function argValues(args: string[], name: string): string[] {
@@ -480,7 +486,7 @@ async function main(): Promise<void> {
         if (!file || !out) fail("review requires <file> --out <png>");
         const { png: _png, ...summary } = await exportReviewOp(file, {
           frameId: argValue(rest, "--frame"),
-          sizes: argValue(rest, "--sizes")?.split(",").map((part) => part.trim()).filter(Boolean),
+          sizes: csvFlag(rest, "--sizes"),
           grayscale: !flag(rest, "--no-gray"),
           outPath: out,
           assetRoots: argValues(rest, "--asset-root"),
@@ -498,7 +504,7 @@ async function main(): Promise<void> {
         const columns = argValue(rest, "--columns");
         const { png: _png, ...summary } = await contactSheetOp(files[0], {
           paths: files.slice(1),
-          frameIds: argValue(rest, "--frames")?.split(",").map((part) => part.trim()).filter(Boolean),
+          frameIds: csvFlag(rest, "--frames"),
           cellSize: argValue(rest, "--size"),
           columns: columns === undefined ? undefined : Number(columns),
           grayscale: flag(rest, "--gray"),
@@ -517,7 +523,7 @@ async function main(): Promise<void> {
         printJson(
           await exportPngOp(file, out, {
             frameId: argValue(rest, "--frame"),
-            ids: argValue(rest, "--ids")?.split(",").map((part) => part.trim()).filter(Boolean),
+            ids: csvFlag(rest, "--ids"),
             size: argValue(rest, "--size") ?? undefined,
             preset: argValue(rest, "--preset"),
             transparent: flag(rest, "--transparent"),
@@ -534,7 +540,7 @@ async function main(): Promise<void> {
         printJson(
           await exportSvgOp(file, out, {
             frameId: argValue(rest, "--frame"),
-            ids: argValue(rest, "--ids")?.split(",").map((part) => part.trim()).filter(Boolean),
+            ids: csvFlag(rest, "--ids"),
             transparent: flag(rest, "--transparent"),
             assetRoots: argValues(rest, "--asset-root"),
           }),
@@ -546,15 +552,15 @@ async function main(): Promise<void> {
         const outDir = argValue(rest, "--out-dir");
         if (!file || !outDir) fail("export-all requires <file> --out-dir <dir>");
         if (argValue(rest, "--scales") !== undefined) fail("export-all uses --sizes (2x, 0.5x, 64w, 128h), not --scales");
-        const formats = argValue(rest, "--formats")?.split(",") as Array<"png" | "svg"> | undefined;
-        const sizes = argValue(rest, "--sizes")?.split(",").map((part) => part.trim()).filter(Boolean);
+        const formats = csvFlag(rest, "--formats") as Array<"png" | "svg"> | undefined;
+        const sizes = csvFlag(rest, "--sizes");
         printJson(
           await exportAllOp(file, {
             outDir,
             formats,
             sizes,
             preset: argValue(rest, "--preset"),
-            frameIds: argValue(rest, "--frames")?.split(","),
+            frameIds: csvFlag(rest, "--frames"),
             pattern: argValue(rest, "--pattern"),
             transparent: flag(rest, "--transparent"),
             assetRoots: argValues(rest, "--asset-root"),
@@ -583,7 +589,7 @@ async function main(): Promise<void> {
         if (files.length === 0) fail("check-set requires <file...>");
         const result = await checkSet({
           files,
-          palette: argValue(rest, "--palette")?.split(",").map((part) => part.trim()).filter(Boolean),
+          palette: csvFlag(rest, "--palette"),
           colorTolerance: optionalNumberFlag(rest, "--color-tolerance"),
           outlineTolerance: optionalNumberFlag(rest, "--outline-tolerance"),
           outlineMinPx: optionalNumberFlag(rest, "--outline-min-px"),
@@ -739,7 +745,7 @@ async function createIfMissing(filePath: string): Promise<void> {
   try {
     await openDocumentFile(filePath);
   } catch (error) {
-    if (error instanceof Error && error.message.startsWith("File not found")) {
+    if (error instanceof DocumentNotFoundError) {
       await createDocumentFile(filePath);
       return;
     }

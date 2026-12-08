@@ -1,6 +1,4 @@
 import { DEFAULTS } from "../constants.js";
-import type { RgbaImage } from "./raster.js";
-import { traceRgbaImageVtracer } from "./vtracer.js";
 
 export interface TraceLayer {
   fill: string;
@@ -41,8 +39,4 @@ export function normalizeTraceOptions(options: TraceOptions = {}): {
     smooth,
     removeBackground: Boolean(options.removeBackground),
   };
-}
-
-export function traceRgbaImage(image: RgbaImage, options: TraceOptions = {}): TraceLayer[] {
-  return traceRgbaImageVtracer(image, options);
 }
