@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { PNG } from "pngjs";
 import pixelmatch from "pixelmatch";
+import { cliErrorLine, runCli as runCliCommand } from "../src/cli/run.js";
 import { API_TOKEN_HEADER, DEFAULTS } from "../src/constants.js";
 import { createLocalApp, createServerToken, type LocalServerConfig } from "../src/server/app.js";
 
@@ -26,8 +27,18 @@ export async function tempFile(name: string): Promise<string> {
   return path.join(dir, name);
 }
 
-export async function runCli(args: string[], cwd = ROOT): Promise<{ stdout: string; stderr: string }> {
-  return execFileAsync(process.execPath, [TSX_CLI, CLI, ...args], { cwd, encoding: "utf8" });
+/** Runs the CLI in this process. On failure, rejects with the stderr line the real CLI prints. */
+export async function runCli(args: string[]): Promise<{ stdout: string; stderr: string }> {
+  try {
+    return { stdout: await runCliCommand(args), stderr: "" };
+  } catch (error) {
+    throw Object.assign(error instanceof Error ? error : new Error(String(error)), { stderr: cliErrorLine(error) });
+  }
+}
+
+/** Runs src/cli/index.ts in a child process. */
+export async function runCliProcess(args: string[], env = process.env): Promise<{ stdout: string; stderr: string }> {
+  return execFileAsync(process.execPath, [TSX_CLI, CLI, ...args], { cwd: ROOT, encoding: "utf8", env });
 }
 
 export function readPngSize(buffer: Buffer): { width: number; height: number } {
