@@ -1,19 +1,13 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readIfExists } from "./io.js";
 
 export function hashBytes(bytes: Buffer | string): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
 export async function previousFileHash(filePath: string): Promise<string | null> {
-  try {
-    const previous = await readFile(filePath);
-    return hashBytes(previous);
-  } catch (error) {
-    const err = error as NodeJS.ErrnoException;
-    if (err.code === "ENOENT") return null;
-    throw error;
-  }
+  const previous = await readIfExists(filePath);
+  return previous && hashBytes(previous);
 }
 
 export async function unchangedSincePrevious(filePath: string, nextBytes: Buffer | string): Promise<boolean> {

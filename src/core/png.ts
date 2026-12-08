@@ -1,4 +1,3 @@
-import { writeFile } from "node:fs/promises";
 import { Resvg } from "@resvg/resvg-js";
 import { requireFrame } from "./document.js";
 import { exportCanvasBox } from "./export-bounds.js";
@@ -36,10 +35,9 @@ export function rasterizeSvg(svg: string, scale = 1, background?: string, fontFi
   return Buffer.from(resvg.render().asPng());
 }
 
-export function exportFramePngResult(frame: Frame, options: PngExportOptions = {}): PngExportResult {
+/** The SVG and background resvg draws for a PNG export of `frame`, ready to rasterize at any scale. */
+export function framePngSource(frame: Frame, options: Pick<PngExportOptions, "nodeIds" | "transparent" | "documentPath"> = {}) {
   const selection = Boolean(options.nodeIds?.length);
-  const canvas = exportCanvasBox(frame, options.nodeIds);
-  const resolved = resolveExportSize(options.size ?? DEFAULT_EXPORT_SIZE, canvas.width, canvas.height);
   const transparent = selection || isExportTransparent(frame, options.transparent);
   const svg = frameToSvg(frame, {
     transparent,
@@ -47,7 +45,13 @@ export function exportFramePngResult(frame: Frame, options: PngExportOptions = {
     documentPath: options.documentPath,
     imageHrefMode: "embed",
   });
-  const background = transparent ? undefined : (frame.fill ?? undefined);
+  return { svg, background: transparent ? undefined : (frame.fill ?? undefined) };
+}
+
+export function exportFramePngResult(frame: Frame, options: PngExportOptions = {}): PngExportResult {
+  const { svg, background } = framePngSource(frame, options);
+  const canvas = exportCanvasBox(frame, options.nodeIds);
+  const resolved = resolveExportSize(options.size ?? DEFAULT_EXPORT_SIZE, canvas.width, canvas.height);
   const png = rasterizeSvg(svg, resolved.scale, background, options.fontFiles);
   return { png, size: resolved };
 }
@@ -69,10 +73,6 @@ export function exportDocumentPng(doc: DesignDocument, options: PngExportOptions
 export async function exportDocumentPngAsync(doc: DesignDocument, options: PngExportOptions = {}): Promise<Buffer> {
   const frame = requireFrame(doc, options.frameId);
   return exportFramePngAsync(frame, options);
-}
-
-export async function writePngFile(outPath: string, png: Buffer): Promise<void> {
-  await writeFile(outPath, png);
 }
 
 /** The PNG scaled down to at most maxWidth wide (alpha kept); returned as is when already small. */

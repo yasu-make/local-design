@@ -131,7 +131,7 @@ From a build:
 
 By default, editing tools return only `{ "ids": [{ "id", "parent", "type", "x", "y", "width", "height" }], "warnings" }`. Pass `return: "full"` to get the full node bodies.
 
-`create_design` runs several tools on one document in one call. Each op takes the same arguments as the tool it names, without `path`. Later ops can refer to nodes by name. The document and export files are written only after every op succeeds; if one fails, nothing is written and the steps done so far come back with the error.
+`create_design` runs several tools on one document in one call. Each op takes the same arguments as the tool it names, without `path`. Later ops can refer to nodes by name. The document and export files are written only after every op succeeds, and missing folders are created. If an op or a file write fails, nothing is written (files that already existed keep their old contents) and the steps done so far come back with the error.
 
 ```json
 {
@@ -184,7 +184,7 @@ Coordinates:
   - `"outside"` shows the full `strokeWidth` outside the glyph.
   - `"inside"` keeps the stroke within the glyph.
 - For a second or third outline, add an effect such as `{ "type": "outerStroke", "width": 23, "color": "#B8FFF4" }`. The width is measured from the glyph edge. One text node now does what used to take three stacked copies of the same text.
-- Fonts: the default `fontFamily` is `Inter, sans-serif`. Inter 4.1 (Regular, Bold, ExtraBold; SIL OFL 1.1) ships in `fonts/` and is always loaded for export and measurement, and generic `sans-serif` also maps to it, so weights such as 800 render bold on macOS, Linux, and Windows alike. Other weights use the nearest face (600 → Bold). You can also use system fonts and `.ttf`, `.otf`, or `.ttc` files in the document folder, its `fonts/` folder, or an asset root. Set `fontFamily` to the font's family name. The editor canvas draws text with the browser's fonts.
+- Fonts: the default `fontFamily` is `Inter, sans-serif`. Inter 4.1 (Regular, Bold, ExtraBold; SIL OFL 1.1) ships in `fonts/` and is always loaded for export and measurement, and generic `sans-serif` also maps to it, so weights such as 800 render bold on macOS, Linux, and Windows alike. Other weights use the nearest face (600 → Bold). You can also use system fonts and `.ttf`, `.otf`, or `.ttc` files in the document folder, its `fonts/` folder, or an asset root. Set `fontFamily` to the font's family name. System fonts are loaded only when some text needs a family or character that Inter lacks (for example Japanese or emoji). The editor canvas draws text with the browser's fonts.
 
 ### Compositing
 
