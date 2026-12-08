@@ -5,6 +5,10 @@ export default defineConfig({
   plugins: [react()],
   root: ".",
   publicDir: "public",
+  resolve: {
+    // paper's main is paper-full (PaperScript + acorn). The editor only needs the core API.
+    alias: [{ find: /^paper$/, replacement: "paper/dist/paper-core.js" }],
+  },
   build: {
     outDir: "dist/client",
     emptyOutDir: true,

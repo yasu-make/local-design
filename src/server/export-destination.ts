@@ -123,7 +123,7 @@ async function runZenity(args: string[]): Promise<NativeDialogResult> {
 
 let zenityKnown: boolean | undefined;
 
-export async function zenityAvailable(): Promise<boolean> {
+async function zenityAvailable(): Promise<boolean> {
   if (zenityKnown !== undefined) return zenityKnown;
   try {
     await execFileAsync("zenity", ["--version"], { encoding: "utf8" });

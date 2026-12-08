@@ -49,7 +49,7 @@ import {
   type RecentFile,
 } from "./api";
 import { Canvas, type SelectedItem } from "./Canvas";
-import { ContextMenu, resolveContextMenuEvent } from "./ContextMenu";
+import { ContextMenu, isEditableField, resolveContextMenuEvent } from "./ContextMenu";
 import {
   contextMenuItems,
   platformModKey,
@@ -481,12 +481,13 @@ export function App() {
         setSelectedIds(nodes.map((node) => node.id));
         return;
       }
-      case "group": {
-        const { document, group } = groupNodes(current, ids);
-        commit(document);
-        setSelectedIds([group.id]);
+      case "group":
+        commitOrReport(() => {
+          const { document, group } = groupNodes(current, ids);
+          setSelectedIds([group.id]);
+          return document;
+        });
         return;
-      }
       case "ungroup": {
         let next = current;
         for (const nodeId of ids) {
@@ -610,7 +611,7 @@ export function App() {
   }, [activeInteraction, cursor]);
 
   const applyToolShortcut = useCallback((event: KeyboardEvent) => {
-    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+    if (document.querySelector(".modal-backdrop") || isEditableField(event.target)) return;
     const meta = event.metaKey || event.ctrlKey;
     const current = docRef.current;
     const currentHistory = historyRef.current;
@@ -663,14 +664,7 @@ export function App() {
     }
     if (meta && event.key.toLowerCase() === "g") {
       event.preventDefault();
-      if (!current) return;
-      if (event.shiftKey) {
-        if (selected[0]) commit(ungroupNode(current, selected[0]));
-      } else if (selected.length) {
-        const { document, group } = groupNodes(current, selected);
-        commit(document);
-        setSelectedIds([group.id]);
-      }
+      if (selected.length) runContextMenuActionRef.current(event.shiftKey ? "ungroup" : "group", selected);
       return;
     }
     if (event.key === " ") {
@@ -974,17 +968,19 @@ export function App() {
   }, []);
 
   const draftBox =
-    interaction.current?.type === "draw" && interaction.current.tool !== "line"
-      ? boxFromPoints(interaction.current.start, interaction.current.current)
-      : interaction.current?.type === "draw"
-        ? boxFromPoints(interaction.current.start, interaction.current.current)
-        : null;
+    interaction.current?.type === "draw" ? boxFromPoints(interaction.current.start, interaction.current.current) : null;
 
   const onImageChosen = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file || !doc) return;
-    const src = await fileToDataUrl(file);
+    let src: string;
+    try {
+      src = await fileToDataUrl(file);
+    } catch {
+      setError(COPY.imageLoadFailed);
+      return;
+    }
     const point = pendingImagePoint.current ?? { x: 40, y: 40 };
     const { document, nodes } = addNodes(doc, [
       { type: "image", x: point.x, y: point.y, width: 160, height: 120, src },
@@ -1051,16 +1047,8 @@ export function App() {
             setDirty(true);
           }}
           onSave={() => void save()}
-          onGroup={() => {
-            if (!selectedIds.length) return;
-            const { document, group } = groupNodes(doc, selectedIds);
-            commit(document);
-            setSelectedIds([group.id]);
-          }}
-          onUngroup={() => {
-            if (!selectedIds[0]) return;
-            commit(ungroupNode(doc, selectedIds[0]));
-          }}
+          onGroup={() => runContextMenuAction("group", selectedIds)}
+          onUngroup={() => runContextMenuAction("ungroup", selectedIds)}
           onDuplicate={() => {
             if (!selectedIds.length) return;
             const { document, nodes } = duplicateNodes(doc, selectedIds);
@@ -1398,13 +1386,18 @@ function buildPath(current: DesignDocument, vertices: PathVertex[], parentId?: s
   );
 }
 
-function fileToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
+/** Rejects when the file cannot be read or is not an image the browser can decode. */
+async function fileToDataUrl(file: File): Promise<string> {
+  const src = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error(COPY.imageLoadFailed));
+    reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(file);
   });
+  const image = new Image();
+  image.src = src;
+  await image.decode();
+  return src;
 }
 
 export type { Frame };

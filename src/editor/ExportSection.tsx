@@ -33,7 +33,7 @@ export function ExportSection({ filePath, frame, selectedIds, onExported, onErro
   const targetLabel = nodeIds
     ? selectedIds.length === 1
       ? (findName(frame, selectedIds[0]) ?? COPY.selection)
-      : `${selectedIds.length} selected`
+      : COPY.nSelected(selectedIds.length)
     : frame.name;
 
   const dims = useMemo(() => {

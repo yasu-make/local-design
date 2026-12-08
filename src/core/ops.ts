@@ -31,8 +31,7 @@ import { collectEditIds, nodeRef, parentIdOf, summarizeEdit, type EditResult } f
 import { rejectNestedPlacements, resolvePlacements, splitPlacements } from "./placement.js";
 import { exportAllFrames } from "./export-batch.js";
 import { unchangedSincePrevious } from "./export-hash.js";
-import { exportCanvasBox } from "./export-bounds.js";
-import { DEFAULT_EXPORT_SIZE, resolveExportSize } from "./export-size.js";
+import { DEFAULT_EXPORT_SIZE } from "./export-size.js";
 import { assertWritableFiles } from "./export-write.js";
 import { prepareFrameForExport } from "./export-prepare.js";
 import { syncDocument } from "./components.js";
@@ -93,11 +92,6 @@ export async function openDocumentFile(filePath: string): Promise<DesignDocument
   return loadDocumentFile(resolveDocumentPath(filePath));
 }
 
-export async function saveDocument(filePath: string, doc: DesignDocument): Promise<void> {
-  parseDocument(doc);
-  await saveDocumentFile(resolveDocumentPath(filePath), doc);
-}
-
 /** Measures text in place so responses and placements see real glyph boxes. */
 export type Measure = (doc: DesignDocument) => void;
 
@@ -123,7 +117,7 @@ export function runEdit<T>(doc: DesignDocument, measure: Measure, change: Edit<T
   return out;
 }
 
-export async function withDocument<T>(filePath: string, change: Edit<T>): Promise<T> {
+async function withDocument<T>(filePath: string, change: Edit<T>): Promise<T> {
   const resolved = resolveDocumentPath(filePath);
   const doc = await loadDocumentFile(resolved);
   const { document, result } = runEdit(doc, textMeasure(await documentFontFiles(resolved)), change);
@@ -377,7 +371,7 @@ export async function duplicateNodesOp(
   return withDocument(filePath, duplicateNodesEdit(ids, offset, returnMode));
 }
 
-export function booleanNodesEdit(ids: string[], op: BooleanOp, radius = 0, returnMode: ReturnMode = "ids") {
+function booleanNodesEdit(ids: string[], op: BooleanOp, radius = 0, returnMode: ReturnMode = "ids") {
   return edit((doc) => {
     const parent = locationParentId(doc, ids[0]);
     const { document, node } = booleanNodesInDoc(doc, ids, op, radius);
@@ -579,7 +573,7 @@ export async function exportAllOp(filePath: string, { preset, ...options }: Batc
 }
 
 export type { VectorizeOptions, VectorizePreview } from "./vectorize.js";
-export { exportReviewOp, DEFAULT_REVIEW_SIZES } from "./review.js";
+export { exportReviewOp } from "./review.js";
 export {
   VECTORIZE_MAX_PATHS,
   VECTORIZE_MAX_SUBPATHS,
@@ -588,18 +582,7 @@ export {
   vectorizeLayerStats,
 } from "./vectorize.js";
 
-export function getDefaultExportSize(frame: Frame, size = DEFAULT_EXPORT_SIZE, nodeIds?: string[]) {
-  const canvas = exportCanvasBox(frame, nodeIds);
-  const resolved = resolveExportSize(size, canvas.width, canvas.height);
-  return {
-    width: resolved.width,
-    height: resolved.height,
-    scale: resolved.scale,
-    size: resolved.spec,
-  };
-}
-
-export function summarizeNode(node: DesignNode) {
+function summarizeNode(node: DesignNode) {
   return {
     id: node.id,
     name: node.name,
@@ -615,5 +598,3 @@ export function summarizeNode(node: DesignNode) {
     locked: node.locked,
   };
 }
-
-export { firstFrame, DEFAULTS };

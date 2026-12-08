@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { resolveRealPath } from "./paths.js";
@@ -10,10 +10,6 @@ export class DocumentNotFoundError extends Error {
     super(`File not found: ${filePath}`);
     this.name = "DocumentNotFoundError";
   }
-}
-
-export function hashDocumentJson(json: string): string {
-  return createHash("sha256").update(json).digest("hex");
 }
 
 export function serializeDocument(doc: DesignDocument): string {

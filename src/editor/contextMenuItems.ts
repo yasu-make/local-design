@@ -65,6 +65,8 @@ interface MenuContext {
   canBringForward: boolean;
   canSendBackward: boolean;
   canBoolean: boolean;
+  /** Every selected node shares one parent (groupNodes requires it). */
+  canGroup: boolean;
   /** Siblings selected together: align (2+) and distribute (3+). */
   siblingCount: number;
   allHidden: boolean;
@@ -161,6 +163,7 @@ const MENU_ITEMS: MenuItemDef[] = [
     label: () => COPY.group,
     shortcut: (ctx) => modShortcut(ctx.modKey, "G"),
     visible: (ctx) => ctx.selection,
+    disabled: (ctx) => !ctx.canGroup,
   },
   {
     id: "ungroup",
@@ -316,8 +319,8 @@ function resolveMenuContext(state: ContextMenuState): MenuContext {
     const list = siblingList(location.parent);
     return location.index > 0 && !idSet.has(list[location.index - 1].id);
   });
-  const sameParent =
-    locations.length >= 2 && locations.every((location) => location.parent === locations[0].parent);
+  const oneParent = locations.every((location) => location.parent === locations[0].parent);
+  const sameParent = locations.length >= 2 && oneParent;
   const canBoolean = sameParent && nodes.every((node) => node.type !== "image" && node.type !== "text");
   return {
     nodes,
@@ -327,6 +330,7 @@ function resolveMenuContext(state: ContextMenuState): MenuContext {
     canBringForward,
     canSendBackward,
     canBoolean,
+    canGroup: locations.length > 0 && oneParent,
     siblingCount: sameParent ? locations.length : 0,
     allHidden: nodes.length > 0 && nodes.every((node) => !node.visible),
     allLocked: nodes.length > 0 && nodes.every((node) => node.locked),

@@ -36,7 +36,7 @@ const TOPICS: Record<HelpTopic, string> = {
   export: `export_png size and export_all sizes use Figma-style specs: 2x, 0.5x, 64w, 128h (default 1x / 1x,2x). One uniform scale; SVG ignores size. preset fills size/sizes: "Roblox 512" = 512w, "App Store 1024" = 1024w (exact on a square frame), "1x, 2x" (export_all only); explicit size/sizes win. ids/nodeIds crop PNG and SVG to the selection visual bounds (union in frame space, including group transforms, rotation, stroke, effects, outline), not the frame; frame fill is omitted. Pattern {name}@{size}.{ext} ({scale} is the numeric scale). Duplicate output names error. Layout warnings {code:"near_edge"|"off_center", contentBounds:[x0,y0,x1,y1], dx, dy, suggest} plus text_overflow and low_contrast (help topic layout) and unchangedSincePrevious when the output hash matches. Image src: data URL or a path in the document folder; export also allows assetRoots and LOCAL_DESIGN_ASSET_ROOTS. file: and remote http(s) images are rejected on export. export_png returns only JSON unless preview (width px, max 256) is set; then a preview image (alpha kept, aspect kept, never upscaled) follows. Export once with preview:128, fix any warnings once, done.`,
 };
 
-export function helpIndex(): string {
+function helpIndex(): string {
   return `Topics: ${HELP_TOPICS.join(", ")}. Call help with {topic} for one of them.`;
 }
 

@@ -143,7 +143,7 @@ export function isDesignDocumentPath(filePath: string): boolean {
   return filePath.endsWith(FILE_EXTENSION);
 }
 
-export function parseRequestPath(value: unknown): string | null {
+function parseRequestPath(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
   return resolveRealPath(value);
 }
@@ -165,21 +165,6 @@ export function requireDocumentPath(value: unknown, config: LocalServerConfig): 
     return filePath;
   }
   throw new RequestPathError(403, OUTSIDE_WORKSPACE_ERROR);
-}
-
-export function requireWorkspaceOutputPath(value: unknown, config: LocalServerConfig): string {
-  const filePath = parseRequestPath(value);
-  if (!filePath) {
-    throw new RequestPathError(400, "output path is required");
-  }
-  try {
-    return assertPathInside(filePath, config.workspaceRoot, true);
-  } catch (error) {
-    if (error instanceof PathJailError) {
-      throw new RequestPathError(403, OUTSIDE_WORKSPACE_ERROR);
-    }
-    throw error;
-  }
 }
 
 export class RequestPathError extends Error {

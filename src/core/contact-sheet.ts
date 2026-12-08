@@ -18,12 +18,12 @@ import {
 import { escapeXml } from "./xml.js";
 import type { DesignWarning, Frame } from "./types.js";
 
-export const DEFAULT_CONTACT_CELL = "160w";
-export const CONTACT_MAX_COLUMNS = 6;
+const DEFAULT_CONTACT_CELL = "160w";
+const CONTACT_MAX_COLUMNS = 6;
 export const CONTACT_MAX_CELLS = 48;
-export const CONTACT_MAX_CELL_PX = 1024;
-export const CONTACT_MAX_SIDE_PX = 8192;
-export const CONTACT_MAX_PIXELS = 4096 * 4096;
+const CONTACT_MAX_CELL_PX = 1024;
+const CONTACT_MAX_SIDE_PX = 8192;
+const CONTACT_MAX_PIXELS = 4096 * 4096;
 /** Cell size for frames that failed to render. */
 const FALLBACK_CELL = { width: 160, height: 90 };
 

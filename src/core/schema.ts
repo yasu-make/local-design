@@ -52,13 +52,13 @@ function tokenRecord<T extends z.ZodType>(value: T) {
   });
 }
 
-export const styleSchema = z.object({
+const styleSchema = z.object({
   colors: tokenRecord(hexColor).optional(),
   outlines: tokenRecord(outlineTokenSchema).optional(),
   glows: tokenRecord(glowTokenSchema).optional(),
 });
 
-export const styleUseSchema = z.object({
+const styleUseSchema = z.object({
   fill: tokenNameSchema.optional(),
   stroke: tokenNameSchema.optional(),
   outline: tokenNameSchema.optional(),
@@ -72,7 +72,7 @@ const colorStopSchema = z
   })
   .meta({ id: "colorStop" });
 
-export const linearGradientSchema = z.object({
+const linearGradientSchema = z.object({
   type: z.literal("linear"),
   angle: z.number().finite().optional(),
   x1: z.number().finite().optional(),
@@ -82,7 +82,7 @@ export const linearGradientSchema = z.object({
   stops: z.array(colorStopSchema).min(2),
 });
 
-export const radialGradientSchema = z.object({
+const radialGradientSchema = z.object({
   type: z.literal("radial"),
   cx: z.number().finite().optional(),
   cy: z.number().finite().optional(),
@@ -92,7 +92,7 @@ export const radialGradientSchema = z.object({
   stops: z.array(colorStopSchema).min(2),
 });
 
-export const patternPaintSchema = z.object({
+const patternPaintSchema = z.object({
   type: z.literal("pattern"),
   kind: z.enum(["dots", "lines", "grid"]),
   color: hexColor,
@@ -102,7 +102,7 @@ export const patternPaintSchema = z.object({
   angle: z.number().finite().optional(),
 });
 
-export const noisePaintSchema = z.object({
+const noisePaintSchema = z.object({
   type: z.literal("noise"),
   color: hexColor,
   amount: z.number().finite().min(0).max(1).optional(),
@@ -265,7 +265,7 @@ export const yPlacementSchema = z.union(
   ],
 );
 
-export const textAlignSchema = z.enum(["left", "center", "right"]);
+const textAlignSchema = z.enum(["left", "center", "right"]);
 
 export const colorAdjustSchema = z.object({
   brightness: z.number().finite().min(-1).max(1).optional(),
@@ -416,7 +416,7 @@ export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
   ]) as z.ZodType<DesignNode>,
 );
 
-export const frameSchema = z.object({
+const frameSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   x: z.number().finite(),
@@ -429,13 +429,13 @@ export const frameSchema = z.object({
   vignette: vignetteSchema.nullable().optional(),
 });
 
-export const pageSchema = z.object({
+const pageSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   frames: z.array(frameSchema),
 });
 
-export const documentSchema: z.ZodType<DesignDocument> = z.object({
+const documentSchema: z.ZodType<DesignDocument> = z.object({
   version: z.literal(DEFAULTS.documentVersion),
   name: z.string().min(1),
   revision: z.number().int().nonnegative(),
@@ -465,12 +465,3 @@ export function parseDocument(raw: unknown): DesignDocument {
   return result.data;
 }
 
-export function formatValidationError(error: unknown): string {
-  if (error instanceof DocumentValidationError) {
-    return error.message;
-  }
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return String(error);
-}

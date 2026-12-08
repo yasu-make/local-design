@@ -13,7 +13,7 @@ export interface Affine {
   f: number;
 }
 
-export const IDENTITY: Affine = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+const IDENTITY: Affine = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
 
 export function multiply(m1: Affine, m2: Affine): Affine {
   return {
@@ -26,7 +26,7 @@ export function multiply(m1: Affine, m2: Affine): Affine {
   };
 }
 
-export function translate(tx: number, ty: number): Affine {
+function translate(tx: number, ty: number): Affine {
   return { a: 1, b: 0, c: 0, d: 1, e: tx, f: ty };
 }
 
@@ -41,12 +41,12 @@ function scale(sx: number, sy: number): Affine {
   return { a: sx, b: 0, c: 0, d: sy, e: 0, f: 0 };
 }
 
-export function rotateAround(deg: number, cx: number, cy: number): Affine {
+function rotateAround(deg: number, cx: number, cy: number): Affine {
   if (!deg) return IDENTITY;
   return multiply(translate(cx, cy), multiply(rotate(deg), translate(-cx, -cy)));
 }
 
-export function scaleAround(sx: number, sy: number, cx: number, cy: number): Affine {
+function scaleAround(sx: number, sy: number, cx: number, cy: number): Affine {
   if (sx === 1 && sy === 1) return IDENTITY;
   return multiply(translate(cx, cy), multiply(scale(sx, sy), translate(-cx, -cy)));
 }
@@ -192,7 +192,7 @@ export function ancestorMatrix(ancestors: DesignNode[]): Affine {
   return ancestors.reduce((m, node) => multiply(m, nodeLocalMatrix(node)), IDENTITY);
 }
 
-export function decomposeNodeTransform(
+function decomposeNodeTransform(
   m: Affine,
   width: number,
   height: number,

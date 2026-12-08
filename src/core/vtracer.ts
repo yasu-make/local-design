@@ -113,7 +113,7 @@ function cornerFill(image: RgbaImage): string | null {
   return `#${hex(color.r)}${hex(color.g)}${hex(color.b)}`.toUpperCase();
 }
 
-export function vtracerConvertOptions(options: TraceOptions = {}): Record<string, unknown> {
+function vtracerConvertOptions(options: TraceOptions = {}): Record<string, unknown> {
   const { colors, detail, smooth } = normalizeTraceOptions(options);
   return {
     clustering: "color-cluster",
