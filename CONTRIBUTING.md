@@ -2,6 +2,8 @@
 
 ## Setup
 
+Development needs Node.js 22.12 or later (Vitest requires it). The built app runs on 20.19 or later.
+
 ```bash
 git clone https://github.com/yasu-make/local-design.git
 cd local-design

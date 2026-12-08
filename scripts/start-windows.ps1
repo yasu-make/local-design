@@ -9,11 +9,10 @@ function Fail([string]$message) {
   exit 1
 }
 
-$nodeRequired = 'local-design needs Node.js 20 or later. Install the LTS version from https://nodejs.org and run this again.'
+$nodeRequired = 'local-design needs Node.js 20.19+ or 22.12+. Install the LTS version from https://nodejs.org and run this again.'
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Fail $nodeRequired }
-$nodeMajor = 0
-[void][int]::TryParse((& node -p "process.versions.node.split('.')[0]"), [ref]$nodeMajor)
-if ($nodeMajor -lt 20) { Fail $nodeRequired }
+$nodeOk = & node -p "const [a, b] = process.versions.node.split('.').map(Number); a > 22 || (a === 22 && b >= 12) || (a === 20 && b >= 19)"
+if ($nodeOk -ne 'true') { Fail $nodeRequired }
 
 if (-not (Test-Path -LiteralPath 'node_modules')) {
   Write-Host 'Installing dependencies (npm ci)...'
