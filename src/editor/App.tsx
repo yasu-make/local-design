@@ -81,6 +81,7 @@ import { LayerPanel } from "./LayerPanel";
 import { PropertyPanel, type VectorizePanelOptions } from "./PropertyPanel";
 import { StyleSection } from "./StyleSection";
 import { TemplatePicker } from "./TemplatePicker";
+import { useDocumentFonts } from "./useDocumentFonts";
 import { useFrameWarnings } from "./useFrameWarnings";
 import { Toolbar } from "./Toolbar";
 
@@ -206,6 +207,7 @@ export function App() {
     : null;
   const frames = doc ? listFrames(doc).map((item) => item.frame) : [];
   const warnings = useFrameWarnings(filePath, frame?.id ?? null, doc, dirty);
+  useDocumentFonts(filePath);
   const selectedItems: SelectedItem[] = useMemo(() => {
     if (!doc) return [];
     return selectedIds.flatMap((id) => {

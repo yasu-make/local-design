@@ -9,6 +9,8 @@ import { ExportSizeError } from "../core/export-size.js";
 import { ExportCollisionError, ExportExistsError, ExportTargetError } from "../core/export-write.js";
 import { AssetPathError, readLocalImage, resolveDocumentAssetPath } from "../core/images.js";
 import { DocumentNotFoundError, loadDocumentFile, saveDocumentFile } from "../core/io.js";
+import { facesInFiles } from "../core/font-catalog.js";
+import { BUNDLED_FONT_DIR } from "../core/fonts.js";
 import { documentFontFiles, refreshDocumentTextMetrics } from "../core/text-measure.js";
 import { resolveRealPath } from "../core/paths.js";
 import {
@@ -48,6 +50,24 @@ export {
   injectHtmlToken,
   resolveWorkspaceRoot,
 } from "./security.js";
+
+/** Document fonts the browser can load (.ttf/.otf; it cannot load .ttc collections), by index. */
+async function editorFontFiles(filePath: string): Promise<string[]> {
+  return (await documentFontFiles(filePath)).filter((file) => /\.(ttf|otf)$/i.test(file));
+}
+
+/** One entry per family name of each document font, so the editor can register it with FontFace. */
+async function editorFontFaces(filePath: string) {
+  const files = await editorFontFiles(filePath);
+  return facesInFiles(files).flatMap((face) =>
+    face.families.map((family) => ({
+      index: files.indexOf(face.file),
+      family,
+      weight: face.weight,
+      style: face.italic ? "italic" : "normal",
+    })),
+  );
+}
 
 function dialogRunner(config: LocalServerConfig) {
   return config.dialogRunner ?? createNativeDialogRunner();
@@ -91,6 +111,8 @@ export function createLocalApp(config: LocalServerConfig): express.Express {
   app.use(securityHeaders());
   app.use(hostOriginGuard(config));
   app.use("/api", createApiRouter(config));
+  // The bundled Inter faces, for the editor's @font-face (the same files export draws with).
+  app.use("/fonts", express.static(BUNDLED_FONT_DIR, { index: false, fallthrough: false }));
   return app;
 }
 
@@ -356,6 +378,34 @@ function createApiRouter(config: LocalServerConfig): express.Router {
       const image = await readLocalImage(resolved);
       res.setHeader("Content-Security-Policy", ASSET_CONTENT_SECURITY_POLICY);
       res.type(image.mime).send(image.bytes);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.get("/fonts", async (req, res) => {
+    try {
+      const filePath = requireDocumentPath(req.query.file ?? req.query.path, config);
+      res.json({ faces: await editorFontFaces(filePath) });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.get("/font", async (req, res) => {
+    try {
+      const filePath = requireDocumentPath(req.query.file ?? req.query.path, config);
+      const files = await editorFontFiles(filePath);
+      const index = Number(req.query.index);
+      const file = Number.isInteger(index) ? files[index] : undefined;
+      if (!file) {
+        res.status(404).json({ error: "Font not found" });
+        return;
+      }
+      res.setHeader("Content-Security-Policy", ASSET_CONTENT_SECURITY_POLICY);
+      res.type(path.extname(file).toLowerCase() === ".otf" ? "font/otf" : "font/ttf").sendFile(file, { dotfiles: "allow" }, (error) => {
+        if (error && !res.headersSent) res.status(404).json({ error: "Font not found" });
+      });
     } catch (error) {
       sendError(res, error);
     }
