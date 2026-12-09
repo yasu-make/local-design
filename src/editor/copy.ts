@@ -7,6 +7,7 @@ export const COPY = {
   unsaved: "Unsaved",
   reloadedExternal: "Reloaded from disk",
   conflict: "File changed on disk. Reload to discard unsaved changes.",
+  conflictSaveBlocked: "File changed on disk. Reload to continue.",
   reload: "Reload",
   emptyName: "Name can't be empty.",
   outOfRange: (label: string, min?: number, max?: number) =>

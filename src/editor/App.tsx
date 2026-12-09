@@ -194,6 +194,8 @@ export function App() {
     setEditingTextState(next);
   }, []);
   const [conflict, setConflict] = useState(false);
+  const conflictRef = useRef(conflict);
+  conflictRef.current = conflict;
   const [recent, setRecent] = useState<RecentFile[]>([]);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -339,7 +341,6 @@ export function App() {
           if (fingerprint(result.document) === lastWritten.current) return;
           if (dirtyRef.current) {
             setConflict(true);
-            setError(COPY.conflict);
             return;
           }
           lastWritten.current = fingerprint(result.document);
@@ -360,6 +361,11 @@ export function App() {
   const save = useCallback(
     async (next = doc): Promise<boolean> => {
       if (!filePath || !next) return true;
+      // Saving now would overwrite the change on disk.
+      if (conflictRef.current) {
+        setError(COPY.conflictSaveBlocked);
+        return false;
+      }
       setSaving(true);
       try {
         skipWatch.current = true;
@@ -431,6 +437,15 @@ export function App() {
     timer = setTimeout(tick, DEFAULTS.autosaveMs);
     return () => clearTimeout(timer);
   }, [dirty, doc, save, conflict]);
+
+  // Autosave waits while a field has focus, and a closed tab loses what it has not saved.
+  const unsaved = dirty || editingText !== null;
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
 
   const commit = (next: DesignDocument) => {
     // Handlers that run after a commit in the same event (pointerdown after a text commit) read the new document.
@@ -1252,6 +1267,11 @@ export function App() {
                 void (async () => {
                   const node = selectedItems[0]?.node;
                   if (!filePath || !doc || node?.type !== "image") return;
+                  // Vectorizing writes the file, which would overwrite the change on disk.
+                  if (conflict) {
+                    setError(COPY.conflictSaveBlocked);
+                    return;
+                  }
                   setVectorizing(true);
                   setError(null);
                   setStatus(COPY.vectorizing);
@@ -1301,9 +1321,9 @@ export function App() {
             <span data-testid="status-text" aria-live="polite">
               {saving ? COPY.saving : dirty ? COPY.unsaved : status}
             </span>
-            {error ? (
+            {error || conflict ? (
               <span className="error" data-testid="error-text">
-                {error}
+                {error ?? COPY.conflict}
                 {conflict ? (
                   <button
                     type="button"

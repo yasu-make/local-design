@@ -1,9 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { addNodes, createEmptyDocument } from "../src/core/document.js";
 import { saveDocumentFile } from "../src/core/io.js";
 import type { AddNodeInput } from "../src/core/types.js";
-import { tempDir } from "../tests/helpers.js";
+import { runCli, tempDir } from "../tests/helpers.js";
 
 const BOX: AddNodeInput = { type: "rect", name: "Box", x: 40, y: 40, width: 80, height: 50, fill: "#E03131" };
 
@@ -106,4 +107,41 @@ test("typing in X, a layer name, and a gradient angle is one undo step each", as
   await expect(angle).toHaveValue("135");
   await undo(page);
   await expect(angle).toHaveValue("90");
+});
+
+test("save during a conflict keeps the file on disk", async ({ page }) => {
+  const { file, ids: [id] } = await openWith(page, [BOX]);
+  await page.getByTestId(`layer-${id}`).locator(".layer-type").click();
+  // Enter commits and keeps focus, so autosave waits.
+  const x = page.getByTestId("prop-x");
+  await x.fill("60");
+  await x.press("Enter");
+  await expect(page.getByTestId("status-text")).toHaveText("Unsaved");
+
+  await runCli(["update-node", file, id, "--x", "222"]);
+  await expect(page.getByTestId("conflict-reload")).toBeVisible({ timeout: 10_000 });
+
+  const diskX = async () => JSON.parse(await readFile(file, "utf8")).pages[0].frames[0].children[0].x as number;
+  await page.getByTestId("save-button").click();
+  await expect(page.getByTestId("error-text")).toContainText("Reload to continue");
+  await page.locator("body").press("ControlOrMeta+s");
+  // Give a save time to land before checking the file.
+  await page.waitForTimeout(800);
+  expect(await diskX()).toBe(222);
+  await expect(page.getByTestId("status-text")).toHaveText("Unsaved");
+  await expect(page.getByTestId("conflict-reload")).toBeVisible();
+});
+
+test("closing the tab with unsaved changes asks first", async ({ page }) => {
+  const { ids: [id] } = await openWith(page, [BOX]);
+  await page.getByTestId(`layer-${id}`).locator(".layer-type").click();
+  const x = page.getByTestId("prop-x");
+  await x.fill("60");
+  await x.press("Enter");
+  await expect(page.getByTestId("status-text")).toHaveText("Unsaved");
+  const dialog = page.waitForEvent("dialog");
+  await page.close({ runBeforeUnload: true });
+  const shown = await dialog;
+  expect(shown.type()).toBe("beforeunload");
+  await shown.dismiss();
 });
