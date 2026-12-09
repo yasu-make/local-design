@@ -1214,13 +1214,15 @@ html[data-editor-cursor] * {
 
 .text-editor {
   position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
   background: transparent;
-  color: inherit;
-  border: 1px dashed var(--accent);
+  border: 0;
   margin: 0;
   padding: 0;
-  outline: none;
   overflow: hidden;
+  resize: none;
   white-space: pre;
   cursor: text;
 }

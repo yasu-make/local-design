@@ -135,6 +135,7 @@ export const COPY = {
   height: "H",
   widthFull: "Width",
   heightFull: "Height",
+  textSizeFromFont: "Set by the font size. Drag a corner to scale the text.",
   rotation: "Rotation",
   opacity: "Opacity",
   strokeWidth: "Width",
