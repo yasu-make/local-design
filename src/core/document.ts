@@ -624,6 +624,7 @@ export function scaleTextFromCorner(
   const along = ((diagonal.x + dx) * diagonal.x + (diagonal.y + dy) * diagonal.y) / (diagonal.x ** 2 + diagonal.y ** 2);
   const { min, max } = DEFAULTS.textFontSizeRange;
   const fontSize = round2(Math.min(max, Math.max(min, node.fontSize * along)));
+  if (fontSize === node.fontSize) return doc;
   const factor = fontSize / node.fontSize;
   const patch: Record<string, unknown> = { fontSize, strokeWidth: round2(node.strokeWidth * factor) };
   if (node.letterSpacing !== undefined) patch.letterSpacing = round2(node.letterSpacing * factor);

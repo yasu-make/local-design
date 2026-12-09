@@ -222,12 +222,13 @@ test("clicking a node or a handle without moving adds no undo step", async ({ pa
   await expect(page.getByTestId("undo-button")).toBeEnabled();
 });
 
-test("a fast drag commits its last pointermove, not the last rendered one", async ({ page }) => {
+test("a drag ends where the pointer is released, even when pointermoves were merged", async ({ page }) => {
   const [id] = await openWith(page, [TEXT]);
   await page.getByTestId(`layer-${id}`).click();
   const grab = await center(handle(page, id, "se"));
   const fixed = await center(handle(page, id, "nw"));
-  // Down, eight moves and up in one task: React renders none of the moves before pointerup.
+  // Down, the first of eight steps, then up at the end, in one task: React renders nothing before pointerup,
+  // and the browser merged the other moves away (as CI's headless Chromium did).
   await handle(page, id, "se").evaluate(
     (el, { grab, fixed }) => {
       const send = (type: string, x: number, y: number, target: Element) =>
@@ -236,10 +237,7 @@ test("a fast drag commits its last pointermove, not the last rendered one", asyn
         );
       send("pointerdown", grab.x, grab.y, el);
       const viewport = document.querySelector("[data-testid='canvas-viewport']")!;
-      for (let step = 1; step <= 8; step += 1) {
-        const t = 1 + step / 8;
-        send("pointermove", fixed.x + (grab.x - fixed.x) * t, fixed.y + (grab.y - fixed.y) * t, viewport);
-      }
+      send("pointermove", fixed.x + (grab.x - fixed.x) * (1 + 1 / 8), fixed.y + (grab.y - fixed.y) * (1 + 1 / 8), viewport);
       send("pointerup", fixed.x + (grab.x - fixed.x) * 2, fixed.y + (grab.y - fixed.y) * 2, viewport);
     },
     { grab, fixed },

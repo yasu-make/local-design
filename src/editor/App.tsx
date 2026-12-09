@@ -867,12 +867,6 @@ export function App() {
     setEditingText({ id: node.id, value: node.content, selectAll: false });
   };
 
-  /** Show a drag frame. docRef keeps it for pointerup, which can run before React renders it. */
-  const showDrag = (next: DesignDocument) => {
-    docRef.current = next;
-    setDoc(next);
-  };
-
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!doc) return;
     const current = interaction.current;
@@ -909,61 +903,8 @@ export function App() {
       setTick((value) => value + 1);
       return;
     }
-    if (current.type === "move") {
-      const dx = point.x - current.start.x;
-      const dy = point.y - current.start.y;
-      showDrag(
-        updateNodes(
-          current.base,
-          current.origins.map((origin) => {
-            const local = frameDeltaToLocal(dx, dy, origin.ancestors);
-            return { id: origin.id, patch: { x: origin.x + local.x, y: origin.y + local.y } };
-          }),
-        ),
-      );
-      return;
-    }
-    if (current.type === "resize") {
-      const location = findNodeLocation(current.base, current.id);
-      const local = frameDeltaToLocal(
-        point.x - current.start.x,
-        point.y - current.start.y,
-        location?.ancestors ?? [],
-        location?.node,
-      );
-      const dx = local.x;
-      const dy = local.y;
-      if (location?.node.type === "text") {
-        if (isTextCorner(current.handle)) showDrag(scaleTextFromCorner(current.base, current.id, current.handle, dx, dy));
-        return;
-      }
-      let { x, y, width, height } = current.origin;
-      if (current.handle.includes("w")) {
-        x += dx;
-        width -= dx;
-      }
-      if (current.handle.includes("e")) width += dx;
-      if (current.handle.includes("n")) {
-        y += dy;
-        height -= dy;
-      }
-      if (current.handle.includes("s")) height += dy;
-      if (width < 1) {
-        x += width - 1;
-        width = 1;
-      }
-      if (height < 1) {
-        y += height - 1;
-        height = 1;
-      }
-      showDrag(updateNodes(current.base, [{ id: current.id, patch: { x, y, width, height } }]));
-      return;
-    }
-    if (current.type === "rotate") {
-      const angle = Math.atan2(point.y - current.center.y, point.x - current.center.x);
-      const rotation = current.startRotation + ((angle - current.startAngle) * 180) / Math.PI;
-      showDrag(updateNodes(current.base, [{ id: current.id, patch: { rotation } }]));
-    }
+    const next = draggedDocument(current, point);
+    if (next) setDoc(next);
   };
 
   const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -992,8 +933,9 @@ export function App() {
       return;
     }
     if (current.type === "move" || current.type === "resize" || current.type === "rotate") {
-      // The last pointermove's document: fast moves can reach pointerup before React renders them.
-      const dragged = docRef.current ?? doc;
+      // The drag ends where the pointer is released, even when the browser merged or dropped pointermoves.
+      const point = pointFromEvent(event);
+      const dragged = (point && draggedDocument(current, point)) ?? current.base;
       const ids = current.type === "move" ? current.origins.map((origin) => origin.id) : [current.id];
       const changed = ids.some((id) => {
         const before = findNode(current.base, id);
@@ -1001,7 +943,7 @@ export function App() {
         return DRAG_FIELDS.some((key) => before?.[key as keyof DesignNode] !== after?.[key as keyof DesignNode]);
       });
       if (changed) commit(dragged);
-      else showDrag(current.base);
+      else setDoc(current.base);
     }
   };
 
@@ -1421,6 +1363,61 @@ function PreviewMarker({ svg }: { svg: string }) {
       {svg.length}
     </span>
   );
+}
+
+/** The document with a move, resize, rotate or text-scale drag applied up to `point`; null when the drag does nothing. */
+function draggedDocument(current: Interaction, point: Point): DesignDocument | null {
+  if (current.type === "move") {
+    const dx = point.x - current.start.x;
+    const dy = point.y - current.start.y;
+    return updateNodes(
+      current.base,
+      current.origins.map((origin) => {
+        const local = frameDeltaToLocal(dx, dy, origin.ancestors);
+        return { id: origin.id, patch: { x: origin.x + local.x, y: origin.y + local.y } };
+      }),
+    );
+  }
+  if (current.type === "resize") {
+    const location = findNodeLocation(current.base, current.id);
+    const local = frameDeltaToLocal(
+      point.x - current.start.x,
+      point.y - current.start.y,
+      location?.ancestors ?? [],
+      location?.node,
+    );
+    const dx = local.x;
+    const dy = local.y;
+    if (location?.node.type === "text") {
+      return isTextCorner(current.handle) ? scaleTextFromCorner(current.base, current.id, current.handle, dx, dy) : null;
+    }
+    let { x, y, width, height } = current.origin;
+    if (current.handle.includes("w")) {
+      x += dx;
+      width -= dx;
+    }
+    if (current.handle.includes("e")) width += dx;
+    if (current.handle.includes("n")) {
+      y += dy;
+      height -= dy;
+    }
+    if (current.handle.includes("s")) height += dy;
+    if (width < 1) {
+      x += width - 1;
+      width = 1;
+    }
+    if (height < 1) {
+      y += height - 1;
+      height = 1;
+    }
+    return updateNodes(current.base, [{ id: current.id, patch: { x, y, width, height } }]);
+  }
+  if (current.type === "rotate") {
+    const angle = Math.atan2(point.y - current.center.y, point.x - current.center.x);
+    const rotation = current.startRotation + ((angle - current.startAngle) * 180) / Math.PI;
+    return updateNodes(current.base, [{ id: current.id, patch: { rotation } }]);
+  }
+  return null;
 }
 
 function buildPath(current: DesignDocument, vertices: PathVertex[], parentId?: string) {
