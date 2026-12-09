@@ -92,6 +92,7 @@ export function Canvas({
     [frame, documentPath],
   );
 
+  const editingItem = editingText ? selected.find((item) => item.node.id === editingText.id) : undefined;
   return (
     <div
       ref={viewportRef}
@@ -239,19 +240,17 @@ export function Canvas({
             </g>
           ) : null}
         </svg>
-        {selected.map(({ node, ancestors }) =>
-          node.id === editingText?.id && node.type === "text" ? (
-            <TextEditor
-              key={node.id}
-              node={node}
-              ancestors={ancestors}
-              zoom={zoom}
-              editing={editingText}
-              onChange={onTextChange}
-              onCommit={onTextCommit}
-            />
-          ) : null,
-        )}
+        {editingItem?.node.type === "text" && editingText ? (
+          <TextEditor
+            key={editingItem.node.id}
+            node={editingItem.node}
+            ancestors={editingItem.ancestors}
+            zoom={zoom}
+            editing={editingText}
+            onChange={onTextChange}
+            onCommit={onTextCommit}
+          />
+        ) : null}
       </div>
     </div>
   );

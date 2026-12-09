@@ -714,7 +714,9 @@ function Num({
   const inRange = (next: number): number | null =>
     Number.isFinite(next) && (min === undefined || next >= min) && (max === undefined || next <= max) ? next : null;
   const parse = (text: string): number | null => inRange(text.trim() === "" ? NaN : Number(text));
-  const send = (next: number | null, target: (value: number) => void) => {
+  // A draft goes to the node it was typed for.
+  const send = (next: number | null) => {
+    const target = draft === null ? onChange : draftTarget.current;
     setDraft(null);
     if (next !== null && next !== shown) target(next);
   };
@@ -738,20 +740,20 @@ function Num({
           setDraft(event.target.value);
           return;
         }
-        send(parse(event.target.value), onChange);
+        send(parse(event.target.value));
       }}
       onKeyDown={(event) => {
-        if (event.key === "Enter" && draft !== null) send(parse(draft), draftTarget.current);
+        if (event.key === "Enter" && draft !== null) send(parse(draft));
         if (event.key === "Escape") setDraft(null);
         if ((event.key === "ArrowUp" || event.key === "ArrowDown") && readOnlyHint === undefined) {
           event.preventDefault();
           const base = (draft === null ? null : parse(draft)) ?? shown;
           const next = Number((base + (event.key === "ArrowUp" ? step : -step)).toFixed(decimals));
-          send(inRange(next), draft === null ? onChange : draftTarget.current);
+          send(inRange(next));
         }
       }}
       onBlur={() => {
-        if (draft !== null) send(parse(draft), draftTarget.current);
+        if (draft !== null) send(parse(draft));
       }}
     />
   );

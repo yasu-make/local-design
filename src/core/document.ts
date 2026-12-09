@@ -621,7 +621,10 @@ export function scaleTextFromCorner(
   const fx = corner.endsWith("e") ? 1 : 0;
   const fy = corner.startsWith("s") ? 1 : 0;
   const diagonal = { x: (2 * fx - 1) * node.width, y: (2 * fy - 1) * node.height };
-  const along = ((diagonal.x + dx) * diagonal.x + (diagonal.y + dy) * diagonal.y) / (diagonal.x ** 2 + diagonal.y ** 2);
+  const length2 = diagonal.x ** 2 + diagonal.y ** 2;
+  // A box with no size has no diagonal to scale along.
+  if (length2 === 0) return doc;
+  const along = ((diagonal.x + dx) * diagonal.x + (diagonal.y + dy) * diagonal.y) / length2;
   const { min, max } = DEFAULTS.textFontSizeRange;
   const fontSize = round2(Math.min(max, Math.max(min, node.fontSize * along)));
   const factor = fontSize / node.fontSize;

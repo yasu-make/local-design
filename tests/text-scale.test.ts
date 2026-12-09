@@ -67,4 +67,11 @@ describe("scaleTextFromCorner", () => {
     expect(after.metrics?.box).toEqual(before.metrics?.box.map((value) => value * 2));
     expect(after.width).toBeCloseTo(before.width * 2, 1);
   });
+
+  it("leaves a text box with no size unchanged", () => {
+    const { document, id } = seed();
+    const empty = structuredClone(document);
+    Object.assign(findNode(empty, id)!, { width: 0, height: 0 });
+    expect(scaleTextFromCorner(empty, id, "se", 10, 10)).toBe(empty);
+  });
 });
