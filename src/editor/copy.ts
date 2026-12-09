@@ -8,6 +8,13 @@ export const COPY = {
   reloadedExternal: "Reloaded from disk",
   conflict: "File changed on disk. Reload to discard unsaved changes.",
   reload: "Reload",
+  emptyName: "Name can't be empty.",
+  outOfRange: (label: string, min?: number, max?: number) =>
+    min !== undefined && max !== undefined
+      ? `${label} must be ${min}–${max}.`
+      : min !== undefined
+        ? `${label} must be ${min} or more.`
+        : `${label} must be ${max} or less.`,
   saveFailed: "Save failed. Try again.",
   exported: (outPath: string) => `Exported: ${outPath}`,
   exportFailed: "Export failed.",
@@ -206,6 +213,7 @@ export const COPY = {
   fillRadial: "Radial",
   angle: "Angle",
   centerX: "CX",
+  stopOffset: "Stop position",
   centerY: "CY",
   addStop: "Add stop",
   effects: "Effects",

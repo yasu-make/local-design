@@ -33,6 +33,7 @@ import {
   updateNodes,
 } from "../core/document";
 import { DocumentHistory } from "../core/history";
+import { DocumentValidationError } from "../core/schema";
 import { styleUsage } from "../core/style";
 import { frameInnerSvg } from "../core/svg";
 import { showsSafeAreaByDefault } from "../core/templates";
@@ -69,6 +70,7 @@ import {
   type HoverTarget,
 } from "./cursor";
 import { ExportDialog } from "./ExportDialog";
+import { ReportContext } from "./fields";
 import { FrameWarnings } from "./FrameWarnings";
 import {
   boxFromPoints,
@@ -443,13 +445,19 @@ export function App() {
     setDirty(true);
   };
 
-  /** Commit an edit that can be rejected (bad token name, binding to a missing token) and show why. */
+  /** Commit an edit that can be rejected (a value the schema refuses, a bad token name) and show why. */
   const commitOrReport = (edit: () => DesignDocument) => {
     try {
       commit(edit());
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(
+        err instanceof DocumentValidationError
+          ? err.issues.map((issue) => issue.slice(issue.indexOf(": ") + 2)).join("; ")
+          : err instanceof Error
+            ? err.message
+            : String(err),
+      );
     }
   };
 
@@ -1090,269 +1098,269 @@ export function App() {
   const safeArea = safeAreaChoice ?? showsSafeAreaByDefault(frame);
 
   return (
-    <div className={`app ${preview ? "preview" : ""}`}>
-      {preview ? null : (
-        <Toolbar
-          tool={tool}
-          filePath={filePath}
-          recent={recent}
-          canUndo={history.canUndo}
-          canRedo={history.canRedo}
-          onTool={setTool}
-          onNew={() => setTemplatePickerOpen(true)}
-          onOpen={() => void runDocumentDialog("open")}
-          onOpenRecent={(path) => void runDocumentDialog({ recent: path })}
-          onUndo={() => {
-            setDoc(cloneDocument(history.undo()));
-            setDirty(true);
-          }}
-          onRedo={() => {
-            setDoc(cloneDocument(history.redo()));
-            setDirty(true);
-          }}
-          onSave={() => void save()}
-          onGroup={() => runContextMenuAction("group", selectedIds)}
-          onUngroup={() => runContextMenuAction("ungroup", selectedIds)}
-          onDuplicate={() => {
-            if (!selectedIds.length) return;
-            const { document, nodes } = duplicateNodes(doc, selectedIds);
-            commit(document);
-            setSelectedIds(nodes.map((node) => node.id));
-          }}
-          onExport={() => {
-            setExportTarget("frame");
-            setExportOpen(true);
-          }}
-          safeArea={safeArea}
-          onToggleSafeArea={() => setSafeAreaChoice(!safeArea)}
-        />
-      )}
-      <div className="workspace" onContextMenu={preview ? undefined : onWorkspaceContextMenu}>
+    <ReportContext.Provider value={setError}>
+      <div className={`app ${preview ? "preview" : ""}`}>
         {preview ? null : (
-          <LayerPanel
+          <Toolbar
+            tool={tool}
+            filePath={filePath}
+            recent={recent}
+            canUndo={history.canUndo}
+            canRedo={history.canRedo}
+            onTool={setTool}
+            onNew={() => setTemplatePickerOpen(true)}
+            onOpen={() => void runDocumentDialog("open")}
+            onOpenRecent={(path) => void runDocumentDialog({ recent: path })}
+            onUndo={() => {
+              setDoc(cloneDocument(history.undo()));
+              setDirty(true);
+            }}
+            onRedo={() => {
+              setDoc(cloneDocument(history.redo()));
+              setDirty(true);
+            }}
+            onSave={() => void save()}
+            onGroup={() => runContextMenuAction("group", selectedIds)}
+            onUngroup={() => runContextMenuAction("ungroup", selectedIds)}
+            onDuplicate={() => {
+              if (!selectedIds.length) return;
+              const { document, nodes } = duplicateNodes(doc, selectedIds);
+              commit(document);
+              setSelectedIds(nodes.map((node) => node.id));
+            }}
+            onExport={() => {
+              setExportTarget("frame");
+              setExportOpen(true);
+            }}
+            safeArea={safeArea}
+            onToggleSafeArea={() => setSafeAreaChoice(!safeArea)}
+          />
+        )}
+        <div className="workspace" onContextMenu={preview ? undefined : onWorkspaceContextMenu}>
+          {preview ? null : (
+            <LayerPanel
+              frame={frame}
+              frames={frames}
+              selectedIds={selectedIds}
+              onSelectFrame={(id) => {
+                setSelectedFrameId(id);
+                setSelectedIds([]);
+              }}
+              onSelect={(id, additive) => setSelectedIds((prev) => (additive ? Array.from(new Set([...prev, id])) : [id]))}
+              onRename={(id, name) => commitOrReport(() => renameNode(doc, id, name))}
+              onToggleVisible={(id) => {
+                const node = findNode(doc, id);
+                if (node) commit(updateNodes(doc, [{ id, patch: { visible: !node.visible } }]));
+              }}
+              onToggleLocked={(id) => {
+                const node = findNode(doc, id);
+                if (node) commit(updateNodes(doc, [{ id, patch: { locked: !node.locked } }]));
+              }}
+              onReorder={(id, direction) => commit(reorderNode(doc, id, direction))}
+              onAddFrame={() => {
+                const { document, frame: created } = addFrame(doc, {
+                  name: uniqueFrameName(doc),
+                  ...framePlacementToRight(doc),
+                });
+                commit(document);
+                setSelectedFrameId(created.id);
+                setSelectedIds([]);
+              }}
+              onRenameFrame={(id, name) => commitOrReport(() => updateFrame(doc, id, { name }))}
+              onDeleteFrame={(id) => {
+                const target = findFrame(doc, id);
+                if (!target) return;
+                if (listFrames(doc).length <= 1) {
+                  setError(COPY.lastFrame);
+                  return;
+                }
+                if (target.children.length > 0 && !window.confirm(COPY.deleteFrameConfirm)) return;
+                const next = deleteFrame(doc, id);
+                commit(next);
+                if (selectedFrameId === id) {
+                  setSelectedFrameId(listFrames(next)[0]?.frame.id ?? null);
+                  setSelectedIds([]);
+                }
+              }}
+            />
+          )}
+          <Canvas
+            frame={frame}
+            documentPath={filePath}
+            selected={preview ? [] : selectedItems}
+            zoom={preview ? 1 : zoom}
+            pan={preview ? { x: 0, y: 0 } : pan}
+            cursor={cursor}
+            draftBox={draftBox}
+            pathDraft={pathVertices}
+            safeArea={safeArea}
+            editingText={editingText}
+            onViewportPointerDown={onPointerDown}
+            onViewportPointerMove={onPointerMove}
+            onViewportPointerUp={onPointerUp}
+            onViewportPointerCancel={onPointerCancel}
+            onViewportDoubleClick={onDoubleClick}
+            onViewportPointerLeave={() => {
+              if (!interaction.current) setHover({ type: "empty" });
+            }}
+            onWheel={onWheel}
+            onFrameEl={(el) => {
+              frameEl.current = el;
+            }}
+            onTextChange={(value) => {
+              if (editingTextRef.current) setEditingText({ ...editingTextRef.current, value });
+            }}
+            onTextCommit={commitTextEdit}
+            vectorizePreview={
+              vectorizePreviewing && vectorizePreview && vectorizeTarget?.node.id === vectorizePreview.node.id
+                ? { ...vectorizePreview, node: vectorizeTarget.node, ancestors: vectorizeTarget.ancestors }
+                : null
+            }
+          />
+          {preview ? null : (
+            <PropertyPanel
+              filePath={filePath}
+              frame={frame}
+              node={selectedItems[0]?.node ?? null}
+              selectedIds={selectedIds}
+              zoom={zoom}
+              vectorizing={vectorizing}
+              vectorizeStats={vectorizeStats}
+              // The latest document: a draft committed on blur and the next field's edit can land in one task.
+              onChange={(id, patch) => commitOrReport(() => updateNodes(docRef.current ?? doc, [{ id, patch }]))}
+              onDetachInstance={(id) => commitOrReport(() => detachInstance(doc, id))}
+              warnings={
+                <FrameWarnings warnings={warnings} onSelect={(id) => setSelectedIds([id])} testId="panel-warnings" />
+              }
+              instanceMasterName={
+                (() => {
+                  const panelNode = selectedItems[0]?.node;
+                  return panelNode?.type === "group" && panelNode.instanceOf
+                    ? (findNode(doc, panelNode.instanceOf)?.name ?? null)
+                    : null;
+                })()
+              }
+              onFrameChange={(patch) => commitOrReport(() => updateFrame(docRef.current ?? doc, frame.id, patch))}
+              onExported={(outPath) => setStatus(COPY.exported(outPath))}
+              onError={setError}
+              onVectorizeOptions={onVectorizeOptions}
+              onVectorizeCancel={() => {
+                setVectorizePreviewing(false);
+                setVectorizePreview(null);
+              }}
+              onVectorize={(options) => {
+                void (async () => {
+                  const node = selectedItems[0]?.node;
+                  if (!filePath || !doc || node?.type !== "image") return;
+                  setVectorizing(true);
+                  setError(null);
+                  setStatus(COPY.vectorizing);
+                  skipWatch.current = true;
+                  try {
+                    if (dirty) {
+                      await putDocument(filePath, doc);
+                      lastWritten.current = fingerprint(doc);
+                    }
+                    const result = await vectorizeViaApi({ path: filePath, id: node.id, ...options });
+                    const next = await fetchDocument(filePath);
+                    const currentHistory = historyRef.current;
+                    if (currentHistory) currentHistory.commit(next.document);
+                    setDoc(next.document);
+                    setDirty(true);
+                    lastWritten.current = fingerprint(next.document);
+                    setSelectedIds(result.ids[0] ? [result.ids[0].id] : []);
+                    setVectorizePreviewing(false);
+                    setVectorizePreview(null);
+                    setVectorizeStats(null);
+                    setStatus(COPY.vectorized);
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : COPY.vectorizeFailed);
+                  } finally {
+                    setVectorizing(false);
+                    setTimeout(() => {
+                      skipWatch.current = false;
+                    }, DEFAULTS.watchDebounceMs + 50);
+                  }
+                })();
+              }}
+            >
+              <StyleSection
+                style={doc.style}
+                usage={styleUsage(doc)}
+                node={selectedItems[0]?.node ?? null}
+                onStyleChange={(patch) => commitOrReport(() => setStyle(doc, patch).document)}
+                onBind={(use) =>
+                  commitOrReport(() => updateNodes(doc, selectedIds.map((id) => ({ id, patch: { use } }))))
+                }
+              />
+            </PropertyPanel>
+          )}
+        </div>
+        {preview ? null : (
+          <footer className="status">
+            <span data-testid="status-text" aria-live="polite">
+              {saving ? COPY.saving : dirty ? COPY.unsaved : status}
+            </span>
+            {error ? (
+              <span className="error" data-testid="error-text">
+                {error}
+                {conflict ? (
+                  <button
+                    type="button"
+                    className="text-btn"
+                    data-testid="conflict-reload"
+                    onClick={() => {
+                      void load(filePath, true);
+                      setError(null);
+                    }}
+                  >
+                    {COPY.reload}
+                  </button>
+                ) : null}
+              </span>
+            ) : null}
+          </footer>
+        )}
+        {exportOpen && frame ? (
+          <ExportDialog
+            filePath={filePath}
             frame={frame}
             frames={frames}
             selectedIds={selectedIds}
-            onSelectFrame={(id) => {
-              setSelectedFrameId(id);
-              setSelectedIds([]);
+            initialTarget={exportTarget}
+            onClose={() => setExportOpen(false)}
+            warnings={warnings}
+            onSelectWarning={(id) => {
+              setExportOpen(false);
+              setSelectedIds([id]);
             }}
-            onSelect={(id, additive) => setSelectedIds((prev) => (additive ? Array.from(new Set([...prev, id])) : [id]))}
-            onRename={(id, name) => commit(renameNode(doc, id, name))}
-            onToggleVisible={(id) => {
-              const node = findNode(doc, id);
-              if (node) commit(updateNodes(doc, [{ id, patch: { visible: !node.visible } }]));
+            onExported={(outPath) => {
+              setExportOpen(false);
+              setStatus(COPY.exported(outPath));
             }}
-            onToggleLocked={(id) => {
-              const node = findNode(doc, id);
-              if (node) commit(updateNodes(doc, [{ id, patch: { locked: !node.locked } }]));
-            }}
-            onReorder={(id, direction) => commit(reorderNode(doc, id, direction))}
-            onAddFrame={() => {
-              const { document, frame: created } = addFrame(doc, {
-                name: uniqueFrameName(doc),
-                ...framePlacementToRight(doc),
-              });
-              commit(document);
-              setSelectedFrameId(created.id);
-              setSelectedIds([]);
-            }}
-            onRenameFrame={(id, name) => commit(updateFrame(doc, id, { name }))}
-            onDeleteFrame={(id) => {
-              const target = findFrame(doc, id);
-              if (!target) return;
-              if (listFrames(doc).length <= 1) {
-                setError(COPY.lastFrame);
-                return;
-              }
-              if (target.children.length > 0 && !window.confirm(COPY.deleteFrameConfirm)) return;
-              const next = deleteFrame(doc, id);
-              commit(next);
-              if (selectedFrameId === id) {
-                setSelectedFrameId(listFrames(next)[0]?.frame.id ?? null);
-                setSelectedIds([]);
-              }
+            onError={setError}
+          />
+        ) : null}
+        {templatePicker}
+        {contextMenu && !preview ? (
+          <ContextMenu
+            x={contextMenu.x}
+            y={contextMenu.y}
+            items={contextMenu.items}
+            onClose={() => setContextMenu(null)}
+            onAction={(id) => {
+              const ids = contextMenu.selectedIds;
+              setContextMenu(null);
+              runContextMenuAction(id, ids);
             }}
           />
-        )}
-        <Canvas
-          frame={frame}
-          documentPath={filePath}
-          selected={preview ? [] : selectedItems}
-          zoom={preview ? 1 : zoom}
-          pan={preview ? { x: 0, y: 0 } : pan}
-          cursor={cursor}
-          draftBox={draftBox}
-          pathDraft={pathVertices}
-          safeArea={safeArea}
-          editingText={editingText}
-          onViewportPointerDown={onPointerDown}
-          onViewportPointerMove={onPointerMove}
-          onViewportPointerUp={onPointerUp}
-          onViewportPointerCancel={onPointerCancel}
-          onViewportDoubleClick={onDoubleClick}
-          onViewportPointerLeave={() => {
-            if (!interaction.current) setHover({ type: "empty" });
-          }}
-          onWheel={onWheel}
-          onFrameEl={(el) => {
-            frameEl.current = el;
-          }}
-          onTextChange={(value) => {
-            if (editingTextRef.current) setEditingText({ ...editingTextRef.current, value });
-          }}
-          onTextCommit={commitTextEdit}
-          vectorizePreview={
-            vectorizePreviewing && vectorizePreview && vectorizeTarget?.node.id === vectorizePreview.node.id
-              ? { ...vectorizePreview, node: vectorizeTarget.node, ancestors: vectorizeTarget.ancestors }
-              : null
-          }
-        />
-        {preview ? null : (
-          <PropertyPanel
-            filePath={filePath}
-            frame={frame}
-            node={selectedItems[0]?.node ?? null}
-            selectedIds={selectedIds}
-            zoom={zoom}
-            vectorizing={vectorizing}
-            vectorizeStats={vectorizeStats}
-            // The latest document: a draft committed on blur and the next field's edit can land in one task.
-            onChange={(id, patch) => commit(updateNodes(docRef.current ?? doc, [{ id, patch }]))}
-            onDetachInstance={(id) => commit(detachInstance(doc, id))}
-            warnings={
-              <FrameWarnings warnings={warnings} onSelect={(id) => setSelectedIds([id])} testId="panel-warnings" />
-            }
-            instanceMasterName={
-              (() => {
-                const panelNode = selectedItems[0]?.node;
-                return panelNode?.type === "group" && panelNode.instanceOf
-                  ? (findNode(doc, panelNode.instanceOf)?.name ?? null)
-                  : null;
-              })()
-            }
-            onFrameChange={(patch) => {
-              commit(updateFrame(doc, frame.id, patch));
-            }}
-            onExported={(outPath) => setStatus(COPY.exported(outPath))}
-            onError={setError}
-            onVectorizeOptions={onVectorizeOptions}
-            onVectorizeCancel={() => {
-              setVectorizePreviewing(false);
-              setVectorizePreview(null);
-            }}
-            onVectorize={(options) => {
-              void (async () => {
-                const node = selectedItems[0]?.node;
-                if (!filePath || !doc || node?.type !== "image") return;
-                setVectorizing(true);
-                setError(null);
-                setStatus(COPY.vectorizing);
-                skipWatch.current = true;
-                try {
-                  if (dirty) {
-                    await putDocument(filePath, doc);
-                    lastWritten.current = fingerprint(doc);
-                  }
-                  const result = await vectorizeViaApi({ path: filePath, id: node.id, ...options });
-                  const next = await fetchDocument(filePath);
-                  const currentHistory = historyRef.current;
-                  if (currentHistory) currentHistory.commit(next.document);
-                  setDoc(next.document);
-                  setDirty(true);
-                  lastWritten.current = fingerprint(next.document);
-                  setSelectedIds(result.ids[0] ? [result.ids[0].id] : []);
-                  setVectorizePreviewing(false);
-                  setVectorizePreview(null);
-                  setVectorizeStats(null);
-                  setStatus(COPY.vectorized);
-                } catch (err) {
-                  setError(err instanceof Error ? err.message : COPY.vectorizeFailed);
-                } finally {
-                  setVectorizing(false);
-                  setTimeout(() => {
-                    skipWatch.current = false;
-                  }, DEFAULTS.watchDebounceMs + 50);
-                }
-              })();
-            }}
-          >
-            <StyleSection
-              style={doc.style}
-              usage={styleUsage(doc)}
-              node={selectedItems[0]?.node ?? null}
-              onStyleChange={(patch) => commitOrReport(() => setStyle(doc, patch).document)}
-              onBind={(use) =>
-                commitOrReport(() => updateNodes(doc, selectedIds.map((id) => ({ id, patch: { use } }))))
-              }
-            />
-          </PropertyPanel>
-        )}
+        ) : null}
+        <input ref={imageInput} type="file" accept="image/*" hidden onChange={(event) => void onImageChosen(event)} />
+        {preview ? (
+          <PreviewMarker svg={frameInnerSvg(frame, { documentPath: filePath, imageHrefMode: "browser" })} />
+        ) : null}
       </div>
-      {preview ? null : (
-        <footer className="status">
-          <span data-testid="status-text" aria-live="polite">
-            {saving ? COPY.saving : dirty ? COPY.unsaved : status}
-          </span>
-          {error ? (
-            <span className="error" data-testid="error-text">
-              {error}
-              {conflict ? (
-                <button
-                  type="button"
-                  className="text-btn"
-                  data-testid="conflict-reload"
-                  onClick={() => {
-                    void load(filePath, true);
-                    setError(null);
-                  }}
-                >
-                  {COPY.reload}
-                </button>
-              ) : null}
-            </span>
-          ) : null}
-        </footer>
-      )}
-      {exportOpen && frame ? (
-        <ExportDialog
-          filePath={filePath}
-          frame={frame}
-          frames={frames}
-          selectedIds={selectedIds}
-          initialTarget={exportTarget}
-          onClose={() => setExportOpen(false)}
-          warnings={warnings}
-          onSelectWarning={(id) => {
-            setExportOpen(false);
-            setSelectedIds([id]);
-          }}
-          onExported={(outPath) => {
-            setExportOpen(false);
-            setStatus(COPY.exported(outPath));
-          }}
-          onError={setError}
-        />
-      ) : null}
-      {templatePicker}
-      {contextMenu && !preview ? (
-        <ContextMenu
-          x={contextMenu.x}
-          y={contextMenu.y}
-          items={contextMenu.items}
-          onClose={() => setContextMenu(null)}
-          onAction={(id) => {
-            const ids = contextMenu.selectedIds;
-            setContextMenu(null);
-            runContextMenuAction(id, ids);
-          }}
-        />
-      ) : null}
-      <input ref={imageInput} type="file" accept="image/*" hidden onChange={(event) => void onImageChosen(event)} />
-      {preview ? (
-        <PreviewMarker svg={frameInnerSvg(frame, { documentPath: filePath, imageHrefMode: "browser" })} />
-      ) : null}
-    </div>
+    </ReportContext.Provider>
   );
 }
 

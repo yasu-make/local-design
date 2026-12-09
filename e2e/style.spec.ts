@@ -100,6 +100,7 @@ test("adds a color token and applies it to the selection", async ({ page }) => {
 
   // Editing the fill by hand detaches the binding and keeps the new color.
   await page.getByTestId("prop-fill").fill("#123456");
+  await page.getByTestId("prop-fill").press("Enter");
   await expect(page.getByTestId("style-use-fill")).toHaveValue("");
   await expect(page.getByTestId("style-count-accent")).toHaveText("0");
 
