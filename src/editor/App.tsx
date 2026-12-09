@@ -867,6 +867,12 @@ export function App() {
     setEditingText({ id: node.id, value: node.content, selectAll: false });
   };
 
+  /** Show a drag frame. docRef keeps it for pointerup, which can run before React renders it. */
+  const showDrag = (next: DesignDocument) => {
+    docRef.current = next;
+    setDoc(next);
+  };
+
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!doc) return;
     const current = interaction.current;
@@ -906,7 +912,7 @@ export function App() {
     if (current.type === "move") {
       const dx = point.x - current.start.x;
       const dy = point.y - current.start.y;
-      setDoc(
+      showDrag(
         updateNodes(
           current.base,
           current.origins.map((origin) => {
@@ -928,7 +934,7 @@ export function App() {
       const dx = local.x;
       const dy = local.y;
       if (location?.node.type === "text") {
-        if (isTextCorner(current.handle)) setDoc(scaleTextFromCorner(current.base, current.id, current.handle, dx, dy));
+        if (isTextCorner(current.handle)) showDrag(scaleTextFromCorner(current.base, current.id, current.handle, dx, dy));
         return;
       }
       let { x, y, width, height } = current.origin;
@@ -950,13 +956,13 @@ export function App() {
         y += height - 1;
         height = 1;
       }
-      setDoc(updateNodes(current.base, [{ id: current.id, patch: { x, y, width, height } }]));
+      showDrag(updateNodes(current.base, [{ id: current.id, patch: { x, y, width, height } }]));
       return;
     }
     if (current.type === "rotate") {
       const angle = Math.atan2(point.y - current.center.y, point.x - current.center.x);
       const rotation = current.startRotation + ((angle - current.startAngle) * 180) / Math.PI;
-      setDoc(updateNodes(current.base, [{ id: current.id, patch: { rotation } }]));
+      showDrag(updateNodes(current.base, [{ id: current.id, patch: { rotation } }]));
     }
   };
 
@@ -986,14 +992,16 @@ export function App() {
       return;
     }
     if (current.type === "move" || current.type === "resize" || current.type === "rotate") {
+      // The last pointermove's document: fast moves can reach pointerup before React renders them.
+      const dragged = docRef.current ?? doc;
       const ids = current.type === "move" ? current.origins.map((origin) => origin.id) : [current.id];
       const changed = ids.some((id) => {
         const before = findNode(current.base, id);
-        const after = findNode(doc, id);
+        const after = findNode(dragged, id);
         return DRAG_FIELDS.some((key) => before?.[key as keyof DesignNode] !== after?.[key as keyof DesignNode]);
       });
-      if (changed) commit(doc);
-      else setDoc(current.base);
+      if (changed) commit(dragged);
+      else showDrag(current.base);
     }
   };
 
