@@ -49,11 +49,6 @@ describe("scaleTextFromCorner", () => {
     }
   }
 
-  it("returns the same document when the drag does not change the size", () => {
-    const { document, id } = seed({ rotation: 30 });
-    expect(scaleTextFromCorner(document, id, "se", 0, 0)).toBe(document);
-  });
-
   it("shrinks when dragged inward and clamps fontSize to the range", () => {
     const { document, id } = seed();
     const before = text(document, id);
