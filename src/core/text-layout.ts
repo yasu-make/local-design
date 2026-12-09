@@ -8,7 +8,7 @@ import type { DesignNode, TextAlign, TextMetrics, TextNode, TextRun } from "./ty
  * lineX comes from measured ink boxes so textAlign lines up the drawn glyphs, not advance boxes.
  */
 
-const DEFAULT_LINE_HEIGHT = 1.2;
+export const DEFAULT_LINE_HEIGHT = 1.2;
 
 type Box4 = [number, number, number, number];
 

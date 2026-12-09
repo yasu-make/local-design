@@ -11,9 +11,10 @@ import {
   bakeGroupIntoChild,
   drawnBoxInParent,
   invert,
-  multiply,
+  nodeFrameMatrix,
   nodeLocalMatrix,
   nodePivot,
+  type Affine,
 } from "./transform.js";
 import type {
   AddNodeInput,
@@ -31,9 +32,10 @@ import type {
   ReorderAction,
   ShapeSpec,
   StylePatch,
+  TextMetrics,
   TextNode,
 } from "./types.js";
-import { metricsKeyFitsNode, textMetricsOrEstimate } from "./text-layout.js";
+import { currentTextMetrics, metricsKeyFitsNode, textMetricsKey, textMetricsOrEstimate } from "./text-layout.js";
 import { shapePathD } from "./shapes.js";
 import { detachInstanceNode, syncDocument } from "./components.js";
 import { applyStylePatch, cleanUse, patchedUse, resolveStyle } from "./style.js";
@@ -43,8 +45,8 @@ function withEstimatedTextSize(node: TextNode): TextNode {
   const box = textMetricsOrEstimate(node).box;
   return {
     ...node,
-    width: Math.round(Math.max(1, box[2]) * 100) / 100,
-    height: Math.round(Math.max(1, box[3]) * 100) / 100,
+    width: round2(Math.max(1, box[2])),
+    height: round2(Math.max(1, box[3])),
   };
 }
 
@@ -592,6 +594,70 @@ export function addNodes(
   return { document, nodes: nodes.map((node) => findNode(document, node.id) ?? node) };
 }
 
+const TEXT_CORNERS = ["nw", "ne", "se", "sw"] as const;
+export type TextCorner = (typeof TEXT_CORNERS)[number];
+
+/** Text scales from its corners only: it has no fixed width or height yet. */
+export function isTextCorner(handle: string): handle is TextCorner {
+  return (TEXT_CORNERS as readonly string[]).includes(handle);
+}
+
+/**
+ * Drag a text node's corner: fontSize, letterSpacing, strokeWidth and pivot scale by one factor
+ * (the drag projected on the box diagonal) and the opposite corner of the selection box stays put.
+ * `dx`/`dy` are the pointer delta in the node's local space (see frameDeltaToLocal).
+ */
+export function scaleTextFromCorner(
+  doc: DesignDocument,
+  id: string,
+  corner: TextCorner,
+  dx: number,
+  dy: number,
+): DesignDocument {
+  const next = cloneDocument(doc);
+  const location = findNodeLocation(next, id);
+  if (!location || location.node.type !== "text") throw new Error(`Text node not found: ${id}`);
+  const node = location.node;
+  const fx = corner.endsWith("e") ? 1 : 0;
+  const fy = corner.startsWith("s") ? 1 : 0;
+  const diagonal = { x: (2 * fx - 1) * node.width, y: (2 * fy - 1) * node.height };
+  const along = ((diagonal.x + dx) * diagonal.x + (diagonal.y + dy) * diagonal.y) / (diagonal.x ** 2 + diagonal.y ** 2);
+  const { min, max } = DEFAULTS.textFontSizeRange;
+  const fontSize = round2(Math.min(max, Math.max(min, node.fontSize * along)));
+  const factor = fontSize / node.fontSize;
+  const patch: Record<string, unknown> = { fontSize, strokeWidth: round2(node.strokeWidth * factor) };
+  if (node.letterSpacing !== undefined) patch.letterSpacing = round2(node.letterSpacing * factor);
+  if (node.pivotX !== undefined) patch.pivotX = node.pivotX * factor;
+  if (node.pivotY !== undefined) patch.pivotY = node.pivotY * factor;
+  let scaled = applyPatch(node, patch) as TextNode;
+  // Glyphs scale with the font, so measured metrics scaled by the same factor stand in until resvg measures again.
+  const metrics = currentTextMetrics(node);
+  if (metrics && !node.textPath) {
+    scaled = withEstimatedTextSize({
+      ...scaled,
+      metrics: {
+        key: textMetricsKey(scaled),
+        box: metrics.box.map((value) => value * factor) as TextMetrics["box"],
+        lineX: metrics.lineX.map((value) => value * factor),
+        ...(metrics.runs
+          ? { runs: metrics.runs.map((line) => line.map((run) => ({ ...run, x: run.x * factor }))) }
+          : {}),
+      },
+    });
+  }
+  const anchor = (target: TextNode, matrix: Affine) => apply(matrix, (1 - fx) * target.width, (1 - fy) * target.height);
+  const fixed = anchor(node, nodeLocalMatrix(node));
+  const moved = anchor(scaled, nodeLocalMatrix({ ...scaled, x: 0, y: 0 }));
+  scaled.x = fixed.x - moved.x;
+  scaled.y = fixed.y - moved.y;
+  childrenOf(location.parent)[location.index] = scaled;
+  return commitValid(bumpRevision(next));
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
 export function updateNodes(
   doc: DesignDocument,
   patches: Array<{ id: string; patch: Record<string, unknown> }>,
@@ -978,7 +1044,7 @@ export function replaceNode(
 }
 
 export function nodeInFrameSpace(node: DesignNode, ancestors: DesignNode[]) {
-  const m = multiply(ancestorMatrix(ancestors), nodeLocalMatrix(node));
+  const m = nodeFrameMatrix(node, ancestors);
   const origin = apply(m, 0, 0);
   const pivot = nodePivot(node);
   const center = apply(m, pivot.x, pivot.y);
@@ -1014,7 +1080,7 @@ export function frameDeltaToLocal(
   node?: DesignNode,
 ): { x: number; y: number } {
   const m = node
-    ? multiply(ancestorMatrix(ancestors), nodeLocalMatrix(node))
+    ? nodeFrameMatrix(node, ancestors)
     : ancestorMatrix(ancestors);
   return applyLinear(invert(m), dx, dy);
 }
