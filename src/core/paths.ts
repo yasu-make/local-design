@@ -1,4 +1,4 @@
-import { lstatSync, realpathSync } from "node:fs";
+import { lstatSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
 export class PathJailError extends Error {
@@ -31,10 +31,18 @@ export function resolveRealPath(filePath: string): string {
   }
 }
 
-function lexicallyExists(filePath: string): boolean {
+export function lexicallyExists(filePath: string): boolean {
   try {
     lstatSync(filePath);
     return true;
+  } catch {
+    return false;
+  }
+}
+
+export function isDirectory(filePath: string): boolean {
+  try {
+    return statSync(filePath).isDirectory();
   } catch {
     return false;
   }

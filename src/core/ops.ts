@@ -38,7 +38,7 @@ import { syncDocument } from "./components.js";
 import { STYLE_KINDS } from "./keys.js";
 import { styleUsage } from "./style.js";
 import { documentFontFiles, refreshDocumentTextMetrics } from "./text-measure.js";
-import { loadDocumentFile, resolveDocumentPath, saveDocumentFile, writeFiles } from "./io.js";
+import { loadDocumentFile, resolveDocumentPath, resolveNewDocumentPath, saveDocumentFile, writeFiles } from "./io.js";
 import { hasPaint } from "./paint.js";
 import { exportFramePngResult } from "./png.js";
 import { parseDocument } from "./schema.js";
@@ -72,11 +72,11 @@ export async function createDocumentFile(
   name?: string,
   frame?: FrameInput | false,
   template?: string,
-): Promise<DesignDocument> {
-  const resolved = resolveDocumentPath(filePath);
-  const doc = newDocument(resolved, name, frame, template);
-  await saveDocumentFile(resolved, doc);
-  return doc;
+): Promise<{ path: string; document: DesignDocument }> {
+  const resolved = resolveNewDocumentPath(filePath);
+  const document = newDocument(resolved, name, frame, template);
+  await saveDocumentFile(resolved, document);
+  return { path: resolved, document };
 }
 
 /** The document create_document would write to `resolved` (name defaults to the file name). */

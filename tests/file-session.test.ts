@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import { addNodes, createEmptyDocument, firstFrame } from "../src/core/document.js";
 import { DocumentNotFoundError, loadDocumentFile, saveDocumentFile } from "../src/core/io.js";
 import { resolveRealPath } from "../src/core/paths.js";
-import { ensureDesignJsonPath } from "../src/server/document-session.js";
 import type { NativeDialogResult, NativeDialogRunner } from "../src/server/export-destination.js";
 import { RecentFilesStore } from "../src/server/recent-files.js";
 import { apiFetch, listenApi, tempDir } from "./helpers.js";
@@ -28,14 +27,6 @@ describe("loadDocumentFile", () => {
     const error = await loadDocumentFile(missing).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(DocumentNotFoundError);
     expect((error as Error).message).toBe(`File not found: ${missing}`);
-  });
-});
-
-describe("ensureDesignJsonPath", () => {
-  it("appends or replaces so the path ends with .design.json", () => {
-    expect(ensureDesignJsonPath("/tmp/Untitled")).toBe(expectedPath("/tmp/Untitled.design.json"));
-    expect(ensureDesignJsonPath("/tmp/Untitled.json")).toBe(expectedPath("/tmp/Untitled.design.json"));
-    expect(ensureDesignJsonPath("/tmp/Untitled.design.json")).toBe(expectedPath("/tmp/Untitled.design.json"));
   });
 });
 
@@ -160,6 +151,26 @@ describe("document new/open dialogs", () => {
       expect(opened.status).toBe(400);
     } finally {
       await openApi.close();
+    }
+  });
+});
+
+describe("new document in a folder", () => {
+  it("answers 400 without the path when the dialog returns a folder", async () => {
+    const workspace = await tempDir("ld-session-folder-ws-");
+    const picked = await tempDir("ld-session-folder-");
+    const api = await listenApi(workspace, { dialogRunner: stubDialog({ status: "ok", path: picked, existed: true }) });
+    try {
+      const res = await apiFetch(`${api.url}/api/document/new`, api.token, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "Save location must be a file, not a folder" });
+      expect(existsSync(`${picked}.design.json`)).toBe(false);
+    } finally {
+      await api.close();
     }
   });
 });

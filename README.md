@@ -168,7 +168,7 @@ For recipes, call the `help` tool with one of these topics: `coordinates`, `grad
 
 ## Document format
 
-Each `.design.json` file holds one document. The JSON is close to SVG. The current `version` is `1`; files from v0.1 still open.
+Each `.design.json` file holds one document. The JSON is close to SVG. `create`, `create_document`, and `create_design` add the extension when it is missing (`icon`, `icon.json`, `icon.design` → `icon.design.json`), return the path they wrote, and never replace an existing file you did not name exactly. The current `version` is `1`; files from v0.1 still open.
 
 - Top level: `version`, `name`, `revision`.
 - Structure: `pages[]` → `frames[]` (artboards) → `children[]` (nodes).

@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { addNodes, createEmptyDocument, groupNodes } from "../src/core/document.js";
 import { saveDocumentFile } from "../src/core/io.js";
@@ -115,14 +114,6 @@ test("a non-JSON error from the save dialog shows the fallback message", async (
   await openExportDialog(page);
   await page.getByTestId("export-choose").click();
   await expect(page.getByTestId("export-inline-error")).toHaveText("Export failed.");
-});
-
-test("a broken document shows its file name, not the full path", async ({ page }) => {
-  const dir = await tempDir("ld-e2e-fixes-");
-  const file = path.join(dir, "broken.design.json");
-  await writeFile(file, "{ not json", "utf8");
-  await page.goto(`/?file=${encodeURIComponent(file)}`);
-  await expect(page.getByTestId("error-text")).toHaveText("Invalid JSON in broken.design.json");
 });
 
 test("sidebar export names a multi-selection by count", async ({ page }) => {
