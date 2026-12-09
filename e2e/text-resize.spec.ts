@@ -6,6 +6,9 @@ import type { AddNodeInput } from "../src/core/types.js";
 import { tempDir } from "../tests/helpers.js";
 
 async function openWith(page: Page, inputs: AddNodeInput[]): Promise<string[]> {
+  page.on("console", (msg) => {
+    if (msg.text().startsWith("[dbg]")) console.log(msg.text());
+  });
   const { document, nodes } = addNodes(createEmptyDocument("Text resize"), inputs);
   const file = path.join(await tempDir("ld-e2e-text-resize-"), "text-resize.design.json");
   await saveDocumentFile(file, document);
@@ -50,7 +53,9 @@ for (const rotation of [0, 35, 120]) {
       const inkBefore = await svgText(page, id).boundingBox();
       // Move the handle along the box diagonal so the scale is exact.
       const to = { x: fixed.x + (grab.x - fixed.x) * factor, y: fixed.y + (grab.y - fixed.y) * factor };
+      console.log(`[dbg-test] ${corner} grab=${grab.x.toFixed(1)},${grab.y.toFixed(1)} to=${to.x.toFixed(1)},${to.y.toFixed(1)} before=${before}`);
       await drag(page, grab, to);
+      console.log(`[dbg-test] ${corner} drag done fs=${await fontSize(page, id)}`);
       await expect.poll(() => fontSize(page, id)).toBeCloseTo(before * factor, 0);
       const fixedAfter = await center(handle(page, id, OPPOSITE[corner]));
       expect(Math.abs(fixedAfter.x - fixed.x)).toBeLessThan(1);

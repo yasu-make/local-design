@@ -101,6 +101,11 @@ export function Canvas({
       onPointerUp={onViewportPointerUp}
       onDoubleClick={onViewportDoubleClick}
       onPointerLeave={onViewportPointerLeave}
+      onPointerCancel={(e) => console.log(`[dbg] pointercancel id=${e.pointerId}`)}
+      onLostPointerCapture={(e) => console.log(`[dbg] lostpointercapture id=${e.pointerId}`)}
+      onGotPointerCapture={(e) => console.log(`[dbg] gotpointercapture id=${e.pointerId}`)}
+      onClickCapture={(e) => console.log(`[dbg] click detail=${e.detail}`)}
+      onDoubleClickCapture={() => console.log(`[dbg] dblclick`)}
     >
       <div
         className="world"
@@ -267,6 +272,7 @@ const HANDLE_FRACTION: Record<ResizeHandleId, [number, number]> = {
 
 function handles(node: DesignNode) {
   const ids = node.type === "text" ? RESIZE_HANDLE_IDS.filter(isTextCorner) : RESIZE_HANDLE_IDS;
+  console.log(`[dbg] handles render node=${node.id.slice(0, 6)} w=${node.width.toFixed(1)} h=${node.height.toFixed(1)} x=${node.x.toFixed(1)} y=${node.y.toFixed(1)}`);
   return ids.map((id) => {
     const [fx, fy] = HANDLE_FRACTION[id];
     return { id, x: fx * node.width, y: fy * node.height };

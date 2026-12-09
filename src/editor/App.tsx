@@ -115,6 +115,12 @@ const ALIGN_KEYS: Record<string, ContextMenuActionId> = {
   KeyS: "alignBottom",
 };
 
+const dbgFs = (d: DesignDocument | null | undefined) => {
+  if (!d) return "nodoc";
+  for (const pg of d.pages) for (const f of pg.frames) for (const n of f.children) if (n.type === "text") return `fs=${n.fontSize}`;
+  return "notext";
+};
+
 export type Tool = "select" | "rect" | "ellipse" | "line" | "path" | "text" | "image";
 
 /** Text being typed on the canvas. selectAll: a new node, so typing replaces the default content. */
@@ -431,6 +437,7 @@ export function App() {
   }, [dirty, doc, save, conflict]);
 
   const commit = (next: DesignDocument) => {
+    console.log(`[dbg] commit before=${dbgFs(docRef.current)} next=${dbgFs(next)} hist=${!!historyRef.current}`);
     // Handlers that run after a commit in the same event (pointerdown after a text commit) read the new document.
     docRef.current = next;
     const currentHistory = historyRef.current;
@@ -636,6 +643,7 @@ export function App() {
   };
 
   const endInteraction = () => {
+    console.log(`[dbg] endInteraction was=${interaction.current?.type ?? "none"} stack=${new Error().stack?.split("\n").slice(2, 4).join(" | ")}`);
     interaction.current = null;
     setActiveInteraction(null);
   };
@@ -752,6 +760,7 @@ export function App() {
   };
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    console.log(`[dbg] down id=${event.pointerId} btn=${event.button} buttons=${event.buttons} detail=${event.detail} xy=${event.clientX},${event.clientY} target=${(event.target as Element).getAttribute?.("data-handle") ?? (event.target as Element).tagName} cur=${interaction.current?.type ?? "none"} doc=${dbgFs(docRef.current)}`);
     if (event.button === 2 || !frame) return;
     commitTextEdit();
     const doc = docRef.current;
@@ -868,6 +877,7 @@ export function App() {
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (interaction.current) console.log(`[dbg] move id=${event.pointerId} buttons=${event.buttons} xy=${event.clientX},${event.clientY} cur=${interaction.current.type} state=${dbgFs(doc)} capt=${(event.currentTarget as HTMLDivElement).hasPointerCapture(event.pointerId)}`);
     if (!doc) return;
     const current = interaction.current;
     if (!current) {
@@ -928,6 +938,7 @@ export function App() {
       const dx = local.x;
       const dy = local.y;
       if (location?.node.type === "text") {
+        console.log(`[dbg] resize-text handle=${current.handle} dx=${dx.toFixed(1)} dy=${dy.toFixed(1)} base=${dbgFs(current.base)} -> ${dbgFs(scaleTextFromCorner(current.base, current.id, current.handle as never, dx, dy))}`);
         if (isTextCorner(current.handle)) setDoc(scaleTextFromCorner(current.base, current.id, current.handle, dx, dy));
         return;
       }
@@ -962,6 +973,7 @@ export function App() {
 
   const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
     const current = interaction.current;
+    console.log(`[dbg] up id=${event.pointerId} btn=${event.button} buttons=${event.buttons} xy=${event.clientX},${event.clientY} cur=${current?.type ?? "none"} state=${dbgFs(doc)} ref=${dbgFs(docRef.current)}`);
     endInteraction();
     syncHover(event.target);
     if (!doc || !current) return;
