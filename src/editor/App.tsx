@@ -1011,6 +1011,7 @@ export function App() {
 
   /** The browser took the pointer (a native drag, a touch gesture): drop the drag without a pointerup. */
   const onPointerCancel = () => {
+    console.log(`[dbg] pointercancel cur=${interaction.current?.type ?? "none"}`);
     const current = interaction.current;
     endInteraction();
     if (current && "base" in current) setDoc(current.base);

@@ -104,7 +104,6 @@ export function Canvas({
       onPointerCancel={onViewportPointerCancel}
       onDoubleClick={onViewportDoubleClick}
       onPointerLeave={onViewportPointerLeave}
-      onPointerCancel={(e) => console.log(`[dbg] pointercancel id=${e.pointerId}`)}
       onLostPointerCapture={(e) => console.log(`[dbg] lostpointercapture id=${e.pointerId}`)}
       onGotPointerCapture={(e) => console.log(`[dbg] gotpointercapture id=${e.pointerId}`)}
       onClickCapture={(e) => console.log(`[dbg] click detail=${e.detail}`)}
