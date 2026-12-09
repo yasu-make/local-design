@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { addNodes, createEmptyDocument } from "../src/core/document.js";
@@ -151,6 +151,25 @@ test("?file= outside the workspace points to Open", async ({ page }) => {
     await expect(page.getByTestId("error-text")).toHaveText("This file is outside the workspace. Use Open to load it.");
     await expect(page.getByTestId("open-button")).toBeVisible();
     await expect(page.getByTestId("new-button")).toBeVisible();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a file that is not a design document shows a short error without its path", async ({ page }) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "ld-e2e-unopenable-"));
+  try {
+    const wrongExtension = path.join(dir, "notes.json");
+    await saveDocumentFile(wrongExtension, createEmptyDocument("Notes"));
+    const broken = path.join(dir, "broken.design.json");
+    await writeFile(broken, "{ not json");
+    const invalid = path.join(dir, "invalid.design.json");
+    await writeFile(invalid, JSON.stringify({ version: 1 }));
+    for (const file of [wrongExtension, broken, invalid]) {
+      await page.goto(`/?file=${encodeURIComponent(file)}`);
+      await expect(page.getByTestId("error-text")).toHaveText("Can't open this file. Use a .design.json file.");
+      await expect(page.getByTestId("open-button")).toBeVisible();
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

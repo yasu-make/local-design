@@ -50,10 +50,15 @@ export interface OpenedDocument {
 export async function fetchDocument(file: string): Promise<OpenedDocument> {
   const res = await fetch(`/api/document?file=${encodeURIComponent(file)}`, { headers: apiHeaders() });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(body.error === OUTSIDE_WORKSPACE_ERROR ? COPY.outsideWorkspace : (body.error ?? COPY.loadFailed));
-  }
+  if (!res.ok) throw new Error(openError(res.status, body.error));
   return body;
+}
+
+/** Loading answers 400 for a wrong extension, broken JSON, or an invalid document; the editor shows one short line. */
+function openError(status: number, error: string | undefined): string {
+  if (error === OUTSIDE_WORKSPACE_ERROR) return COPY.outsideWorkspace;
+  if (status === 400) return COPY.cantOpen;
+  return error ?? COPY.loadFailed;
 }
 
 export async function fetchRecentFiles(): Promise<RecentFile[]> {
@@ -80,7 +85,7 @@ export async function documentDialog(
     body: JSON.stringify({ path, template }),
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error ?? COPY.loadFailed);
+  if (!res.ok) throw new Error(action === "new" ? (body.error ?? COPY.loadFailed) : openError(res.status, body.error));
   return body as DocumentDialogResult;
 }
 
