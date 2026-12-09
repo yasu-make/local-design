@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { DEFAULTS } from "../constants";
 import type { DesignNode, Frame, Outline, Paint } from "../core/types";
@@ -88,6 +88,7 @@ export function PropertyPanel({
                   testId="prop-w"
                   label={COPY.widthFull}
                   value={node.width}
+                  readOnlyHint={node.type === "text" ? COPY.textSizeFromFont : undefined}
                   onChange={(width) => onChange(node.id, { width })}
                 />
               </Field>
@@ -97,6 +98,7 @@ export function PropertyPanel({
                   testId="prop-h"
                   label={COPY.heightFull}
                   value={node.height}
+                  readOnlyHint={node.type === "text" ? COPY.textSizeFromFont : undefined}
                   onChange={(height) => onChange(node.id, { height })}
                 />
               </Field>
@@ -476,6 +478,8 @@ export function PropertyPanel({
                       testId="prop-font-size"
                       label={COPY.size}
                       value={node.fontSize}
+                      min={DEFAULTS.textFontSizeRange.min}
+                      max={DEFAULTS.textFontSizeRange.max}
                       onChange={(fontSize) => onChange(node.id, { fontSize })}
                     />
                   </Field>
@@ -677,6 +681,10 @@ function Slider({
   );
 }
 
+/**
+ * Number field. Typing is a draft until Enter or blur, then commits once; an empty or out-of-range draft
+ * goes back to the value. Arrow keys, the wheel and steppers commit each step.
+ */
 function Num({
   id,
   testId,
@@ -685,6 +693,7 @@ function Num({
   step = 1,
   min,
   max,
+  readOnlyHint,
   onChange,
 }: {
   id: string;
@@ -694,8 +703,24 @@ function Num({
   step?: number;
   min?: number;
   max?: number;
+  /** Shown as a read-only field with this tooltip. */
+  readOnlyHint?: string;
   onChange: (value: number) => void;
 }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  // The selection can change (and rerender this field for another node) before blur commits the draft.
+  const draftTarget = useRef(onChange);
+  const shown = Number.isFinite(value) ? value : 0;
+  const inRange = (next: number): number | null =>
+    Number.isFinite(next) && (min === undefined || next >= min) && (max === undefined || next <= max) ? next : null;
+  const parse = (text: string): number | null => inRange(text.trim() === "" ? NaN : Number(text));
+  // A draft goes to the node it was typed for.
+  const send = (next: number | null) => {
+    const target = draft === null ? onChange : draftTarget.current;
+    setDraft(null);
+    if (next !== null && next !== shown) target(next);
+  };
+  const decimals = String(step).split(".")[1]?.length ?? 0;
   return (
     <input
       id={id}
@@ -705,8 +730,31 @@ function Num({
       min={min}
       max={max}
       aria-label={label}
-      value={Number.isFinite(value) ? value : 0}
-      onChange={(event) => onChange(Number(event.target.value))}
+      readOnly={readOnlyHint !== undefined}
+      title={readOnlyHint}
+      value={draft ?? shown}
+      onChange={(event) => {
+        // Typing and pasting are InputEvents with an inputType; the wheel and steppers are not.
+        if ((event.nativeEvent as InputEvent).inputType) {
+          if (draft === null) draftTarget.current = onChange;
+          setDraft(event.target.value);
+          return;
+        }
+        send(parse(event.target.value));
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && draft !== null) send(parse(draft));
+        if (event.key === "Escape") setDraft(null);
+        if ((event.key === "ArrowUp" || event.key === "ArrowDown") && readOnlyHint === undefined) {
+          event.preventDefault();
+          const base = (draft === null ? null : parse(draft)) ?? shown;
+          const next = Number((base + (event.key === "ArrowUp" ? step : -step)).toFixed(decimals));
+          send(inRange(next));
+        }
+      }}
+      onBlur={() => {
+        if (draft !== null) send(parse(draft));
+      }}
     />
   );
 }

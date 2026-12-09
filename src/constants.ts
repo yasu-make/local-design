@@ -44,6 +44,8 @@ export const DEFAULTS = {
   effect: { spread: 0, opacity: 1 },
   fontFamily: "Inter, sans-serif",
   fontSize: 16,
+  /** Provisional (仮): fontSize limits for corner scaling and the size field. The schema only needs > 0. */
+  textFontSizeRange: { min: 1, max: 1000 },
   fontWeight: 400,
   textFill: "#222222",
   textContent: "Text",

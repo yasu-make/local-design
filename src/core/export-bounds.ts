@@ -1,9 +1,8 @@
 import { hasPaint } from "./paint.js";
 import { firstChildIsMask } from "./group-mask.js";
 import {
-  ancestorMatrix,
   localContentBox,
-  multiply,
+  nodeFrameMatrix,
   nodeLocalMatrix,
   transformBox,
   type Box,
@@ -121,7 +120,7 @@ function visualBoxInParent(node: DesignNode): Box | null {
 export function visualBoxInFrame(node: DesignNode, ancestors: DesignNode[]): Box | null {
   const local = visualBoxLocal(node);
   if (!local) return null;
-  return transformBox(local, multiply(ancestorMatrix(ancestors), nodeLocalMatrix(node)));
+  return transformBox(local, nodeFrameMatrix(node, ancestors));
 }
 
 export interface ExportCanvasBox extends Box {

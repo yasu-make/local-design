@@ -445,6 +445,8 @@ button.frame-switcher-trigger:hover {
 .viewport {
   position: relative;
   overflow: hidden;
+  /* A selection left by a drag turns the next drag into a native drag-and-drop (pointercancel). */
+  user-select: none;
   background-color: var(--bg-canvas);
   background-image: repeating-conic-gradient(#1c1c20 0% 25%, #161618 0% 50%);
   background-size: 16px 16px;
@@ -1214,15 +1216,18 @@ html[data-editor-cursor] * {
 
 .text-editor {
   position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
   background: transparent;
-  color: inherit;
-  border: 1px dashed var(--accent);
+  border: 0;
   margin: 0;
   padding: 0;
-  outline: none;
   overflow: hidden;
+  resize: none;
   white-space: pre;
   cursor: text;
+  user-select: text;
 }
 
 .context-menu {

@@ -192,6 +192,11 @@ export function ancestorMatrix(ancestors: DesignNode[]): Affine {
   return ancestors.reduce((m, node) => multiply(m, nodeLocalMatrix(node)), IDENTITY);
 }
 
+/** Node local space to frame space. */
+export function nodeFrameMatrix(node: DesignNode, ancestors: DesignNode[]): Affine {
+  return multiply(ancestorMatrix(ancestors), nodeLocalMatrix(node));
+}
+
 function decomposeNodeTransform(
   m: Affine,
   width: number,

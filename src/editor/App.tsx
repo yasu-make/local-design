@@ -23,6 +23,8 @@ import {
   nodeInFrameSpace,
   renameNode,
   reorderNode,
+  isTextCorner,
+  scaleTextFromCorner,
   reorderNodes,
   ungroupNode,
   uniqueFrameName,
@@ -101,6 +103,9 @@ const ALIGN_ACTIONS: Partial<Record<ContextMenuActionId, AlignTo>> = {
   alignBottom: "bottom",
 };
 
+/** What a move, resize, rotate or text-scale drag can change; a drag that changes none adds no undo step. */
+const DRAG_FIELDS = ["x", "y", "width", "height", "rotation", "fontSize"] as const;
+
 const ALIGN_KEYS: Record<string, ContextMenuActionId> = {
   KeyA: "alignLeft",
   KeyH: "alignCenter",
@@ -111,6 +116,13 @@ const ALIGN_KEYS: Record<string, ContextMenuActionId> = {
 };
 
 export type Tool = "select" | "rect" | "ellipse" | "line" | "path" | "text" | "image";
+
+/** Text being typed on the canvas. selectAll: a new node, so typing replaces the default content. */
+export interface EditingText {
+  id: string;
+  value: string;
+  selectAll: boolean;
+}
 
 type Interaction =
   | { type: "pan"; start: Point; pan: Point }
@@ -172,7 +184,13 @@ export function App() {
   } | null>(null);
   const [spaceDown, setSpaceDown] = useState(false);
   const [pathVertices, setPathVertices] = useState<PathVertex[]>([]);
-  const [editingText, setEditingText] = useState<{ id: string; value: string } | null>(null);
+  const [editingText, setEditingTextState] = useState<EditingText | null>(null);
+  // Read by every way an edit ends (pointerdown, selection change, Escape, blur), so it commits once.
+  const editingTextRef = useRef<EditingText | null>(null);
+  const setEditingText = useCallback((next: EditingText | null) => {
+    editingTextRef.current = next;
+    setEditingTextState(next);
+  }, []);
   const [conflict, setConflict] = useState(false);
   const [recent, setRecent] = useState<RecentFile[]>([]);
   const [contextMenu, setContextMenu] = useState<{
@@ -283,7 +301,7 @@ export function App() {
     setStatus(COPY.loaded);
     setView({ zoom: 1, pan: { x: 80, y: 80 } });
     if (result.recent) setRecent(result.recent);
-  }, []);
+  }, [setEditingText]);
 
   const load = useCallback(async (path: string, resetHistory = true) => {
     const result = await fetchDocument(path);
@@ -413,6 +431,8 @@ export function App() {
   }, [dirty, doc, save, conflict]);
 
   const commit = (next: DesignDocument) => {
+    // Handlers that run after a commit in the same event (pointerdown after a text commit) read the new document.
+    docRef.current = next;
     const currentHistory = historyRef.current;
     if (!currentHistory) {
       setDoc(next);
@@ -432,6 +452,24 @@ export function App() {
       setError(err instanceof Error ? err.message : String(err));
     }
   };
+
+  /** End text editing, keeping what was typed. */
+  const commitTextEdit = () => {
+    const editing = editingTextRef.current;
+    if (!editing) return;
+    setEditingText(null);
+    const current = docRef.current;
+    const node = current ? findNode(current, editing.id) : undefined;
+    if (!current || node?.type !== "text" || node.content === editing.value) return;
+    commit(updateNodes(current, [{ id: editing.id, patch: { content: editing.value } }]));
+  };
+  const commitTextEditRef = useRef(commitTextEdit);
+  commitTextEditRef.current = commitTextEdit;
+
+  useEffect(() => {
+    const editing = editingTextRef.current;
+    if (editing && !selectedIds.includes(editing.id)) commitTextEditRef.current();
+  }, [selectedIds]);
 
   const runContextMenuAction = (id: ContextMenuActionId, ids: string[]) => {
     const current = docRef.current;
@@ -560,10 +598,6 @@ export function App() {
     });
   };
 
-  const finishDrag = (next: DesignDocument) => {
-    commit(next);
-  };
-
   const cursor = editorCursor({ tool, spaceDown, hover, interaction: activeInteraction });
 
   const resolveHover = (target: EventTarget | null): HoverTarget => {
@@ -689,7 +723,7 @@ export function App() {
     }
     if (event.key === "Escape") {
       setPathVertices([]);
-      setEditingText(null);
+      commitTextEditRef.current();
       setTool("select");
     }
     const map: Record<string, Tool> = { v: "select", r: "rect", o: "ellipse", l: "line", p: "path", t: "text" };
@@ -718,8 +752,10 @@ export function App() {
   };
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!doc || !frame) return;
-    if (event.button === 2) return;
+    if (event.button === 2 || !frame) return;
+    commitTextEdit();
+    const doc = docRef.current;
+    if (!doc) return;
     (event.currentTarget as HTMLDivElement).setPointerCapture(event.pointerId);
     syncHover(event.target);
     const point = pointFromEvent(event);
@@ -794,7 +830,7 @@ export function App() {
       ], frame.id);
       commit(document);
       setSelectedIds([nodes[0].id]);
-      setEditingText({ id: nodes[0].id, value: DEFAULTS.textContent });
+      setEditingText({ id: nodes[0].id, value: DEFAULTS.textContent, selectAll: true });
       setTool("select");
       return;
     }
@@ -815,12 +851,20 @@ export function App() {
         return [{ id: loc.node.id, x: loc.node.x, y: loc.node.y, ancestors: loc.ancestors }];
       });
       beginInteraction({ type: "move", start: point, origins, base: doc }, { type: "move" });
-      if (event.detail === 2 && node?.type === "text") {
-        setEditingText({ id: node.id, value: node.content });
-      }
       return;
     }
     setSelectedIds([]);
+  };
+
+  // pointerdown's detail is always 0, so double-click editing listens for dblclick. Pointer capture makes the
+  // viewport its target, so the node comes from the point.
+  const onDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (tool !== "select" || !doc) return;
+    const hit = canvasHitFromElement(document.elementFromPoint(event.clientX, event.clientY));
+    const node = hit.kind === "node" ? findNode(doc, hit.nodeId) : undefined;
+    if (node?.type !== "text" || node.locked) return;
+    setSelectedIds([node.id]);
+    setEditingText({ id: node.id, value: node.content, selectAll: false });
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -883,6 +927,10 @@ export function App() {
       );
       const dx = local.x;
       const dy = local.y;
+      if (location?.node.type === "text") {
+        if (isTextCorner(current.handle)) setDoc(scaleTextFromCorner(current.base, current.id, current.handle, dx, dy));
+        return;
+      }
       let { x, y, width, height } = current.origin;
       if (current.handle.includes("w")) {
         x += dx;
@@ -938,8 +986,22 @@ export function App() {
       return;
     }
     if (current.type === "move" || current.type === "resize" || current.type === "rotate") {
-      if (doc) finishDrag(doc);
+      const ids = current.type === "move" ? current.origins.map((origin) => origin.id) : [current.id];
+      const changed = ids.some((id) => {
+        const before = findNode(current.base, id);
+        const after = findNode(doc, id);
+        return DRAG_FIELDS.some((key) => before?.[key as keyof DesignNode] !== after?.[key as keyof DesignNode]);
+      });
+      if (changed) commit(doc);
+      else setDoc(current.base);
     }
+  };
+
+  /** The browser took the pointer (a native drag, a touch gesture): drop the drag without a pointerup. */
+  const onPointerCancel = () => {
+    const current = interaction.current;
+    endInteraction();
+    if (current && "base" in current) setDoc(current.base);
   };
 
   const onWheel = useCallback((event: WheelEvent) => {
@@ -1127,6 +1189,8 @@ export function App() {
           onViewportPointerDown={onPointerDown}
           onViewportPointerMove={onPointerMove}
           onViewportPointerUp={onPointerUp}
+          onViewportPointerCancel={onPointerCancel}
+          onViewportDoubleClick={onDoubleClick}
           onViewportPointerLeave={() => {
             if (!interaction.current) setHover({ type: "empty" });
           }}
@@ -1134,12 +1198,10 @@ export function App() {
           onFrameEl={(el) => {
             frameEl.current = el;
           }}
-          onTextChange={(value) => setEditingText((prev) => (prev ? { ...prev, value } : prev))}
-          onTextCommit={() => {
-            if (!editingText) return;
-            commit(updateNodes(doc, [{ id: editingText.id, patch: { content: editingText.value } }]));
-            setEditingText(null);
+          onTextChange={(value) => {
+            if (editingTextRef.current) setEditingText({ ...editingTextRef.current, value });
           }}
+          onTextCommit={commitTextEdit}
           vectorizePreview={
             vectorizePreviewing && vectorizePreview && vectorizeTarget?.node.id === vectorizePreview.node.id
               ? { ...vectorizePreview, node: vectorizeTarget.node, ancestors: vectorizeTarget.ancestors }
@@ -1155,7 +1217,8 @@ export function App() {
             zoom={zoom}
             vectorizing={vectorizing}
             vectorizeStats={vectorizeStats}
-            onChange={(id, patch) => commit(updateNodes(doc, [{ id, patch }]))}
+            // The latest document: a draft committed on blur and the next field's edit can land in one task.
+            onChange={(id, patch) => commit(updateNodes(docRef.current ?? doc, [{ id, patch }]))}
             onDetachInstance={(id) => commit(detachInstance(doc, id))}
             warnings={
               <FrameWarnings warnings={warnings} onSelect={(id) => setSelectedIds([id])} testId="panel-warnings" />
