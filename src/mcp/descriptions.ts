@@ -4,7 +4,7 @@ export const SERVER_INSTRUCTIONS =
 
 export const TOOL_DESCRIPTIONS = {
   create_document:
-    "Create a JSON document (to also add nodes and export, use create_design). frame sets the first artboard (fill null = transparent). frame:false creates no frames. template: Blank (800x600 white), Game icon 512 (512x512 transparent), App Store 1024 (1024x1024 white); frame fields override it.",
+    "Create a JSON document (to also add nodes and export, use create_design). frame sets the first artboard (fill null = transparent). frame:false creates no frames. template: Blank (800x600 white), Game icon 512 (512x512 transparent), App Store 1024 (1024x1024 white); frame fields override it. path gets .design.json if missing; use the returned path.",
   open_document: "Load a document from disk.",
   list_frames: "List frames (artboards).",
   list_nodes: "List nodes, optionally in one frame.",
@@ -44,6 +44,6 @@ export const TOOL_DESCRIPTIONS = {
   check_set:
     "Check a set of icons for consistency: every frame of every document is one item. Flags off_palette colors (palette = color tokens + palette), outline_width far from the set median, and silhouette_size far from the median. Reads only. help topic style.",
   create_design:
-    'Draw a new icon or design from scratch and export PNG/SVG in one call (create + add nodes + export). ops [{op, ...that tool\'s arguments without path}], create_document first only; later ops may use names instead of ids. Writes files only if every op succeeds, else {steps, error}. A last export_png with preview adds one image.',
+    'Draw a new icon or design from scratch and export PNG/SVG in one call (create + add nodes + export). ops [{op, ...that tool\'s arguments without path}], create_document first only (path gets .design.json if missing; result path is the file); later ops may use names instead of ids. Writes files only if every op succeeds, else {steps, error}. A last export_png with preview adds one image.',
   help: "Recipes for coordinates, gradients, effects, shine, clip, outline, responses, export, text, compositing, layout, comic, components, style. Omit topic for the list.",
 } as const;
