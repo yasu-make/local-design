@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import type { Effect } from "../core/types";
 import { COPY } from "./copy";
 import { NumberField } from "./fields";
@@ -136,24 +137,12 @@ function EffectFields({ effect, onChange }: { effect: Effect; onChange: (effect:
   );
 }
 
-function Num({
-  caption,
-  label,
-  ...rest
-}: {
-  /** Visible label when it differs from the name used in messages. */
-  caption?: string;
-  label: string;
-  value: number;
-  step?: number;
-  min?: number;
-  max?: number;
-  onChange: (value: number) => void;
-}) {
+/** caption: the visible label when it differs from the name used in messages. */
+function Num({ caption, ...props }: ComponentProps<typeof NumberField> & { caption?: string }) {
   return (
     <label className="field labeled">
-      <span>{caption ?? label}</span>
-      <NumberField label={label} {...rest} />
+      <span>{caption ?? props.label}</span>
+      <NumberField {...props} />
     </label>
   );
 }
