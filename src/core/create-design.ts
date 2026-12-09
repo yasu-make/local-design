@@ -1,6 +1,6 @@
 import type { AlignRelativeTo, AlignTo, DistributeAxis } from "./align.js";
 import { findFrame, findNode, flattenNodes } from "./document.js";
-import { loadDocumentFile, resolveDocumentPath, serializeDocument, WriteFilesError, writeFiles } from "./io.js";
+import { loadDocumentFile, resolveDocumentPath, resolveNewDocumentPath, serializeDocument, WriteFilesError, writeFiles } from "./io.js";
 import {
   addFrameEdit,
   addNodesEdit,
@@ -141,7 +141,7 @@ function editFor(op: EditOp): Edit<unknown> {
  * the steps done so far come back with the error. create_document may only be the first op.
  */
 export async function createDesign(filePath: string, ops: DesignOp[]): Promise<CreateDesignResult> {
-  const resolved = resolveDocumentPath(filePath);
+  const resolved = ops[0]?.op === "create_document" ? resolveNewDocumentPath(filePath) : resolveDocumentPath(filePath);
   const measure = textMeasure(await documentFontFiles(resolved));
   const steps: CreateDesignResult["steps"] = [];
   /** Files to write by path, with the op that made each (a later export to the same path wins). */

@@ -227,9 +227,9 @@ registerTool(
     },
   },
   async ({ path: filePath, name, frame, template }) => {
-    const doc = await createDocumentFile(filePath, name, frame, template);
+    const { path: created, document: doc } = await createDocumentFile(filePath, name, frame, template);
     return ok({
-      path: filePath,
+      path: created,
       name: doc.name,
       revision: doc.revision,
       pages: doc.pages.length,

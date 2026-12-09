@@ -62,14 +62,14 @@ describe("document templates", () => {
 
   it("createDocumentFile honors template, frame overrides, and rejects frame:false", async () => {
     const file = await tempFile("tpl.design.json");
-    const doc = await createDocumentFile(file, undefined, undefined, "Game icon 512");
+    const { document: doc } = await createDocumentFile(file, undefined, undefined, "Game icon 512");
     expect(firstFrame(doc)).toMatchObject({ width: 512, height: 512, fill: null });
     expect(firstFrame(await readDoc(file))).toMatchObject({ width: 512, height: 512, fill: null });
 
-    const overridden = await createDocumentFile(await tempFile("tpl2.design.json"), "X", { fill: "#000000" }, "App Store 1024");
+    const { document: overridden } = await createDocumentFile(await tempFile("tpl2.design.json"), "X", { fill: "#000000" }, "App Store 1024");
     expect(firstFrame(overridden)).toMatchObject({ width: 1024, height: 1024, fill: "#000000" });
 
-    const plain = await createDocumentFile(await tempFile("plain.design.json"));
+    const { document: plain } = await createDocumentFile(await tempFile("plain.design.json"));
     expect(firstFrame(plain)).toMatchObject({ width: 800, height: 600, fill: "#ffffff" });
 
     const refused = await tempFile("refused.design.json");

@@ -2,8 +2,8 @@ import { lstatSync } from "node:fs";
 import path from "node:path";
 import { DEFAULTS, FILE_EXTENSION } from "../constants.js";
 import { createEmptyDocument } from "../core/document.js";
-import { loadDocumentFile, saveDocumentFile } from "../core/io.js";
-import { resolveRealPath } from "../core/paths.js";
+import { DocumentExistsError, loadDocumentFile, resolveNewDocumentPath, saveDocumentFile } from "../core/io.js";
+import { isDirectory, resolveRealPath } from "../core/paths.js";
 import { syncStyle } from "../core/style.js";
 import { templateFrame } from "../core/templates.js";
 import type { DesignDocument, FrameInput } from "../core/types.js";
@@ -19,15 +19,6 @@ export interface DocumentSessionOpen {
 }
 
 export type DocumentDialogResult = DocumentSessionOpen | { status: "cancel" } | { status: "unsupported" };
-
-export function ensureDesignJsonPath(filePath: string): string {
-  const resolved = resolveRealPath(filePath);
-  if (resolved.endsWith(FILE_EXTENSION)) return resolved;
-  if (resolved.toLowerCase().endsWith(".json")) {
-    return `${resolved.slice(0, -".json".length)}${FILE_EXTENSION}`;
-  }
-  return `${resolved}${FILE_EXTENSION}`;
-}
 
 /** Paths the user picked in a native dialog during this server session. */
 export class DocumentSessionStore {
@@ -52,15 +43,7 @@ export class DocumentSessionStore {
       extension: FILE_EXTENSION,
     });
     if (result.status !== "ok") return result;
-    const filePath = ensureDesignJsonPath(result.path);
-    const kind = fileKind(filePath);
-    if (kind === "directory") {
-      throw new RequestPathError(400, "Save location must be a file, not a folder");
-    }
-    // The dialog only confirmed replacing the name the user typed, not the renamed one.
-    if (kind !== "missing" && filePath !== resolveRealPath(result.path)) {
-      throw new RequestPathError(409, `${path.basename(filePath)} already exists`);
-    }
+    const filePath = newDocumentPath(result.path);
     const name = path.basename(filePath, FILE_EXTENSION) || DEFAULTS.untitled;
     const document = createEmptyDocument({ name, frame });
     await saveDocumentFile(filePath, document);
@@ -96,6 +79,19 @@ export class DocumentSessionStore {
   private async admit(filePath: string, document: DesignDocument): Promise<DocumentSessionOpen> {
     this.allowed.add(filePath);
     return { status: "ok", path: filePath, document: syncStyle(document), recent: await this.recent.record(filePath) };
+  }
+}
+
+/** The dialog only confirmed replacing the name the user typed, not one with the extension added. */
+function newDocumentPath(picked: string): string {
+  if (isDirectory(picked)) {
+    throw new RequestPathError(400, "Save location must be a file, not a folder");
+  }
+  try {
+    return resolveNewDocumentPath(picked);
+  } catch (error) {
+    if (error instanceof DocumentExistsError) throw new RequestPathError(409, `${path.basename(error.path)} already exists`);
+    throw error;
   }
 }
 

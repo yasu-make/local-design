@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { resolveRealPath } from "./paths.js";
+import { FILE_EXTENSION } from "../constants.js";
+import { isDirectory, lexicallyExists, resolveRealPath } from "./paths.js";
 import { parseDocument } from "./schema.js";
 import type { DesignDocument } from "./types.js";
 
@@ -9,6 +10,14 @@ export class DocumentNotFoundError extends Error {
   constructor(filePath: string) {
     super(`File not found: ${filePath}`);
     this.name = "DocumentNotFoundError";
+  }
+}
+
+/** A new document's path was given a different extension and a file already has that name. */
+export class DocumentExistsError extends Error {
+  constructor(readonly path: string) {
+    super(`File already exists: ${path}`);
+    this.name = "DocumentExistsError";
   }
 }
 
@@ -96,4 +105,20 @@ export async function writeFiles(files: Array<{ path: string; data: string | Buf
 
 export function resolveDocumentPath(inputPath: string): string {
   return resolveRealPath(inputPath);
+}
+
+/**
+ * Where a new document is saved: the path ending in .design.json ("foo", "foo.json" and "foo.design"
+ * become "foo.design.json"; a trailing .design.json/.json/.design in another case is replaced, because
+ * the editor and the Mac app only open the lowercase extension), resolved like resolveDocumentPath.
+ * Throws DocumentExistsError when the name was changed and the new name is taken, so a file the caller
+ * did not name is never replaced, and an Error for a folder (so "." does not become "../<folder>.design.json").
+ */
+export function resolveNewDocumentPath(inputPath: string): string {
+  const typed = path.resolve(inputPath);
+  if (isDirectory(typed)) throw new Error(`Path is a folder, not a file: ${typed}`);
+  if (typed.endsWith(FILE_EXTENSION)) return resolveDocumentPath(typed);
+  const target = `${typed.replace(/(\.design\.json|\.json|\.design)$/i, "")}${FILE_EXTENSION}`;
+  if (lexicallyExists(target)) throw new DocumentExistsError(target);
+  return resolveDocumentPath(target);
 }

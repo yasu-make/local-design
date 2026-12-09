@@ -244,7 +244,7 @@ function usage(): string {
 
 Commands:
   create <file> [--name Name] [--template "Game icon 512"] [--width 512] [--height 512] [--fill none] [--no-frame]
-                              Create a new ${FILE_EXTENSION} document
+                              Create a new ${FILE_EXTENSION} document (the extension is added if missing)
                               Templates: ${DOCUMENT_TEMPLATES.map((item) => item.label).join(", ")}
   open <file>                   Open the editor for a document
   list-frames <file>
@@ -296,9 +296,9 @@ export async function runCli(argv: string[]): Promise<string> {
       const file = rest[0];
       if (!file) fail("create requires a file path");
       const frame = flag(rest, "--no-frame") ? false : frameInputFromFlags(rest.slice(1));
-      const doc = await createDocumentFile(file, argValue(rest, "--name"), frame, argValue(rest, "--template"));
+      const { path: created, document: doc } = await createDocumentFile(file, argValue(rest, "--name"), frame, argValue(rest, "--template"));
       printJson({
-        path: resolveRealPath(file),
+        path: created,
         id: doc.name,
         revision: doc.revision,
         frames: doc.pages[0]?.frames.map((item) => ({
@@ -313,8 +313,7 @@ export async function runCli(argv: string[]): Promise<string> {
     case "open": {
       const file = rest[0];
       if (!file) fail("open requires a file path");
-      await createIfMissing(file);
-      await openEditor(resolveRealPath(file), rest.slice(1));
+      await openEditor(await createIfMissing(file), rest.slice(1));
       break;
     }
     case "list-frames": {
@@ -739,14 +738,13 @@ function formatSetCheck(result: SetCheckResult): string {
   return `${lines.join("\n")}\n`;
 }
 
-async function createIfMissing(filePath: string): Promise<void> {
+/** The real path of the document, created first (with the .design.json extension) when missing. */
+async function createIfMissing(filePath: string): Promise<string> {
   try {
     await openDocumentFile(filePath);
+    return resolveRealPath(filePath);
   } catch (error) {
-    if (error instanceof DocumentNotFoundError) {
-      await createDocumentFile(filePath);
-      return;
-    }
+    if (error instanceof DocumentNotFoundError) return (await createDocumentFile(filePath)).path;
     throw error;
   }
 }
