@@ -760,7 +760,7 @@ export function App() {
   };
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    console.log(`[dbg] down id=${event.pointerId} btn=${event.button} buttons=${event.buttons} detail=${event.detail} xy=${event.clientX},${event.clientY} target=${(event.target as Element).getAttribute?.("data-handle") ?? (event.target as Element).tagName} cur=${interaction.current?.type ?? "none"} doc=${dbgFs(docRef.current)}`);
+    console.log(`[dbg] down id=${event.pointerId} btn=${event.button} buttons=${event.buttons} detail=${event.detail} xy=${event.clientX},${event.clientY} target=${(event.target as Element).getAttribute?.("data-handle") ?? (event.target as Element).tagName} cur=${interaction.current?.type ?? "none"} doc=${dbgFs(docRef.current)} sel=${JSON.stringify(window.getSelection()?.toString())} selNode=${window.getSelection()?.anchorNode?.parentElement?.tagName ?? "-"}`);
     if (event.button === 2 || !frame) return;
     commitTextEdit();
     const doc = docRef.current;

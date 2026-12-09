@@ -54,6 +54,7 @@ for (const rotation of [0, 35, 120]) {
       // Move the handle along the box diagonal so the scale is exact.
       const to = { x: fixed.x + (grab.x - fixed.x) * factor, y: fixed.y + (grab.y - fixed.y) * factor };
       console.log(`[dbg-test] ${corner} grab=${grab.x.toFixed(1)},${grab.y.toFixed(1)} to=${to.x.toFixed(1)},${to.y.toFixed(1)} before=${before}`);
+      console.log(`[dbg-test] ${corner} selection before drag=${JSON.stringify(await page.evaluate(() => window.getSelection()?.toString()))}`);
       await drag(page, grab, to);
       console.log(`[dbg-test] ${corner} drag done fs=${await fontSize(page, id)}`);
       await expect.poll(() => fontSize(page, id)).toBeCloseTo(before * factor, 0);

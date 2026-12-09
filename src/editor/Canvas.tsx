@@ -106,6 +106,8 @@ export function Canvas({
       onGotPointerCapture={(e) => console.log(`[dbg] gotpointercapture id=${e.pointerId}`)}
       onClickCapture={(e) => console.log(`[dbg] click detail=${e.detail}`)}
       onDoubleClickCapture={() => console.log(`[dbg] dblclick`)}
+      onDragStartCapture={(e) => console.log(`[dbg] dragstart target=${(e.target as Node).nodeName} sel=${JSON.stringify(window.getSelection()?.toString())}`)}
+      onSelectCapture={() => console.log(`[dbg] select`)}
     >
       <div
         className="world"
