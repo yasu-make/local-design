@@ -997,6 +997,13 @@ export function App() {
     }
   };
 
+  /** The browser took the pointer (a native drag, a touch gesture): drop the drag without a pointerup. */
+  const onPointerCancel = () => {
+    const current = interaction.current;
+    endInteraction();
+    if (current && "base" in current) setDoc(current.base);
+  };
+
   const onWheel = useCallback((event: WheelEvent) => {
     if (event.ctrlKey || event.metaKey) {
       event.preventDefault();
@@ -1182,6 +1189,7 @@ export function App() {
           onViewportPointerDown={onPointerDown}
           onViewportPointerMove={onPointerMove}
           onViewportPointerUp={onPointerUp}
+          onViewportPointerCancel={onPointerCancel}
           onViewportDoubleClick={onDoubleClick}
           onViewportPointerLeave={() => {
             if (!interaction.current) setHover({ type: "empty" });
