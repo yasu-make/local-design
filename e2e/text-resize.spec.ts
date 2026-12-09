@@ -227,3 +227,28 @@ test("clicking a node or a handle without moving adds no undo step", async ({ pa
   await drag(page, from, { x: from.x + 20, y: from.y });
   await expect(page.getByTestId("undo-button")).toBeEnabled();
 });
+
+test("dragging on the canvas does not select page text", async ({ page }) => {
+  const [id] = await openWith(page, [TEXT]);
+  await page.getByTestId(`layer-${id}`).click();
+  const grab = await center(handle(page, id, "se"));
+  await drag(page, grab, { x: grab.x + 80, y: grab.y + 20 });
+  // A selection left behind turns the next drag into a native drag-and-drop on Linux and Windows.
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
+});
+
+test("a cancelled drag goes back and adds no undo step", async ({ page }) => {
+  const [id] = await openWith(page, [TEXT]);
+  await page.getByTestId(`layer-${id}`).click();
+  const grab = await center(handle(page, id, "se"));
+  await page.mouse.move(grab.x, grab.y);
+  await page.mouse.down();
+  await page.mouse.move(grab.x + 80, grab.y + 20, { steps: 4 });
+  await expect.poll(() => fontSize(page, id)).toBeGreaterThan(32);
+  await page.getByTestId("canvas-viewport").dispatchEvent("pointercancel", { pointerId: 1, isPrimary: true });
+  await expect.poll(() => fontSize(page, id)).toBe(32);
+  await page.mouse.move(grab.x + 120, grab.y + 30);
+  await page.mouse.up();
+  expect(await fontSize(page, id)).toBe(32);
+  await expect(page.getByTestId("undo-button")).toBeDisabled();
+});

@@ -35,6 +35,7 @@ interface Props {
   onViewportPointerDown: (event: React.PointerEvent<HTMLDivElement>) => void;
   onViewportPointerMove: (event: React.PointerEvent<HTMLDivElement>) => void;
   onViewportPointerUp: (event: React.PointerEvent<HTMLDivElement>) => void;
+  onViewportPointerCancel: () => void;
   onViewportDoubleClick: (event: React.MouseEvent<HTMLDivElement>) => void;
   onViewportPointerLeave: () => void;
   onWheel: (event: WheelEvent) => void;
@@ -62,6 +63,7 @@ export function Canvas({
   onViewportPointerDown,
   onViewportPointerMove,
   onViewportPointerUp,
+  onViewportPointerCancel,
   onViewportDoubleClick,
   onViewportPointerLeave,
   onWheel,
@@ -99,6 +101,7 @@ export function Canvas({
       onPointerDown={onViewportPointerDown}
       onPointerMove={onViewportPointerMove}
       onPointerUp={onViewportPointerUp}
+      onPointerCancel={onViewportPointerCancel}
       onDoubleClick={onViewportDoubleClick}
       onPointerLeave={onViewportPointerLeave}
       onPointerCancel={(e) => console.log(`[dbg] pointercancel id=${e.pointerId}`)}
