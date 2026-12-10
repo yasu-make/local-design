@@ -1306,3 +1306,19 @@ html[data-editor-cursor] * {
   resize: vertical;
   line-height: 1.35;
 }
+
+/* Number field labels: drag left or right to change the value. */
+label.scrub {
+  cursor: ew-resize;
+  user-select: none;
+}
+
+label.scrub input {
+  cursor: text;
+}
+
+body.scrubbing,
+body.scrubbing * {
+  cursor: ew-resize !important;
+  user-select: none;
+}

@@ -71,7 +71,7 @@ import {
   type HoverTarget,
 } from "./cursor";
 import { ExportDialog } from "./ExportDialog";
-import { ReportContext } from "./fields";
+import { ReportContext, ScrubContext } from "./fields";
 import { FrameWarnings } from "./FrameWarnings";
 import {
   boxFromPoints,
@@ -254,6 +254,8 @@ export function App() {
   const [, setTick] = useState(0);
   docRef.current = doc;
   historyRef.current = history;
+  /** The document when a number label drag began; edits until it ends are a preview. */
+  const scrubBase = useRef<DesignDocument | null>(null);
   selectedRef.current = selectedIds;
   selectedFrameIdRef.current = selectedFrameId;
   pathRef.current = pathVertices;
@@ -462,7 +464,9 @@ export function App() {
     let timer: ReturnType<typeof setTimeout>;
     const tick = () => {
       const active = document.activeElement;
-      if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+      // A drag on the canvas or a number label shows a preview that is not an edit yet.
+      const dragging = interaction.current !== null || scrubBase.current !== null;
+      if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || dragging) {
         timer = setTimeout(tick, DEFAULTS.autosaveMs);
         return;
       }
@@ -485,13 +489,32 @@ export function App() {
     // Handlers that run after a commit in the same event (pointerdown after a text commit) read the new document.
     docRef.current = next;
     const currentHistory = historyRef.current;
-    if (!currentHistory) {
+    // A label drag previews each value; it reaches the history once, when it ends.
+    if (!currentHistory || scrubBase.current) {
       setDoc(next);
       return;
     }
     currentHistory.commit(next);
     setDoc(next);
     setDirty(true);
+  };
+
+  /** Number label drags: edits between begin and end are a preview, kept as one undo step (or put back). */
+  const scrub = {
+    begin() {
+      scrubBase.current = docRef.current;
+    },
+    end(keep: boolean) {
+      const base = scrubBase.current;
+      scrubBase.current = null;
+      const current = docRef.current;
+      if (!base || !current || current === base) return;
+      if (keep) commit(current);
+      else {
+        docRef.current = base;
+        setDoc(base);
+      }
+    },
   };
 
   /** Commit an edit that can be rejected (a value the schema refuses, a bad token name) and show why. */
@@ -1301,87 +1324,89 @@ export function App() {
             }
           />
           {preview ? null : (
-            <PropertyPanel
-              filePath={filePath}
-              frame={frame}
-              node={selectedItems[0]?.node ?? null}
-              selectedIds={selectedIds}
-              zoom={zoom}
-              vectorizing={vectorizing}
-              vectorizeStats={vectorizeStats}
-              // The latest document: a draft committed on blur and the next field's edit can land in one task.
-              onChange={(id, patch) => commitOrReport(() => updateNodes(docRef.current ?? doc, [{ id, patch }]))}
-              onDetachInstance={(id) => commitOrReport(() => detachInstance(doc, id))}
-              warnings={
-                <FrameWarnings warnings={warnings} onSelect={(id) => setSelectedIds([id])} testId="panel-warnings" />
-              }
-              instanceMasterName={
-                (() => {
-                  const panelNode = selectedItems[0]?.node;
-                  return panelNode?.type === "group" && panelNode.instanceOf
-                    ? (findNode(doc, panelNode.instanceOf)?.name ?? null)
-                    : null;
-                })()
-              }
-              onFrameChange={(patch) => commitOrReport(() => updateFrame(docRef.current ?? doc, frame.id, patch))}
-              onExported={(outPath) => setStatus(COPY.exported(outPath))}
-              onError={setError}
-              onVectorizeOptions={onVectorizeOptions}
-              onVectorizeCancel={() => {
-                setVectorizePreviewing(false);
-                setVectorizePreview(null);
-              }}
-              onVectorize={(options) => {
-                void (async () => {
-                  const node = selectedItems[0]?.node;
-                  if (!filePath || !doc || node?.type !== "image") return;
-                  // Vectorizing writes the file, which would overwrite the change on disk.
-                  if (conflict) {
-                    setError(COPY.conflictSaveBlocked);
-                    return;
-                  }
-                  setVectorizing(true);
-                  setError(null);
-                  setStatus(COPY.vectorizing);
-                  skipWatch.current = true;
-                  try {
-                    if (dirty) {
-                      await putDocument(filePath, doc);
-                      lastWritten.current = fingerprint(doc);
-                    }
-                    const result = await vectorizeViaApi({ path: filePath, id: node.id, ...options });
-                    const next = await fetchDocument(filePath);
-                    const currentHistory = historyRef.current;
-                    if (currentHistory) currentHistory.commit(next.document);
-                    setDoc(next.document);
-                    setDirty(true);
-                    lastWritten.current = fingerprint(next.document);
-                    setSelectedIds(result.ids[0] ? [result.ids[0].id] : []);
-                    setVectorizePreviewing(false);
-                    setVectorizePreview(null);
-                    setVectorizeStats(null);
-                    setStatus(COPY.vectorized);
-                  } catch (err) {
-                    setError(err instanceof Error ? err.message : COPY.vectorizeFailed);
-                  } finally {
-                    setVectorizing(false);
-                    setTimeout(() => {
-                      skipWatch.current = false;
-                    }, DEFAULTS.watchDebounceMs + 50);
-                  }
-                })();
-              }}
-            >
-              <StyleSection
-                style={doc.style}
-                usage={styleUsage(doc)}
+            <ScrubContext.Provider value={scrub}>
+              <PropertyPanel
+                filePath={filePath}
+                frame={frame}
                 node={selectedItems[0]?.node ?? null}
-                onStyleChange={(patch) => commitOrReport(() => setStyle(doc, patch).document)}
-                onBind={(use) =>
-                  commitOrReport(() => updateNodes(doc, selectedIds.map((id) => ({ id, patch: { use } }))))
+                selectedIds={selectedIds}
+                zoom={zoom}
+                vectorizing={vectorizing}
+                vectorizeStats={vectorizeStats}
+                // The latest document: a draft committed on blur and the next field's edit can land in one task.
+                onChange={(id, patch) => commitOrReport(() => updateNodes(docRef.current ?? doc, [{ id, patch }]))}
+                onDetachInstance={(id) => commitOrReport(() => detachInstance(doc, id))}
+                warnings={
+                  <FrameWarnings warnings={warnings} onSelect={(id) => setSelectedIds([id])} testId="panel-warnings" />
                 }
-              />
-            </PropertyPanel>
+                instanceMasterName={
+                  (() => {
+                    const panelNode = selectedItems[0]?.node;
+                    return panelNode?.type === "group" && panelNode.instanceOf
+                      ? (findNode(doc, panelNode.instanceOf)?.name ?? null)
+                      : null;
+                  })()
+                }
+                onFrameChange={(patch) => commitOrReport(() => updateFrame(docRef.current ?? doc, frame.id, patch))}
+                onExported={(outPath) => setStatus(COPY.exported(outPath))}
+                onError={setError}
+                onVectorizeOptions={onVectorizeOptions}
+                onVectorizeCancel={() => {
+                  setVectorizePreviewing(false);
+                  setVectorizePreview(null);
+                }}
+                onVectorize={(options) => {
+                  void (async () => {
+                    const node = selectedItems[0]?.node;
+                    if (!filePath || !doc || node?.type !== "image") return;
+                    // Vectorizing writes the file, which would overwrite the change on disk.
+                    if (conflict) {
+                      setError(COPY.conflictSaveBlocked);
+                      return;
+                    }
+                    setVectorizing(true);
+                    setError(null);
+                    setStatus(COPY.vectorizing);
+                    skipWatch.current = true;
+                    try {
+                      if (dirty) {
+                        await putDocument(filePath, doc);
+                        lastWritten.current = fingerprint(doc);
+                      }
+                      const result = await vectorizeViaApi({ path: filePath, id: node.id, ...options });
+                      const next = await fetchDocument(filePath);
+                      const currentHistory = historyRef.current;
+                      if (currentHistory) currentHistory.commit(next.document);
+                      setDoc(next.document);
+                      setDirty(true);
+                      lastWritten.current = fingerprint(next.document);
+                      setSelectedIds(result.ids[0] ? [result.ids[0].id] : []);
+                      setVectorizePreviewing(false);
+                      setVectorizePreview(null);
+                      setVectorizeStats(null);
+                      setStatus(COPY.vectorized);
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : COPY.vectorizeFailed);
+                    } finally {
+                      setVectorizing(false);
+                      setTimeout(() => {
+                        skipWatch.current = false;
+                      }, DEFAULTS.watchDebounceMs + 50);
+                    }
+                  })();
+                }}
+              >
+                <StyleSection
+                  style={doc.style}
+                  usage={styleUsage(doc)}
+                  node={selectedItems[0]?.node ?? null}
+                  onStyleChange={(patch) => commitOrReport(() => setStyle(doc, patch).document)}
+                  onBind={(use) =>
+                    commitOrReport(() => updateNodes(doc, selectedIds.map((id) => ({ id, patch: { use } }))))
+                  }
+                />
+              </PropertyPanel>
+            </ScrubContext.Provider>
           )}
         </div>
         {preview ? null : (
