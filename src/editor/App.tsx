@@ -28,6 +28,8 @@ import {
   reorderNode,
   resizeFromHandle,
   isTextCorner,
+  isTextSide,
+  resizeTextWidth,
   scaleTextFromCorner,
   reorderNodes,
   ungroupNode,
@@ -1178,6 +1180,8 @@ export function App() {
       if (location?.node.type === "text") {
         if (isTextCorner(current.handle)) {
           setDoc(scaleTextFromCorner(current.base, current.id, current.handle, dx, dy, event.altKey));
+        } else if (isTextSide(current.handle)) {
+          setDoc(resizeTextWidth(current.base, current.id, current.handle, dx, event.altKey));
         }
         return;
       }
