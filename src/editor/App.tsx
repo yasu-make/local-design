@@ -21,6 +21,9 @@ import {
   lineFromPoints,
   listFrames,
   nodeInFrameSpace,
+  moveByFrameDelta,
+  nodeOnFrame,
+  pasteNodes,
   renameNode,
   reorderNode,
   resizeFromHandle,
@@ -83,7 +86,18 @@ import {
 } from "./geometry";
 import { COPY } from "./copy";
 import { LayerPanel } from "./LayerPanel";
+import { MultiProperties } from "./MultiProperties";
 import { PropertyPanel, type VectorizePanelOptions } from "./PropertyPanel";
+import {
+  DRAG_THRESHOLD,
+  PASTE_OFFSET,
+  ROTATION_SNAP,
+  doubleClickTarget,
+  marqueeHits,
+  pickTarget,
+  selectionBounds,
+  sharedParentGroup,
+} from "./selection";
 import { StyleSection } from "./StyleSection";
 import { TemplatePicker } from "./TemplatePicker";
 import { useDocumentFonts } from "./useDocumentFonts";
@@ -167,9 +181,12 @@ type Interaction =
   | {
       type: "move";
       start: Point;
-      origins: Array<{ id: string; x: number; y: number; ancestors: DesignNode[] }>;
+      ids: string[];
       base: DesignDocument;
+      /** The axis a Shift-move keeps to, picked when it first passes DRAG_THRESHOLD; cleared when Shift is up. */
+      axis: "x" | "y" | null;
     }
+  | { type: "marquee"; start: Point; current: Point; additive: boolean }
   | {
       type: "resize";
       handle: string;
@@ -250,6 +267,8 @@ export function App() {
   const selectedRef = useRef<string[]>([]);
   const selectedFrameIdRef = useRef<string | null>(null);
   const pathRef = useRef<PathVertex[]>([]);
+  /** Cmd+C copies, kept in the app (not the system clipboard); `pastes` adds up the paste offset. */
+  const clipboard = useRef<{ nodes: DesignNode[]; pastes: number } | null>(null);
   const skipLoad = useRef<string | null>(null);
   const [, setTick] = useState(0);
   docRef.current = doc;
@@ -280,7 +299,14 @@ export function App() {
     setVectorizeOpts(options);
   }, []);
 
-  const vectorizeTarget = selectedItems[0]?.node.type === "image" ? selectedItems[0] : null;
+  const single = selectedItems.length === 1 ? selectedItems[0]! : null;
+  /** The groups the selected nodes sit in: a canvas click picks at that level (see pickTarget). */
+  const selectionScopes = useMemo(
+    () => new Set(selectedItems.flatMap((item) => item.ancestors.at(-1)?.id ?? [])),
+    [selectedItems],
+  );
+
+  const vectorizeTarget = single?.node.type === "image" ? single : null;
   const vectorizeTargetRef = useRef(vectorizeTarget);
   vectorizeTargetRef.current = vectorizeTarget;
   // Tracing is expensive on the server: rerun it only when the traced pixels or the node size change,
@@ -517,6 +543,17 @@ export function App() {
     },
   };
 
+  /** Move the selection so its bounds start at `value` on one axis (the multi-selection X and Y fields). */
+  const moveSelectionTo = (axis: "x" | "y", value: number) => {
+    const current = docRef.current;
+    if (!current) return;
+    const ids = selectedRef.current;
+    const bounds = selectionBounds(ids.flatMap((id) => findNodeLocation(current, id) ?? []));
+    const delta = bounds ? value - (axis === "x" ? bounds.minX : bounds.minY) : 0;
+    if (!delta) return;
+    commitOrReport(() => moveByFrameDelta(current, ids, axis === "x" ? delta : 0, axis === "y" ? delta : 0));
+  };
+
   /** Commit an edit that can be rejected (a value the schema refuses, a bad token name) and show why. */
   const commitOrReport = (edit: () => DesignDocument) => {
     try {
@@ -657,8 +694,14 @@ export function App() {
     event.preventDefault();
     event.stopPropagation();
     let nextSelected = selectedRef.current;
-    if (resolved.nodeId) {
-      if (!nextSelected.includes(resolved.nodeId)) nextSelected = [resolved.nodeId];
+    // On the canvas, the node a click would pick; in the layer panel, the row's node.
+    const onCanvas = event.target instanceof Element && event.target.closest("[data-testid='canvas-viewport']");
+    const nodeId =
+      resolved.nodeId && onCanvas && docRef.current
+        ? pickTarget(docRef.current, resolved.nodeId, selectionScopes, false)
+        : resolved.nodeId;
+    if (nodeId) {
+      if (!nextSelected.includes(nodeId)) nextSelected = [nodeId];
     } else {
       nextSelected = [];
     }
@@ -699,7 +742,7 @@ export function App() {
       };
     }
     if (hit.kind === "node") {
-      const node = current ? findNode(current, hit.nodeId) : undefined;
+      const node = current ? findNode(current, pickTarget(current, hit.nodeId, selectionScopes, false)) : undefined;
       return { type: "node", locked: node?.locked ?? false };
     }
     return { type: "empty" };
@@ -818,19 +861,36 @@ export function App() {
     if (nudge && current && selected.length > 0) {
       event.preventDefault();
       const step = event.shiftKey ? 10 : 1;
-      const patches = selected.flatMap((id) => {
-        const location = findNodeLocation(current, id);
-        if (!location || location.node.locked) return [];
-        const local = frameDeltaToLocal(nudge[0] * step, nudge[1] * step, location.ancestors);
-        return [{ id, patch: { x: location.node.x + local.x, y: location.node.y + local.y } }];
-      });
-      if (patches.length > 0) commit(updateNodes(current, patches));
+      const unlocked = selected.filter((id) => findNode(current, id)?.locked === false);
+      if (unlocked.length > 0) commit(moveByFrameDelta(current, unlocked, nudge[0] * step, nudge[1] * step));
       return;
     }
     if (meta && event.key.toLowerCase() === "d") {
       event.preventDefault();
       if (!current || selected.length === 0) return;
       const { document, nodes } = duplicateNodes(current, selected);
+      commit(document);
+      setSelectedIds(nodes.map((node) => node.id));
+      return;
+    }
+    if (meta && event.key.toLowerCase() === "c") {
+      if (!current || selected.length === 0) return;
+      event.preventDefault();
+      const nodes = selected.flatMap((id) => {
+        const location = findNodeLocation(current, id);
+        // A node inside another selected node comes along with it.
+        if (!location || location.ancestors.some((ancestor) => selected.includes(ancestor.id))) return [];
+        return [structuredClone(nodeOnFrame(location.node, location.ancestors))];
+      });
+      clipboard.current = { nodes, pastes: 0 };
+      return;
+    }
+    if (meta && event.key.toLowerCase() === "v") {
+      const clip = clipboard.current;
+      if (!clip || !current || !activeFrame) return;
+      event.preventDefault();
+      clip.pastes += 1;
+      const { document, nodes } = pasteNodes(current, clip.nodes, activeFrame.id, PASTE_OFFSET * clip.pastes);
       commit(document);
       setSelectedIds(nodes.map((node) => node.id));
       return;
@@ -856,8 +916,19 @@ export function App() {
       setTool("select");
     }
     if (event.key === "Escape") {
-      // Escape ends a path or a text edit first, then clears the selection.
-      if (points.length === 0 && !editingTextRef.current) setSelectedIds([]);
+      // A drag in progress is dropped first, as if it never started.
+      const dragging = interaction.current;
+      if (dragging) {
+        interaction.current = null;
+        setActiveInteraction(null);
+        if ("base" in dragging) setDoc(dragging.base);
+        return;
+      }
+      // Escape ends a path or a text edit first, then leaves the group the selection is in, then clears it.
+      if (points.length === 0 && !editingTextRef.current) {
+        const parent = current ? sharedParentGroup(current, selected) : null;
+        setSelectedIds(parent ? [parent] : []);
+      }
       setPathVertices([]);
       commitTextEditRef.current();
       setTool("select");
@@ -974,7 +1045,7 @@ export function App() {
       imageInput.current?.click();
       return;
     }
-    const id = hit.kind === "node" || hit.kind === "handle" ? hit.nodeId : null;
+    const id = hit.kind === "node" ? pickTarget(doc, hit.nodeId, selectionScopes, event.metaKey || event.ctrlKey) : null;
     if (id) {
       const node = findNode(doc, id);
       if (node?.locked) return;
@@ -984,26 +1055,25 @@ export function App() {
       }
       const nextIds = event.shiftKey ? [...selectedIds, id] : [id];
       setSelectedIds(nextIds);
-      const origins = nextIds.flatMap((nodeId) => {
-        const loc = findNodeLocation(doc, nodeId);
-        if (!loc) return [];
-        return [{ id: loc.node.id, x: loc.node.x, y: loc.node.y, ancestors: loc.ancestors }];
-      });
-      beginInteraction({ type: "move", start: point, origins, base: doc }, { type: "move" });
+      beginInteraction({ type: "move", start: point, ids: nextIds, base: doc, axis: null }, { type: "move" });
       return;
     }
-    setSelectedIds([]);
+    // Empty canvas: a marquee, or a click that clears the selection (on release).
+    beginInteraction({ type: "marquee", start: point, current: point, additive: event.shiftKey }, { type: "marquee" });
   };
 
   // pointerdown's detail is always 0, so double-click editing listens for dblclick. Pointer capture makes the
   // viewport its target, so the node comes from the point.
+  // A double-click goes one group in, below the selected node; on a selected text it starts editing.
   const onDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
     if (tool !== "select" || !doc) return;
     const hit = canvasHitFromElement(document.elementFromPoint(event.clientX, event.clientY));
-    const node = hit.kind === "node" ? findNode(doc, hit.nodeId) : undefined;
-    if (node?.type !== "text" || node.locked) return;
-    setSelectedIds([node.id]);
-    setEditingText({ id: node.id, value: node.content, selectAll: false });
+    const target = hit.kind === "node" ? doubleClickTarget(doc, hit.nodeId, selectedIds) : null;
+    if (!target || target.node.locked) return;
+    setSelectedIds([target.node.id]);
+    if (target.kind === "edit" && target.node.type === "text") {
+      setEditingText({ id: target.node.id, value: target.node.content, selectAll: false });
+    }
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -1037,23 +1107,25 @@ export function App() {
       });
       return;
     }
-    if (current.type === "draw") {
+    if (current.type === "draw" || current.type === "marquee") {
       interaction.current = { ...current, current: point };
       setTick((value) => value + 1);
       return;
     }
     if (current.type === "move") {
-      const dx = point.x - current.start.x;
-      const dy = point.y - current.start.y;
-      setDoc(
-        updateNodes(
-          current.base,
-          current.origins.map((origin) => {
-            const local = frameDeltaToLocal(dx, dy, origin.ancestors);
-            return { id: origin.id, patch: { x: origin.x + local.x, y: origin.y + local.y } };
-          }),
-        ),
-      );
+      let dx = point.x - current.start.x;
+      let dy = point.y - current.start.y;
+      let axis: "x" | "y" | null = null;
+      if (event.shiftKey) {
+        axis = current.axis;
+        if (!axis && Math.max(Math.abs(dx), Math.abs(dy)) * zoom >= DRAG_THRESHOLD) {
+          axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+        }
+        if (axis === "x") dy = 0;
+        if (axis === "y") dx = 0;
+      }
+      current.axis = axis;
+      setDoc(moveByFrameDelta(current.base, current.ids, dx, dy));
       return;
     }
     if (current.type === "resize") {
@@ -1066,16 +1138,26 @@ export function App() {
       );
       const dx = local.x;
       const dy = local.y;
+      // Modifier keys are read on every move, so they can be pressed or let go during the drag.
       if (location?.node.type === "text") {
-        if (isTextCorner(current.handle)) setDoc(scaleTextFromCorner(current.base, current.id, current.handle, dx, dy));
+        if (isTextCorner(current.handle)) {
+          setDoc(scaleTextFromCorner(current.base, current.id, current.handle, dx, dy, event.altKey));
+        }
         return;
       }
-      setDoc(resizeFromHandle(current.base, current.id, current.handle, dx, dy));
+      setDoc(
+        resizeFromHandle(current.base, current.id, current.handle, dx, dy, {
+          keepRatio: event.shiftKey,
+          fromCenter: event.altKey,
+        }),
+      );
       return;
     }
     if (current.type === "rotate") {
       const angle = Math.atan2(point.y - current.center.y, point.x - current.center.x);
-      const rotation = current.startRotation + ((angle - current.startAngle) * 180) / Math.PI;
+      const free = current.startRotation + ((angle - current.startAngle) * 180) / Math.PI;
+      // + 0 turns -0 into 0.
+      const rotation = event.shiftKey ? Math.round(free / ROTATION_SNAP) * ROTATION_SNAP + 0 : free;
       setDoc(updateNodes(current.base, [{ id: current.id, patch: { rotation } }]));
     }
   };
@@ -1105,8 +1187,27 @@ export function App() {
     if (current.type === "path-drag") {
       return;
     }
+    if (current.type === "marquee") {
+      const { start, current: end } = current;
+      if (Math.hypot(end.x - start.x, end.y - start.y) * zoom < DRAG_THRESHOLD) {
+        setSelectedIds([]);
+        return;
+      }
+      const hits = frame
+        ? marqueeHits(frame, {
+            minX: Math.min(start.x, end.x),
+            minY: Math.min(start.y, end.y),
+            maxX: Math.max(start.x, end.x),
+            maxY: Math.max(start.y, end.y),
+          })
+        : [];
+      // Shift at the press or the release adds to the selection.
+      const additive = current.additive || event.shiftKey;
+      setSelectedIds((prev) => (additive ? [...prev, ...hits.filter((id) => !prev.includes(id))] : hits));
+      return;
+    }
     if (current.type === "move" || current.type === "resize" || current.type === "rotate") {
-      const ids = current.type === "move" ? current.origins.map((origin) => origin.id) : [current.id];
+      const ids = current.type === "move" ? current.ids : [current.id];
       const changed = ids.some((id) => {
         const before = findNode(current.base, id);
         const after = findNode(doc, id);
@@ -1143,6 +1244,8 @@ export function App() {
 
   const draftBox =
     interaction.current?.type === "draw" ? boxFromPoints(interaction.current.start, interaction.current.current) : null;
+  const marquee =
+    interaction.current?.type === "marquee" ? boxFromPoints(interaction.current.start, interaction.current.current) : null;
 
   const onImageChosen = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -1298,6 +1401,7 @@ export function App() {
             pan={preview ? { x: 0, y: 0 } : pan}
             cursor={cursor}
             draftBox={draftBox}
+            marquee={marquee}
             pathDraft={pathVertices}
             safeArea={safeArea}
             editingText={editingText}
@@ -1328,7 +1432,20 @@ export function App() {
               <PropertyPanel
                 filePath={filePath}
                 frame={frame}
-                node={selectedItems[0]?.node ?? null}
+                node={single?.node ?? null}
+                multi={
+                  selectedItems.length > 1 ? (
+                    <MultiProperties
+                      items={selectedItems}
+                      onChange={(patch) =>
+                        commitOrReport(() =>
+                          updateNodes(docRef.current ?? doc, selectedIds.map((id) => ({ id, patch }))),
+                        )
+                      }
+                      onMove={moveSelectionTo}
+                    />
+                  ) : null
+                }
                 selectedIds={selectedIds}
                 zoom={zoom}
                 vectorizing={vectorizing}

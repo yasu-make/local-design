@@ -7,10 +7,12 @@ interface Props {
   id: string;
   testId: string;
   value: Paint;
+  /** The selected nodes have different paints: a color typed here, or a type picked, goes to all of them. */
+  mixed?: boolean;
   onChange: (value: Paint) => void;
 }
 
-type Kind = "none" | "solid" | "linear" | "radial" | "pattern" | "noise";
+type Kind = "none" | "solid" | "linear" | "radial" | "pattern" | "noise" | "mixed";
 
 function kindOf(paint: Paint): Kind {
   if (paint === null) return "none";
@@ -53,8 +55,8 @@ function defaultRadial(): RadialGradient {
   };
 }
 
-export function PaintField({ id, testId, value, onChange }: Props) {
-  const kind = kindOf(value);
+export function PaintField({ id, testId, value, mixed = false, onChange }: Props) {
+  const kind = mixed ? "mixed" : kindOf(value);
   return (
     <div className="prop-stack">
       <div className="field labeled wide">
@@ -73,6 +75,11 @@ export function PaintField({ id, testId, value, onChange }: Props) {
             else onChange(isRadialGradient(value) ? value : defaultRadial());
           }}
         >
+          {mixed ? (
+            <option value="mixed" disabled>
+              {COPY.mixed}
+            </option>
+          ) : null}
           <option value="none">{COPY.fillNone}</option>
           <option value="solid">{COPY.fillSolid}</option>
           <option value="linear">{COPY.fillLinear}</option>
@@ -84,6 +91,7 @@ export function PaintField({ id, testId, value, onChange }: Props) {
       {kind === "solid" && isSolidPaint(value) ? (
         <ColorRow id={id} testId={testId} value={value} onChange={onChange} />
       ) : null}
+      {mixed ? <ColorRow id={id} testId={testId} value={null} placeholder={COPY.mixed} onChange={onChange} /> : null}
       {kind === "linear" && isLinearGradient(value) ? (
         <>
           <div className="prop-grid">
@@ -271,11 +279,13 @@ export function ColorRow({
   id,
   testId,
   value,
+  placeholder = COPY.none,
   onChange,
 }: {
   id: string;
   testId: string;
   value: string | null;
+  placeholder?: string;
   onChange: (value: string | null) => void;
 }) {
   const hex = value && /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/.test(value) ? value : "#000000";
@@ -291,7 +301,7 @@ export function ColorRow({
         id={id}
         data-testid={testId}
         value={value ?? ""}
-        placeholder={COPY.none}
+        placeholder={placeholder}
         onCommit={(text) => onChange(text.trim() === "" ? null : text.trim())}
       />
     </span>

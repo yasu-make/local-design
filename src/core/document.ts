@@ -604,7 +604,8 @@ export function isTextCorner(handle: string): handle is TextCorner {
 
 /**
  * Drag a text node's corner: fontSize, letterSpacing, strokeWidth and pivot scale by one factor
- * (the drag projected on the box diagonal) and the opposite corner of the selection box stays put.
+ * (the drag projected on the box diagonal) and the opposite corner of the selection box stays put, or the middle
+ * with `fromCenter`.
  * `dx`/`dy` are the pointer delta in the node's local space (see frameDeltaToLocal).
  */
 export function scaleTextFromCorner(
@@ -613,6 +614,7 @@ export function scaleTextFromCorner(
   corner: TextCorner,
   dx: number,
   dy: number,
+  fromCenter = false,
 ): DesignDocument {
   const next = cloneDocument(doc);
   const location = findNodeLocation(next, id);
@@ -624,7 +626,8 @@ export function scaleTextFromCorner(
   const length2 = diagonal.x ** 2 + diagonal.y ** 2;
   // A box with no size has no diagonal to scale along.
   if (length2 === 0) return doc;
-  const along = ((diagonal.x + dx) * diagonal.x + (diagonal.y + dy) * diagonal.y) / length2;
+  const grow = fromCenter ? 2 : 1;
+  const along = ((diagonal.x + dx * grow) * diagonal.x + (diagonal.y + dy * grow) * diagonal.y) / length2;
   const { min, max } = DEFAULTS.textFontSizeRange;
   const fontSize = round2(Math.min(max, Math.max(min, node.fontSize * along)));
   const factor = fontSize / node.fontSize;
@@ -648,7 +651,8 @@ export function scaleTextFromCorner(
       },
     });
   }
-  const anchor = (target: TextNode, matrix: Affine) => apply(matrix, (1 - fx) * target.width, (1 - fy) * target.height);
+  const [ax, ay] = fromCenter ? [0.5, 0.5] : [1 - fx, 1 - fy];
+  const anchor = (target: TextNode, matrix: Affine) => apply(matrix, ax * target.width, ay * target.height);
   const fixed = anchor(node, nodeLocalMatrix(node));
   const moved = anchor(scaled, nodeLocalMatrix({ ...scaled, x: 0, y: 0 }));
   scaled.x = fixed.x - moved.x;
@@ -657,10 +661,17 @@ export function scaleTextFromCorner(
   return commitValid(bumpRevision(next));
 }
 
+/** Modifier keys on a resize drag: Shift keeps the ratio (corners), Alt keeps the center. */
+export interface ResizeOptions {
+  keepRatio?: boolean;
+  fromCenter?: boolean;
+}
+
 /**
  * Drag a resize handle (nw, n, ne, e, se, s, sw, w): the handle's edges move by `dx`/`dy` (the pointer delta in
  * the node's local space, see frameDeltaToLocal), at least 1 wide and tall, and the opposite corner or edge stays
- * put in the parent, rotated or not.
+ * put in the parent, rotated or not. `fromCenter` grows both sides and keeps the middle; `keepRatio` scales a corner
+ * drag evenly by the larger of the two changes.
  */
 export function resizeFromHandle(
   doc: DesignDocument,
@@ -668,22 +679,29 @@ export function resizeFromHandle(
   handle: string,
   dx: number,
   dy: number,
+  { keepRatio = false, fromCenter = false }: ResizeOptions = {},
 ): DesignDocument {
   const node = findNode(doc, id);
   if (!node) throw new Error(`Node not found: ${id}`);
-  const west = handle.includes("w");
-  const north = handle.includes("n");
-  const width = Math.max(1, node.width + (west ? -dx : handle.includes("e") ? dx : 0));
-  const height = Math.max(1, node.height + (north ? -dy : handle.includes("s") ? dy : 0));
-  // The point that stays: the opposite side, or the middle along an axis the handle does not move.
-  const ax = west ? 1 : handle.includes("e") ? 0 : 0.5;
-  const ay = north ? 1 : handle.includes("s") ? 0 : 0.5;
+  const sideX = handle.includes("w") ? -1 : handle.includes("e") ? 1 : 0;
+  const sideY = handle.includes("n") ? -1 : handle.includes("s") ? 1 : 0;
+  const grow = fromCenter ? 2 : 1;
+  let width = Math.max(1, node.width + sideX * dx * grow);
+  let height = Math.max(1, node.height + sideY * dy * grow);
+  if (keepRatio && sideX && sideY && node.width > 0 && node.height > 0) {
+    const factor = Math.max(width / node.width, height / node.height, 1 / node.width, 1 / node.height);
+    width = node.width * factor;
+    height = node.height * factor;
+  }
+  // The point that stays: the middle, the opposite side, or the middle along an axis the handle does not move.
+  const ax = fromCenter || !sideX ? 0.5 : sideX < 0 ? 1 : 0;
+  const ay = fromCenter || !sideY ? 0.5 : sideY < 0 ? 1 : 0;
   const fixed = apply(nodeLocalMatrix(node), ax * node.width, ay * node.height);
   const moved = apply(nodeLocalMatrix({ ...node, x: 0, y: 0, width, height }), ax * width, ay * height);
   return updateNodes(doc, [{ id, patch: { x: fixed.x - moved.x, y: fixed.y - moved.y, width, height } }]);
 }
 
-function round2(value: number): number {
+export function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
@@ -1003,6 +1021,29 @@ export function duplicateNodes(
   return { document: commitValid(bumpRevision(next)), nodes: created };
 }
 
+/** A copy of `node` with the transforms of the groups around it baked in, for placing it on the frame itself. */
+export function nodeOnFrame(node: DesignNode, ancestors: DesignNode[]): DesignNode {
+  return ancestors.reduceRight((child, group) => bakeGroupIntoChild(group, child), node);
+}
+
+/** Paste copies of `nodes` (frame-space, see nodeOnFrame) with new ids on top of the frame, moved by `offset`. */
+export function pasteNodes(
+  doc: DesignDocument,
+  nodes: DesignNode[],
+  frameId: string,
+  offset: number,
+): { document: DesignDocument; nodes: DesignNode[] } {
+  const next = cloneDocument(doc);
+  const created = nodes.map((node) => {
+    const copy = cloneNodeWithNewIds(node);
+    copy.x += offset;
+    copy.y += offset;
+    return copy;
+  });
+  requireFrame(next, frameId).children.push(...created);
+  return { document: commitValid(bumpRevision(next)), nodes: created };
+}
+
 function fillOf(node: DesignNode): Paint {
   return "fill" in node ? node.fill : null;
 }
@@ -1112,6 +1153,19 @@ export function frameDeltaToLocal(
     ? nodeFrameMatrix(node, ancestors)
     : ancestorMatrix(ancestors);
   return applyLinear(invert(m), dx, dy);
+}
+
+/** Move nodes by a frame-space delta, each in its own parent's space. */
+export function moveByFrameDelta(doc: DesignDocument, ids: string[], dx: number, dy: number): DesignDocument {
+  return updateNodes(
+    doc,
+    ids.flatMap((id) => {
+      const location = findNodeLocation(doc, id);
+      if (!location) return [];
+      const local = frameDeltaToLocal(dx, dy, location.ancestors);
+      return [{ id, patch: { x: location.node.x + local.x, y: location.node.y + local.y } }];
+    }),
+  );
 }
 
 export function renameNode(doc: DesignDocument, nodeId: string, name: string): DesignDocument {

@@ -34,7 +34,7 @@ export function selectedSubtree(
   return out;
 }
 
-function unionBoxes(boxes: Box[]): Box | null {
+export function unionBoxes(boxes: Box[]): Box | null {
   const valid = boxes.filter((box) => Number.isFinite(box.minX));
   if (valid.length === 0) return null;
   return {
