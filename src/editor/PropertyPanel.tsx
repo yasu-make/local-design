@@ -142,11 +142,9 @@ export function PropertyPanel({
                 <NumberField
                   id="prop-op"
                   data-testid="prop-opacity"
-                  min={0}
-                  max={1}
+                  percent
                   label={COPY.opacity}
                   value={node.opacity}
-                  step={0.05}
                   onChange={(opacity) => onChange(node.id, { opacity })}
                 />
               </Field>

@@ -91,24 +91,29 @@ export function NumberField({
   label,
   value,
   step = 1,
-  min,
-  max,
+  percent = false,
+  min = percent ? 0 : undefined,
+  max = percent ? 100 : undefined,
   readOnlyHint,
   onChange,
   ...rest
 }: Omit<InputProps, "min" | "max" | "step"> & {
   label: string;
   value: number;
+  /** In shown units, as are min and max. */
   step?: number;
   min?: number;
   max?: number;
+  /** The value is 0–1 and the field shows it as 0–100 (the default range). */
+  percent?: boolean;
   /** Shown as a read-only field with this tooltip. */
   readOnlyHint?: string;
   onChange: (value: number) => void;
 }) {
   const report = useContext(ReportContext);
-  const { draft, type, end, drop } = useDraft(onChange);
-  const shown = Number.isFinite(value) ? value : 0;
+  const commitShown = (next: number) => onChange(percent ? next / 100 : next);
+  const { draft, type, end, drop } = useDraft(commitShown);
+  const shown = !Number.isFinite(value) ? 0 : percent ? Number((value * 100).toPrecision(12)) : value;
   const inRange = (next: number) => (min === undefined || next >= min) && (max === undefined || next <= max);
   const send = (next: number) => {
     const to = end();
@@ -131,7 +136,7 @@ export function NumberField({
     }
   };
   const input = useRef<HTMLInputElement>(null);
-  useLabelScrub(input, readOnlyHint === undefined && !rest.disabled, { value: shown, step, min, max, send: onChange });
+  useLabelScrub(input, readOnlyHint === undefined && !rest.disabled, { value: shown, step, min, max, send: commitShown });
   return (
     <input
       {...rest}
