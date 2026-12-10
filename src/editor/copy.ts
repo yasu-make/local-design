@@ -17,6 +17,7 @@ export const COPY = {
         ? `${label} must be ${min} or more.`
         : `${label} must be ${max} or less.`,
   saveFailed: "Save failed. Try again.",
+  choosingLocation: "Choosing where to save…",
   exported: (outPath: string) => `Exported: ${outPath}`,
   exportFailed: "Export failed.",
   warnings: {

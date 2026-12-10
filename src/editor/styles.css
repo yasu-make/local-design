@@ -655,6 +655,12 @@ html[data-editor-cursor] * {
   font-variant-numeric: tabular-nums;
 }
 
+.export-sidebar-status {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+}
+
 .export-sidebar-field {
   display: grid;
   gap: 4px;
@@ -1055,6 +1061,18 @@ html[data-editor-cursor] * {
   width: min(440px, 92vw);
   max-height: 92vh;
   overflow: auto;
+}
+
+/* Location and the buttons stay in view when the previews make the dialog taller than the window. */
+.export-footer {
+  position: sticky;
+  bottom: calc(-1 * var(--space-4));
+  margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-4));
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  display: grid;
+  gap: var(--space-3);
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border);
 }
 
 .export-preview-block {

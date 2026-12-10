@@ -72,6 +72,7 @@ export function ExportDialog({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewMeta, setPreviewMeta] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [choosing, setChoosing] = useState(false);
 
   const hasSelection = selectedIds.length > 0;
   const batch = target === "all";
@@ -177,6 +178,7 @@ export function ExportDialog({
 
   const choose = async () => {
     setInlineError(null);
+    setChoosing(true);
     try {
       const result = batch
         ? await chooseExportFolder({ path: filePath })
@@ -193,6 +195,8 @@ export function ExportDialog({
       setDisplayPath(result.displayPath);
     } catch (error) {
       setInlineError(error instanceof Error ? error.message : COPY.exportFailed);
+    } finally {
+      setChoosing(false);
     }
   };
 
@@ -394,48 +398,55 @@ export function ExportDialog({
         </div>
         <ReviewPreview filePath={filePath} frame={frame} />
         <FrameWarnings warnings={warnings} onSelect={onSelectWarning} testId="export-warnings" />
-        {support && !dialogOk ? (
-          <p className="export-inline-error" data-testid="export-need-dialog">
-            {COPY.needDialog}
-          </p>
-        ) : (
-          <div className="export-location-row">
-            <span>{COPY.location}</span>
-            <div className="export-location" data-testid="export-location">
-              {displayPath ?? COPY.notChosen}
+        <div className="export-footer">
+          {support && !dialogOk ? (
+            <p className="export-inline-error" data-testid="export-need-dialog">
+              {COPY.needDialog}
+            </p>
+          ) : (
+            <div className="export-location-row">
+              <span>{COPY.location}</span>
+              <div className="export-location" data-testid="export-location">
+                {choosing ? COPY.choosingLocation : (displayPath ?? COPY.notChosen)}
+              </div>
+              <button
+                type="button"
+                data-testid="export-choose"
+                onClick={() => void choose()}
+                disabled={!support || choosing}
+              >
+                {batch ? COPY.chooseFolder : COPY.saveAs}
+              </button>
             </div>
-            <button type="button" data-testid="export-choose" onClick={() => void choose()} disabled={!support}>
-              {batch ? COPY.chooseFolder : COPY.saveAs}
+          )}
+          {inlineError ? (
+            <p className="export-inline-error" data-testid="export-inline-error">
+              {inlineError}
+            </p>
+          ) : null}
+          {existingFiles ? (
+            <ExportReplacePrompt
+              files={existingFiles}
+              onCancel={() => setExistingFiles(null)}
+              onReplace={() => {
+                setExistingFiles(null);
+                void runExport(true);
+              }}
+            />
+          ) : null}
+          <div className="modal-actions">
+            <button type="button" onClick={onClose}>
+              {COPY.cancel}
+            </button>
+            <button
+              type="submit"
+              className="primary"
+              data-testid="export-confirm"
+              disabled={!handle || Boolean(sizeError) || !dialogOk || busy}
+            >
+              {COPY.export}
             </button>
           </div>
-        )}
-        {inlineError ? (
-          <p className="export-inline-error" data-testid="export-inline-error">
-            {inlineError}
-          </p>
-        ) : null}
-        {existingFiles ? (
-          <ExportReplacePrompt
-            files={existingFiles}
-            onCancel={() => setExistingFiles(null)}
-            onReplace={() => {
-              setExistingFiles(null);
-              void runExport(true);
-            }}
-          />
-        ) : null}
-        <div className="modal-actions">
-          <button type="button" onClick={onClose}>
-            {COPY.cancel}
-          </button>
-          <button
-            type="submit"
-            className="primary"
-            data-testid="export-confirm"
-            disabled={!handle || Boolean(sizeError) || !dialogOk || busy}
-          >
-            {COPY.export}
-          </button>
         </div>
       </form>
     </div>

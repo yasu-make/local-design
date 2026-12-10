@@ -28,6 +28,7 @@ export function ExportSection({ filePath, frame, selectedIds, onExported, onErro
   const [sizeError, setSizeError] = useState<string | null>(null);
   const [existing, setExisting] = useState<{ files: string[]; handle: string; displayPath: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [choosing, setChoosing] = useState(false);
 
   const nodeIds = selectedIds.length > 0 ? selectedIds : undefined;
   const targetLabel = nodeIds
@@ -79,6 +80,8 @@ export function ExportSection({ filePath, frame, selectedIds, onExported, onErro
   const run = async (overwrite: boolean, handle?: string, displayPath?: string) => {
     if (!dialogOk || sizeError) return;
     setBusy(true);
+    // The native save dialog can open behind the browser, so say what the app is waiting for.
+    setChoosing(!handle);
     try {
       const result = await runSingleExport({
         path: filePath,
@@ -90,6 +93,7 @@ export function ExportSection({ filePath, frame, selectedIds, onExported, onErro
         overwrite,
         handle,
         displayPath,
+        onChosen: () => setChoosing(false),
       });
       if (result.status === "exported") {
         setExisting(null);
@@ -108,6 +112,7 @@ export function ExportSection({ filePath, frame, selectedIds, onExported, onErro
       onError(error instanceof Error ? error.message : COPY.exportFailed);
     } finally {
       setBusy(false);
+      setChoosing(false);
     }
   };
 
@@ -154,6 +159,11 @@ export function ExportSection({ filePath, frame, selectedIds, onExported, onErro
           onCancel={() => setExisting(null)}
           onReplace={() => void run(true, existing.handle, existing.displayPath)}
         />
+      ) : null}
+      {choosing ? (
+        <p className="export-sidebar-status" data-testid="export-sidebar-status" aria-live="polite">
+          {COPY.choosingLocation}
+        </p>
       ) : null}
       <button
         type="button"
