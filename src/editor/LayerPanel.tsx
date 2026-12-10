@@ -335,9 +335,13 @@ function LayerList(props: LayerHandlers & { nodes: DesignNode[]; depth: number }
                 aria-label={COPY.layerName}
                 onCommit={(name) => props.onRename(node.id, name)}
                 onFocus={() => props.onSelect(node.id, false)}
+                // Shift+click selects like the rest of the row, so it must not focus (and rename) the name.
+                onMouseDown={(event) => {
+                  if (event.shiftKey) event.preventDefault();
+                }}
                 onClick={(event) => {
                   event.stopPropagation();
-                  props.onSelect(node.id, false);
+                  props.onSelect(node.id, event.shiftKey);
                 }}
               />
               <button

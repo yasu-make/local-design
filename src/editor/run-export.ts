@@ -15,6 +15,8 @@ export interface SingleExportRequest {
   overwrite?: boolean;
   handle?: string;
   displayPath?: string;
+  /** Called when the save dialog has closed with a file, before the export runs. */
+  onChosen?: () => void;
 }
 
 export type SingleExportResult =
@@ -32,6 +34,7 @@ export async function runSingleExport(request: SingleExportRequest): Promise<Sin
     handle = chosen.handle;
     displayPath = chosen.displayPath;
   }
+  request.onChosen?.();
   try {
     const result = await exportViaApi(request.kind, {
       path: request.path,

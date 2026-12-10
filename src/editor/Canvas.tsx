@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { ancestorTransformAttr, isTextCorner, nodeTransformAttr } from "../core/document";
 import { DEFAULT_LINE_HEIGHT, textLines, textMetricsOrEstimate } from "../core/text-layout";
-import { nodeFrameMatrix } from "../core/transform";
+import { apply, applyLinear, nodeFrameMatrix } from "../core/transform";
 import { SAFE_AREA_INSET } from "../core/safe-area";
 import type { DesignNode, Frame, TextNode } from "../core/types";
 import { frameInnerSvg } from "../core/svg";
@@ -154,38 +154,50 @@ export function Canvas({
             />
           ) : null}
           {selected.map(({ node, ancestors }) => {
-            const wrap = [ancestorTransformAttr(ancestors), nodeTransformAttr(node)].filter(Boolean).join(" ");
+            // Drawn in frame space, so a scaled node or group does not scale its handles.
+            const m = nodeFrameMatrix(node, ancestors);
+            const at = (fx: number, fy: number) => apply(m, fx * node.width, fy * node.height);
+            const angle = (Math.atan2(m.b, m.a) * 180) / Math.PI;
             const handleSize = 7 / zoom;
+            const top = at(0.5, 0);
+            // Above the top edge, along the node's own up direction.
+            const down = applyLinear(m, 0, 1);
+            const downLength = Math.hypot(down.x, down.y) || 1;
+            const rotateHandle = {
+              x: top.x - (down.x / downLength) * (22 / zoom),
+              y: top.y - (down.y / downLength) * (22 / zoom),
+            };
             return (
-              <g key={node.id} transform={wrap || undefined}>
-                <rect
-                  x={0}
-                  y={0}
-                  width={node.width}
-                  height={node.height}
+              <g key={node.id}>
+                <polygon
+                  points={[at(0, 0), at(1, 0), at(1, 1), at(0, 1)].map((p) => `${p.x},${p.y}`).join(" ")}
                   fill="none"
                   stroke="var(--accent)"
                   strokeWidth={1 / zoom}
                 />
-                {handles(node).map((handle) => (
-                  <rect
-                    key={handle.id}
-                    data-handle={handle.id}
-                    data-node-id={node.id}
-                    className="handle"
-                    x={handle.x - handleSize / 2}
-                    y={handle.y - handleSize / 2}
-                    width={handleSize}
-                    height={handleSize}
-                    rx={1 / zoom}
-                  />
-                ))}
+                {handles(node).map((handle) => {
+                  const p = at(handle.fx, handle.fy);
+                  return (
+                    <rect
+                      key={handle.id}
+                      data-handle={handle.id}
+                      data-node-id={node.id}
+                      className="handle"
+                      x={p.x - handleSize / 2}
+                      y={p.y - handleSize / 2}
+                      width={handleSize}
+                      height={handleSize}
+                      rx={1 / zoom}
+                      transform={angle ? `rotate(${angle} ${p.x} ${p.y})` : undefined}
+                    />
+                  );
+                })}
                 <circle
                   className="rotate-handle"
                   data-handle="rotate"
                   data-node-id={node.id}
-                  cx={node.width / 2}
-                  cy={-22 / zoom}
+                  cx={rotateHandle.x}
+                  cy={rotateHandle.y}
                   r={4.5 / zoom}
                 />
               </g>
@@ -271,7 +283,7 @@ function handles(node: DesignNode) {
   const ids = node.type === "text" ? RESIZE_HANDLE_IDS.filter(isTextCorner) : RESIZE_HANDLE_IDS;
   return ids.map((id) => {
     const [fx, fy] = HANDLE_FRACTION[id];
-    return { id, x: fx * node.width, y: fy * node.height };
+    return { id, fx, fy };
   });
 }
 
