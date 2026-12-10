@@ -23,6 +23,7 @@ import {
   nodeInFrameSpace,
   renameNode,
   reorderNode,
+  resizeFromHandle,
   isTextCorner,
   scaleTextFromCorner,
   reorderNodes,
@@ -108,6 +109,40 @@ const ALIGN_ACTIONS: Partial<Record<ContextMenuActionId, AlignTo>> = {
 /** What a move, resize, rotate or text-scale drag can change; a drag that changes none adds no undo step. */
 const DRAG_FIELDS = ["x", "y", "width", "height", "rotation", "fontSize"] as const;
 
+const NUDGE_KEYS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 8;
+/** Provisional (仮): how far Cmd+= and Cmd+- zoom. */
+const ZOOM_STEP = 1.25;
+/** Space left around the frame by Shift+1. */
+const FIT_MARGIN = 40;
+/** Ctrl+wheel zooms in proportion to deltaY (small pinch steps), up to 10% a step (a mouse wheel notch). */
+const WHEEL_ZOOM_PER_DELTA = 0.01;
+const WHEEL_ZOOM_MAX = Math.log(1.1);
+
+type View = { zoom: number; pan: Point };
+
+const viewportRect = (frameSurface: HTMLElement | null) => frameSurface?.closest(".viewport")?.getBoundingClientRect();
+
+const clampZoom = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+
+/** Zoom to `zoom` (clamped) keeping `pointer`, in viewport pixels, over the same spot. */
+function zoomAround(view: View, zoom: number, pointer: Point): View {
+  const nextZoom = clampZoom(zoom);
+  if (nextZoom === view.zoom) return view;
+  const ratio = nextZoom / view.zoom;
+  return {
+    zoom: nextZoom,
+    pan: { x: pointer.x - (pointer.x - view.pan.x) * ratio, y: pointer.y - (pointer.y - view.pan.y) * ratio },
+  };
+}
+
 const ALIGN_KEYS: Record<string, ContextMenuActionId> = {
   KeyA: "alignLeft",
   KeyH: "alignCenter",
@@ -139,7 +174,6 @@ type Interaction =
       type: "resize";
       handle: string;
       start: Point;
-      origin: { x: number; y: number; width: number; height: number };
       id: string;
       base: DesignDocument;
     }
@@ -669,6 +703,26 @@ export function App() {
     return unlockDocumentCursor;
   }, [activeInteraction, cursor]);
 
+  /** Zoom keeping the middle of the canvas in place. */
+  const zoomCanvas = useCallback((zoomOf: (zoom: number) => number) => {
+    const rect = viewportRect(frameEl.current);
+    if (!rect) return;
+    setView((prev) => zoomAround(prev, zoomOf(prev.zoom), { x: rect.width / 2, y: rect.height / 2 }));
+  }, []);
+
+  /** Fit the frame in the canvas. */
+  const fitFrame = useCallback((target: Frame) => {
+    const rect = viewportRect(frameEl.current);
+    if (!rect) return;
+    const nextZoom = clampZoom(
+      Math.min((rect.width - 2 * FIT_MARGIN) / target.width, (rect.height - 2 * FIT_MARGIN) / target.height),
+    );
+    setView({
+      zoom: nextZoom,
+      pan: { x: (rect.width - target.width * nextZoom) / 2, y: (rect.height - target.height * nextZoom) / 2 },
+    });
+  }, []);
+
   const applyToolShortcut = useCallback((event: KeyboardEvent) => {
     if (document.querySelector(".modal-backdrop") || isEditableField(event.target)) return;
     const meta = event.metaKey || event.ctrlKey;
@@ -676,6 +730,9 @@ export function App() {
     const currentHistory = historyRef.current;
     const selected = selectedRef.current;
     const points = pathRef.current;
+    const activeFrame = current
+      ? ((selectedFrameIdRef.current ? findFrame(current, selectedFrameIdRef.current) : undefined) ?? firstFrame(current))
+      : undefined;
     if (meta && event.key.toLowerCase() === "s") {
       event.preventDefault();
       void save();
@@ -705,12 +762,46 @@ export function App() {
       void runDocumentDialog("open");
       return;
     }
-    if (meta && event.key.toLowerCase() === "z") {
+    // Redo is Cmd+Shift+Z, or Ctrl+Y as on Windows.
+    if (meta && (event.key.toLowerCase() === "z" || event.key.toLowerCase() === "y")) {
       event.preventDefault();
       if (!currentHistory) return;
-      const next = event.shiftKey ? currentHistory.redo() : currentHistory.undo();
+      const next = event.shiftKey || event.key.toLowerCase() === "y" ? currentHistory.redo() : currentHistory.undo();
       setDoc(cloneDocument(next));
       setDirty(true);
+      return;
+    }
+    if (meta && event.key.toLowerCase() === "a") {
+      event.preventDefault();
+      const selectable = activeFrame?.children.filter((node) => node.visible && !node.locked) ?? [];
+      setSelectedIds(selectable.map((node) => node.id));
+      return;
+    }
+    // Figma's zoom keys. event.key covers layouts where "=" and "+" sit elsewhere (JIS); event.code covers Shift
+    // changing event.key ("!", ")").
+    const zoomIn = event.key === "=" || event.key === "+" || event.code === "Equal";
+    if (meta && (zoomIn || event.key === "-" || event.code === "Minus")) {
+      event.preventDefault();
+      zoomCanvas((zoom) => (zoomIn ? zoom * ZOOM_STEP : zoom / ZOOM_STEP));
+      return;
+    }
+    if (event.shiftKey && !meta && !event.altKey && (event.code === "Digit0" || event.code === "Digit1")) {
+      event.preventDefault();
+      if (event.code === "Digit0") zoomCanvas(() => 1);
+      else if (activeFrame) fitFrame(activeFrame);
+      return;
+    }
+    const nudge = meta || event.altKey ? undefined : NUDGE_KEYS[event.key];
+    if (nudge && current && selected.length > 0) {
+      event.preventDefault();
+      const step = event.shiftKey ? 10 : 1;
+      const patches = selected.flatMap((id) => {
+        const location = findNodeLocation(current, id);
+        if (!location || location.node.locked) return [];
+        const local = frameDeltaToLocal(nudge[0] * step, nudge[1] * step, location.ancestors);
+        return [{ id, patch: { x: location.node.x + local.x, y: location.node.y + local.y } }];
+      });
+      if (patches.length > 0) commit(updateNodes(current, patches));
       return;
     }
     if (meta && event.key.toLowerCase() === "d") {
@@ -734,10 +825,7 @@ export function App() {
       commit(deleteNodes(current, selected));
       setSelectedIds([]);
     }
-    if (event.key === "Enter" && points.length >= 2 && current) {
-      const activeFrame =
-        (selectedFrameIdRef.current ? findFrame(current, selectedFrameIdRef.current) : undefined) ??
-        firstFrame(current);
+    if (event.key === "Enter" && points.length >= 2 && current && activeFrame) {
       const built = buildPath(current, points, activeFrame.id);
       commit(built.document);
       setSelectedIds(built.nodes.map((node) => node.id));
@@ -745,6 +833,8 @@ export function App() {
       setTool("select");
     }
     if (event.key === "Escape") {
+      // Escape ends a path or a text edit first, then clears the selection.
+      if (points.length === 0 && !editingTextRef.current) setSelectedIds([]);
       setPathVertices([]);
       commitTextEditRef.current();
       setTool("select");
@@ -752,7 +842,7 @@ export function App() {
     const map: Record<string, Tool> = { v: "select", r: "rect", o: "ellipse", l: "line", p: "path", t: "text" };
     const nextTool = map[event.key.toLowerCase()];
     if (nextTool && !meta) setTool(nextTool);
-  }, [runDocumentDialog, save]);
+  }, [fitFrame, runDocumentDialog, save, zoomCanvas]);
 
   useEffect(() => {
     const up = (event: KeyboardEvent) => {
@@ -816,7 +906,6 @@ export function App() {
           type: "resize",
           handle: handleId,
           start: point,
-          origin: { x: node.x, y: node.y, width: node.width, height: node.height },
           id,
           base: doc,
         },
@@ -866,7 +955,11 @@ export function App() {
     if (id) {
       const node = findNode(doc, id);
       if (node?.locked) return;
-      const nextIds = event.shiftKey ? Array.from(new Set([...selectedIds, id])) : [id];
+      if (event.shiftKey && selectedIds.includes(id)) {
+        setSelectedIds(selectedIds.filter((selectedId) => selectedId !== id));
+        return;
+      }
+      const nextIds = event.shiftKey ? [...selectedIds, id] : [id];
       setSelectedIds(nextIds);
       const origins = nextIds.flatMap((nodeId) => {
         const loc = findNodeLocation(doc, nodeId);
@@ -954,26 +1047,7 @@ export function App() {
         if (isTextCorner(current.handle)) setDoc(scaleTextFromCorner(current.base, current.id, current.handle, dx, dy));
         return;
       }
-      let { x, y, width, height } = current.origin;
-      if (current.handle.includes("w")) {
-        x += dx;
-        width -= dx;
-      }
-      if (current.handle.includes("e")) width += dx;
-      if (current.handle.includes("n")) {
-        y += dy;
-        height -= dy;
-      }
-      if (current.handle.includes("s")) height += dy;
-      if (width < 1) {
-        x += width - 1;
-        width = 1;
-      }
-      if (height < 1) {
-        y += height - 1;
-        height = 1;
-      }
-      setDoc(updateNodes(current.base, [{ id: current.id, patch: { x, y, width, height } }]));
+      setDoc(resizeFromHandle(current.base, current.id, current.handle, dx, dy));
       return;
     }
     if (current.type === "rotate") {
@@ -1034,18 +1108,8 @@ export function App() {
       if (!viewport) return;
       const rect = viewport.getBoundingClientRect();
       const pointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-      setView((prev) => {
-        const nextZoom = Math.min(8, Math.max(0.1, prev.zoom * (event.deltaY > 0 ? 0.9 : 1.1)));
-        if (nextZoom === prev.zoom) return prev;
-        const ratio = nextZoom / prev.zoom;
-        return {
-          zoom: nextZoom,
-          pan: {
-            x: pointer.x - (pointer.x - prev.pan.x) * ratio,
-            y: pointer.y - (pointer.y - prev.pan.y) * ratio,
-          },
-        };
-      });
+      const step = Math.max(-WHEEL_ZOOM_MAX, Math.min(WHEEL_ZOOM_MAX, -event.deltaY * WHEEL_ZOOM_PER_DELTA));
+      setView((prev) => zoomAround(prev, prev.zoom * Math.exp(step), pointer));
       return;
     }
     setView((prev) => ({
@@ -1161,7 +1225,11 @@ export function App() {
                 setSelectedFrameId(id);
                 setSelectedIds([]);
               }}
-              onSelect={(id, additive) => setSelectedIds((prev) => (additive ? Array.from(new Set([...prev, id])) : [id]))}
+              onSelect={(id, additive) =>
+                setSelectedIds((prev) =>
+                  !additive ? [id] : prev.includes(id) ? prev.filter((selectedId) => selectedId !== id) : [...prev, id],
+                )
+              }
               onRename={(id, name) => commitOrReport(() => renameNode(doc, id, name))}
               onToggleVisible={(id) => {
                 const node = findNode(doc, id);
