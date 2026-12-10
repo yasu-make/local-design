@@ -1,6 +1,7 @@
 import type { LinearGradient, NoisePaint, Paint, PatternPaint, RadialGradient } from "../core/types";
 import { isLinearGradient, isNoisePaint, isPatternPaint, isRadialGradient, isSolidPaint, paintBaseColor } from "../core/paint";
 import { COPY } from "./copy";
+import { NumberField, TextField } from "./fields";
 
 interface Props {
   id: string;
@@ -88,11 +89,11 @@ export function PaintField({ id, testId, value, onChange }: Props) {
           <div className="prop-grid">
             <label className="field labeled">
               <span>{COPY.angle}</span>
-              <input
+              <NumberField
                 data-testid={`${testId}-angle`}
-                type="number"
+                label={COPY.angle}
                 value={value.angle ?? 0}
-                onChange={(event) => onChange({ ...value, angle: Number(event.target.value) })}
+                onChange={(angle) => onChange({ ...value, angle })}
               />
             </label>
           </div>
@@ -116,21 +117,22 @@ export function PaintField({ id, testId, value, onChange }: Props) {
             </label>
             <label className="field labeled">
               <span>{COPY.size}</span>
-              <input
+              <NumberField
                 data-testid={`${testId}-pattern-size`}
-                type="number"
+                label={COPY.size}
                 min={1}
+                max={2000}
                 value={value.size ?? 12}
-                onChange={(event) => onChange({ ...value, size: Math.max(1, Number(event.target.value)) })}
+                onChange={(size) => onChange({ ...value, size })}
               />
             </label>
             <label className="field labeled">
               <span>{COPY.angle}</span>
-              <input
+              <NumberField
                 data-testid={`${testId}-pattern-angle`}
-                type="number"
+                label={COPY.angle}
                 value={value.angle ?? 45}
-                onChange={(event) => onChange({ ...value, angle: Number(event.target.value) })}
+                onChange={(angle) => onChange({ ...value, angle })}
               />
             </label>
           </div>
@@ -149,25 +151,26 @@ export function PaintField({ id, testId, value, onChange }: Props) {
           <div className="prop-grid">
             <label className="field labeled">
               <span>{COPY.noiseAmount}</span>
-              <input
+              <NumberField
                 data-testid={`${testId}-noise-amount`}
-                type="number"
+                label={COPY.noiseAmount}
                 step={0.05}
                 min={0}
                 max={1}
                 value={value.amount ?? 0.35}
-                onChange={(event) => onChange({ ...value, amount: Math.min(1, Math.max(0, Number(event.target.value))) })}
+                onChange={(amount) => onChange({ ...value, amount })}
               />
             </label>
             <label className="field labeled">
               <span>{COPY.noiseScale}</span>
-              <input
+              <NumberField
                 data-testid={`${testId}-noise-scale`}
-                type="number"
+                label={COPY.noiseScale}
                 step={0.5}
                 min={0.5}
+                max={500}
                 value={value.scale ?? 2}
-                onChange={(event) => onChange({ ...value, scale: Math.max(0.5, Number(event.target.value)) })}
+                onChange={(scale) => onChange({ ...value, scale })}
               />
             </label>
           </div>
@@ -178,32 +181,33 @@ export function PaintField({ id, testId, value, onChange }: Props) {
           <div className="prop-grid">
             <label className="field labeled">
               <span>{COPY.centerX}</span>
-              <input
+              <NumberField
                 data-testid={`${testId}-cx`}
-                type="number"
+                label={COPY.centerX}
                 step={0.05}
                 value={value.cx ?? 0.5}
-                onChange={(event) => onChange({ ...value, cx: Number(event.target.value) })}
+                onChange={(cx) => onChange({ ...value, cx })}
               />
             </label>
             <label className="field labeled">
               <span>{COPY.centerY}</span>
-              <input
+              <NumberField
                 data-testid={`${testId}-cy`}
-                type="number"
+                label={COPY.centerY}
                 step={0.05}
                 value={value.cy ?? 0.5}
-                onChange={(event) => onChange({ ...value, cy: Number(event.target.value) })}
+                onChange={(cy) => onChange({ ...value, cy })}
               />
             </label>
             <label className="field labeled wide">
               <span>{COPY.radius}</span>
-              <input
+              <NumberField
                 data-testid={`${testId}-r`}
-                type="number"
+                label={COPY.radius}
                 step={0.05}
+                min={0}
                 value={value.r ?? 0.5}
-                onChange={(event) => onChange({ ...value, r: Number(event.target.value) })}
+                onChange={(r) => onChange({ ...value, r })}
               />
             </label>
           </div>
@@ -227,17 +231,14 @@ function StopsEditor({
     <div className="prop-stack">
       {stops.map((stop, index) => (
         <div key={index} className="stop-row">
-          <input
-            type="number"
+          <NumberField
+            label={COPY.stopOffset}
             step={0.05}
             min={0}
             max={1}
             data-testid={`${testId}-stop-offset-${index}`}
             value={stop.offset}
-            onChange={(event) => {
-              const next = stops.map((item, i) => (i === index ? { ...item, offset: Number(event.target.value) } : item));
-              onChange(next);
-            }}
+            onChange={(offset) => onChange(stops.map((item, i) => (i === index ? { ...item, offset } : item)))}
           />
           <ColorRow
             id={`${testId}-stop-${index}`}
@@ -286,12 +287,12 @@ export function ColorRow({
         value={hex.length === 4 ? `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}` : hex}
         onChange={(event) => onChange(event.target.value)}
       />
-      <input
+      <TextField
         id={id}
         data-testid={testId}
         value={value ?? ""}
         placeholder={COPY.none}
-        onChange={(event) => onChange(event.target.value.trim() === "" ? null : event.target.value)}
+        onCommit={(text) => onChange(text.trim() === "" ? null : text.trim())}
       />
     </span>
   );

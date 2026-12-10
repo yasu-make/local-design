@@ -61,6 +61,8 @@ test("dirty editor shows a conflict on external edit and reload restores the fil
   await page.getByTestId("frame-name").click();
   await page.getByTestId("frame-name").press("End");
   await page.keyboard.type(" editing");
+  // Enter commits the name and keeps focus, so autosave waits.
+  await page.keyboard.press("Enter");
   await expect(page.getByTestId("status-text")).toHaveText("Unsaved");
   await expect(page.getByTestId("frame-name")).toHaveValue(/ editing/);
 

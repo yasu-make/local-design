@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { DEFAULTS } from "../constants";
 import type { DesignNode, Frame, Outline, Paint } from "../core/types";
@@ -7,6 +7,7 @@ import { ColorRow, PaintField } from "./PaintField";
 import { AdjustField } from "./AdjustField";
 import { EffectsField } from "./EffectsField";
 import { ExportSection } from "./ExportSection";
+import { NumberField, TextField } from "./fields";
 
 export type VectorizePanelOptions = {
   colors: number;
@@ -77,15 +78,16 @@ export function PropertyPanel({
           <Section title={COPY.position}>
             <div className="prop-grid">
               <Field label={COPY.x} htmlFor="prop-x">
-                <Num id="prop-x" testId="prop-x" label={COPY.x} value={node.x} onChange={(x) => onChange(node.id, { x })} />
+                <NumberField id="prop-x" data-testid="prop-x" label={COPY.x} value={node.x} onChange={(x) => onChange(node.id, { x })} />
               </Field>
               <Field label={COPY.y} htmlFor="prop-y">
-                <Num id="prop-y" testId="prop-y" label={COPY.y} value={node.y} onChange={(y) => onChange(node.id, { y })} />
+                <NumberField id="prop-y" data-testid="prop-y" label={COPY.y} value={node.y} onChange={(y) => onChange(node.id, { y })} />
               </Field>
               <Field label={COPY.width} htmlFor="prop-w">
-                <Num
+                <NumberField
                   id="prop-w"
-                  testId="prop-w"
+                  data-testid="prop-w"
+                  min={0}
                   label={COPY.widthFull}
                   value={node.width}
                   readOnlyHint={node.type === "text" ? COPY.textSizeFromFont : undefined}
@@ -93,9 +95,10 @@ export function PropertyPanel({
                 />
               </Field>
               <Field label={COPY.height} htmlFor="prop-h">
-                <Num
+                <NumberField
                   id="prop-h"
-                  testId="prop-h"
+                  data-testid="prop-h"
+                  min={0}
                   label={COPY.heightFull}
                   value={node.height}
                   readOnlyHint={node.type === "text" ? COPY.textSizeFromFont : undefined}
@@ -103,18 +106,18 @@ export function PropertyPanel({
                 />
               </Field>
               <Field label="°" htmlFor="prop-rot">
-                <Num
+                <NumberField
                   id="prop-rot"
-                  testId="prop-rotation"
+                  data-testid="prop-rotation"
                   label={COPY.rotation}
                   value={node.rotation}
                   onChange={(rotation) => onChange(node.id, { rotation })}
                 />
               </Field>
               <Field label={COPY.scaleX} htmlFor="prop-sx">
-                <Num
+                <NumberField
                   id="prop-sx"
-                  testId="prop-scale-x"
+                  data-testid="prop-scale-x"
                   label={COPY.scaleX}
                   value={node.scaleX ?? 1}
                   step={0.05}
@@ -122,9 +125,9 @@ export function PropertyPanel({
                 />
               </Field>
               <Field label={COPY.scaleY} htmlFor="prop-sy">
-                <Num
+                <NumberField
                   id="prop-sy"
-                  testId="prop-scale-y"
+                  data-testid="prop-scale-y"
                   label={COPY.scaleY}
                   value={node.scaleY ?? 1}
                   step={0.05}
@@ -136,9 +139,11 @@ export function PropertyPanel({
           <Section title={COPY.appearance}>
             <div className="prop-grid">
               <Field label="%" htmlFor="prop-op" wide>
-                <Num
+                <NumberField
                   id="prop-op"
-                  testId="prop-opacity"
+                  data-testid="prop-opacity"
+                  min={0}
+                  max={1}
                   label={COPY.opacity}
                   value={node.opacity}
                   step={0.05}
@@ -193,9 +198,10 @@ export function PropertyPanel({
               />
               <div className="prop-grid">
                 <Field label={COPY.strokeWidth} htmlFor="prop-sw" wide>
-                  <Num
+                  <NumberField
                     id="prop-sw"
-                    testId="prop-stroke-width"
+                    data-testid="prop-stroke-width"
+                    min={0}
                     label={COPY.strokeWidth}
                     value={node.strokeWidth}
                     onChange={(strokeWidth) => onChange(node.id, { strokeWidth })}
@@ -265,9 +271,10 @@ export function PropertyPanel({
                     value={node.outline.stroke}
                     onChange={(stroke) => onChange(node.id, { outline: { ...node.outline, stroke } })}
                   />
-                  <Num
+                  <NumberField
                     id="prop-outline-w"
-                    testId="prop-outline-width"
+                    data-testid="prop-outline-width"
+                    min={0}
                     label={COPY.strokeWidth}
                     value={node.outline.strokeWidth}
                     onChange={(strokeWidth) => onChange(node.id, { outline: { ...node.outline, strokeWidth } })}
@@ -284,9 +291,10 @@ export function PropertyPanel({
                     {COPY.outlineDetail}
                   </label>
                   {node.outline.detail ? (
-                    <Num
+                    <NumberField
                       id="prop-outline-dw"
-                      testId="prop-outline-detail-width"
+                      data-testid="prop-outline-detail-width"
+                      min={0}
                       label={COPY.outlineDetailWidth}
                       value={node.outline.detailWidth ?? Math.max(1.5, node.outline.strokeWidth / 3)}
                       onChange={(detailWidth) => onChange(node.id, { outline: { ...node.outline, detailWidth } })}
@@ -434,9 +442,10 @@ export function PropertyPanel({
                   </select>
                 </Field>
                 <Field label={COPY.radius} htmlFor="prop-img-r">
-                  <Num
+                  <NumberField
                     id="prop-img-r"
-                    testId="prop-image-radius"
+                    data-testid="prop-image-radius"
+                    min={0}
                     label={COPY.radius}
                     value={node.cornerRadius ?? 0}
                     onChange={(cornerRadius) => onChange(node.id, { cornerRadius })}
@@ -449,9 +458,10 @@ export function PropertyPanel({
             <Section title={COPY.corners}>
               <div className="prop-grid">
                 <Field label={COPY.radius} htmlFor="prop-r" wide>
-                  <Num
+                  <NumberField
                     id="prop-r"
-                    testId="prop-radius"
+                    data-testid="prop-radius"
+                    min={0}
                     label={COPY.radius}
                     value={node.cornerRadius}
                     onChange={(cornerRadius) => onChange(node.id, { cornerRadius })}
@@ -464,18 +474,19 @@ export function PropertyPanel({
             <Section title={COPY.text}>
               <div className="prop-stack">
                 <Field label={COPY.font} htmlFor="prop-font" wide>
-                  <input
+                  <TextField
                     id="prop-font"
                     data-testid="prop-font"
+                    required
                     value={node.fontFamily}
-                    onChange={(event) => onChange(node.id, { fontFamily: event.target.value })}
+                    onCommit={(fontFamily) => onChange(node.id, { fontFamily })}
                   />
                 </Field>
                 <div className="prop-grid">
                   <Field label={COPY.size} htmlFor="prop-fs">
-                    <Num
+                    <NumberField
                       id="prop-fs"
-                      testId="prop-font-size"
+                      data-testid="prop-font-size"
                       label={COPY.size}
                       value={node.fontSize}
                       min={DEFAULTS.textFontSizeRange.min}
@@ -484,9 +495,11 @@ export function PropertyPanel({
                     />
                   </Field>
                   <Field label={COPY.weight} htmlFor="prop-fw">
-                    <Num
+                    <NumberField
                       id="prop-fw"
-                      testId="prop-font-weight"
+                      data-testid="prop-font-weight"
+                      min={1}
+                      max={1000}
                       label={COPY.weight}
                       value={node.fontWeight}
                       onChange={(fontWeight) => onChange(node.id, { fontWeight })}
@@ -495,18 +508,18 @@ export function PropertyPanel({
                 </div>
                 <div className="prop-grid">
                   <Field label={COPY.letterSpacing} htmlFor="prop-ls">
-                    <Num
+                    <NumberField
                       id="prop-ls"
-                      testId="prop-letter-spacing"
+                      data-testid="prop-letter-spacing"
                       label={COPY.letterSpacing}
                       value={node.letterSpacing ?? 0}
                       onChange={(letterSpacing) => onChange(node.id, { letterSpacing })}
                     />
                   </Field>
                   <Field label={COPY.lineHeight} htmlFor="prop-lh">
-                    <Num
+                    <NumberField
                       id="prop-lh"
-                      testId="prop-line-height"
+                      data-testid="prop-line-height"
                       label={COPY.lineHeight}
                       step={0.05}
                       min={0.5}
@@ -553,28 +566,31 @@ export function PropertyPanel({
           <Section title={COPY.frame}>
             <div className="prop-stack">
               <Field label={COPY.name} htmlFor="frame-name" wide>
-                <input
+                <TextField
                   id="frame-name"
                   data-testid="frame-name"
                   data-doc-content
+                  required
                   value={frame.name}
-                  onChange={(event) => onFrameChange({ name: event.target.value })}
+                  onCommit={(name) => onFrameChange({ name })}
                 />
               </Field>
               <div className="prop-grid">
                 <Field label={COPY.width} htmlFor="frame-w">
-                  <Num
+                  <NumberField
                     id="frame-w"
-                    testId="frame-width"
+                    data-testid="frame-width"
+                    min={1}
                     label={COPY.widthFull}
                     value={frame.width}
                     onChange={(width) => onFrameChange({ width })}
                   />
                 </Field>
                 <Field label={COPY.height} htmlFor="frame-h">
-                  <Num
+                  <NumberField
                     id="frame-h"
-                    testId="frame-height"
+                    data-testid="frame-height"
+                    min={1}
                     label={COPY.heightFull}
                     value={frame.height}
                     onChange={(height) => onFrameChange({ height })}
@@ -678,84 +694,6 @@ function Slider({
         </span>
       </div>
     </div>
-  );
-}
-
-/**
- * Number field. Typing is a draft until Enter or blur, then commits once; an empty or out-of-range draft
- * goes back to the value. Arrow keys, the wheel and steppers commit each step.
- */
-function Num({
-  id,
-  testId,
-  label,
-  value,
-  step = 1,
-  min,
-  max,
-  readOnlyHint,
-  onChange,
-}: {
-  id: string;
-  testId: string;
-  label: string;
-  value: number;
-  step?: number;
-  min?: number;
-  max?: number;
-  /** Shown as a read-only field with this tooltip. */
-  readOnlyHint?: string;
-  onChange: (value: number) => void;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  // The selection can change (and rerender this field for another node) before blur commits the draft.
-  const draftTarget = useRef(onChange);
-  const shown = Number.isFinite(value) ? value : 0;
-  const inRange = (next: number): number | null =>
-    Number.isFinite(next) && (min === undefined || next >= min) && (max === undefined || next <= max) ? next : null;
-  const parse = (text: string): number | null => inRange(text.trim() === "" ? NaN : Number(text));
-  // A draft goes to the node it was typed for.
-  const send = (next: number | null) => {
-    const target = draft === null ? onChange : draftTarget.current;
-    setDraft(null);
-    if (next !== null && next !== shown) target(next);
-  };
-  const decimals = String(step).split(".")[1]?.length ?? 0;
-  return (
-    <input
-      id={id}
-      data-testid={testId}
-      type="number"
-      step={step}
-      min={min}
-      max={max}
-      aria-label={label}
-      readOnly={readOnlyHint !== undefined}
-      title={readOnlyHint}
-      value={draft ?? shown}
-      onChange={(event) => {
-        // Typing and pasting are InputEvents with an inputType; the wheel and steppers are not.
-        if ((event.nativeEvent as InputEvent).inputType) {
-          if (draft === null) draftTarget.current = onChange;
-          setDraft(event.target.value);
-          return;
-        }
-        send(parse(event.target.value));
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" && draft !== null) send(parse(draft));
-        if (event.key === "Escape") setDraft(null);
-        if ((event.key === "ArrowUp" || event.key === "ArrowDown") && readOnlyHint === undefined) {
-          event.preventDefault();
-          const base = (draft === null ? null : parse(draft)) ?? shown;
-          const next = Number((base + (event.key === "ArrowUp" ? step : -step)).toFixed(decimals));
-          send(inRange(next));
-        }
-      }}
-      onBlur={() => {
-        if (draft !== null) send(parse(draft));
-      }}
-    />
   );
 }
 

@@ -20,6 +20,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { DesignNode, Frame } from "../core/types";
 import { COPY } from "./copy";
+import { TextField } from "./fields";
 import { IconButton } from "./IconButton";
 
 const TYPE_ICONS: Record<DesignNode["type"], LucideIcon> = {
@@ -151,14 +152,15 @@ function FrameSwitcher({
       }}
     >
       {editingId === frame.id ? (
-        <input
+        <TextField
           className="frame-switcher-trigger"
           value={frame.name}
           data-testid={`frame-tab-name-${frame.id}`}
           data-doc-content
+          required
           aria-label={COPY.renameFrame}
           autoFocus
-          onChange={(event) => onRenameFrame(frame.id, event.target.value)}
+          onCommit={(name) => onRenameFrame(frame.id, name)}
           onBlur={() => setEditingId(null)}
           onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === "Escape") {
@@ -324,13 +326,14 @@ function LayerList(props: LayerHandlers & { nodes: DesignNode[]; depth: number }
                 )}
               </button>
               <TypeIcon className="layer-type" size={13} strokeWidth={1.75} aria-hidden />
-              <input
+              <TextField
                 type="text"
                 value={node.name}
                 data-testid={`layer-name-${node.id}`}
                 data-doc-content
+                required
                 aria-label={COPY.layerName}
-                onChange={(event) => props.onRename(node.id, event.target.value)}
+                onCommit={(name) => props.onRename(node.id, name)}
                 onFocus={() => props.onSelect(node.id, false)}
                 onClick={(event) => {
                   event.stopPropagation();

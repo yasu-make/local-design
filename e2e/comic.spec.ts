@@ -29,6 +29,7 @@ test("pattern fill from the panel; editing a master updates instances; detach", 
   await page.getByTestId(`layer-${master.id}`).click();
   await page.getByTestId(`layer-${body.id}`).click();
   await page.getByTestId("prop-fill").fill("#00ff00");
+  await page.getByTestId("prop-fill").press("Enter");
   await expect(page.locator(`[data-node-id='${instance.id}~${body.id}'] rect`)).toHaveAttribute("fill", "#00ff00");
 
   await page.getByTestId(`layer-${instance.id}`).click();

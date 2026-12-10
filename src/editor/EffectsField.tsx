@@ -1,5 +1,7 @@
+import type { ComponentProps } from "react";
 import type { Effect } from "../core/types";
 import { COPY } from "./copy";
+import { NumberField } from "./fields";
 import { ColorRow } from "./PaintField";
 
 interface Props {
@@ -82,12 +84,12 @@ export function EffectsField({ value, onChange }: Props) {
 
 function EffectFields({ effect, onChange }: { effect: Effect; onChange: (effect: Effect) => void }) {
   if (effect.type === "layerBlur") {
-    return <Num label={COPY.blur} value={effect.blur} onChange={(blur) => onChange({ ...effect, blur })} />;
+    return <Num label={COPY.blur} min={0} value={effect.blur} onChange={(blur) => onChange({ ...effect, blur })} />;
   }
   if (effect.type === "outerStroke") {
     return (
       <div className="prop-stack">
-        <Num label={COPY.strokeWidth} value={effect.width} onChange={(width) => onChange({ ...effect, width })} />
+        <Num label={COPY.strokeWidth} min={0} value={effect.width} onChange={(width) => onChange({ ...effect, width })} />
         <ColorRow
           id="fx-color-outerStroke"
           testId="fx-color-outerStroke"
@@ -109,9 +111,9 @@ function EffectFields({ effect, onChange }: { effect: Effect; onChange: (effect:
         </div>
       ) : null}
       <div className="prop-grid">
-        <Num label={COPY.blur} value={withColor.blur} onChange={(blur) => onChange({ ...withColor, blur })} />
+        <Num label={COPY.blur} min={0} value={withColor.blur} onChange={(blur) => onChange({ ...withColor, blur })} />
         {"spread" in withColor ? (
-          <Num label={COPY.spread} value={withColor.spread ?? 0} onChange={(spread) => onChange({ ...withColor, spread })} />
+          <Num label={COPY.spread} min={0} value={withColor.spread ?? 0} onChange={(spread) => onChange({ ...withColor, spread })} />
         ) : null}
       </div>
       <ColorRow
@@ -123,8 +125,11 @@ function EffectFields({ effect, onChange }: { effect: Effect; onChange: (effect:
         }}
       />
       <Num
-        label="%"
+        caption="%"
+        label={COPY.opacity}
         step={0.05}
+        min={0}
+        max={1}
         value={withColor.opacity ?? 1}
         onChange={(opacity) => onChange({ ...withColor, opacity })}
       />
@@ -132,21 +137,12 @@ function EffectFields({ effect, onChange }: { effect: Effect; onChange: (effect:
   );
 }
 
-function Num({
-  label,
-  value,
-  step = 1,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  step?: number;
-  onChange: (value: number) => void;
-}) {
+/** caption: the visible label when it differs from the name used in messages. */
+function Num({ caption, ...props }: ComponentProps<typeof NumberField> & { caption?: string }) {
   return (
     <label className="field labeled">
-      <span>{label}</span>
-      <input type="number" step={step} value={value} onChange={(event) => onChange(Number(event.target.value))} />
+      <span>{caption ?? props.label}</span>
+      <NumberField {...props} />
     </label>
   );
 }
