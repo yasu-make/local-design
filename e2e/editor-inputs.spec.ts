@@ -123,7 +123,7 @@ test("save during a conflict keeps the file on disk", async ({ page }) => {
 
   const diskX = async () => JSON.parse(await readFile(file, "utf8")).pages[0].frames[0].children[0].x as number;
   await page.getByTestId("save-button").click();
-  await expect(page.getByTestId("error-text")).toContainText("Reload to continue");
+  await expect(page.getByTestId("error-text")).toContainText("Choose Keep mine or Reload");
   await page.locator("body").press("ControlOrMeta+s");
   // Give a save time to land before checking the file.
   await page.waitForTimeout(800);

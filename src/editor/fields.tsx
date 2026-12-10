@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, memo, useContext, useEffect, useId, useRef, useState } from "react";
 import type { InputHTMLAttributes, KeyboardEvent, RefObject } from "react";
 import { COPY } from "./copy";
 import { SCRUB_THRESHOLD, clamp, decimalsOf, scrubMove, scrubValue, type ScrubRange } from "./scrub";
@@ -42,11 +42,25 @@ function useDraft<T>(commit: (value: T) => void) {
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">;
 
+/** A pick from a datalist: Chrome sends a plain Event, Safari an InputEvent of insertReplacementText. */
+const isListPick = (event: Event) => !(event instanceof InputEvent) || event.inputType === "insertReplacementText";
+
+const Suggestions = memo(function Suggestions({ id, options }: { id: string; options: string[] }) {
+  return (
+    <datalist id={id}>
+      {options.map((option) => (
+        <option key={option} value={option} />
+      ))}
+    </datalist>
+  );
+});
+
 /** Text field that commits once (layer and frame names, colors, fonts). */
 export function TextField({
   value,
   onCommit,
   required = false,
+  options,
   onKeyDown,
   onBlur,
   ...rest
@@ -55,20 +69,32 @@ export function TextField({
   onCommit: (value: string) => void;
   /** An empty draft goes back to the value and says why. */
   required?: boolean;
+  /** Suggestions; picking one commits at once, and any other text can still be typed. */
+  options?: string[];
 }) {
   const report = useContext(ReportContext);
   const { draft, type, end, drop } = useDraft(onCommit);
+  const listId = useId();
   const finish = () => {
     if (draft === null) return;
     const to = end();
     if (required && draft.trim() === "") report(COPY.emptyName);
     else if (draft !== value) to(draft);
   };
-  return (
+  const input = (
     <input
       {...rest}
+      list={options ? listId : undefined}
       value={draft ?? value}
-      onChange={(event) => type(event.target.value)}
+      onChange={(event) => {
+        const text = event.target.value;
+        if (options?.includes(text) && isListPick(event.nativeEvent)) {
+          const to = end();
+          if (text !== value) to(text);
+          return;
+        }
+        type(text);
+      }}
       onKeyDown={(event) => {
         if (event.key === "Enter") finish();
         if (event.key === "Escape") drop();
@@ -79,6 +105,14 @@ export function TextField({
         onBlur?.(event);
       }}
     />
+  );
+  return options ? (
+    <>
+      {input}
+      <Suggestions id={listId} options={options} />
+    </>
+  ) : (
+    input
   );
 }
 

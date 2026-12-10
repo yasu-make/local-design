@@ -309,6 +309,14 @@ export async function fetchDocumentFonts(file: string): Promise<DocumentFontFace
   return body.faces ?? [];
 }
 
+/** Font families export can draw: bundled first, then the document's fonts, then the system's. */
+export async function fetchFontFamilies(file: string): Promise<string[]> {
+  const res = await fetch(`/api/font-families?file=${encodeURIComponent(file)}`, { headers: apiHeaders() });
+  if (!res.ok) throw new Error(await readError(res, COPY.loadFailed));
+  const body = (await res.json()) as { families?: string[] };
+  return body.families ?? [];
+}
+
 export async function fetchDocumentFont(file: string, index: number): Promise<ArrayBuffer> {
   const res = await fetch(`/api/font?file=${encodeURIComponent(file)}&index=${index}`, { headers: apiHeaders() });
   if (!res.ok) throw new Error(await readError(res, COPY.loadFailed));

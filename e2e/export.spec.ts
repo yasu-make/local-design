@@ -162,6 +162,7 @@ test("sidebar export crops a selected icon and reports its size", async ({ page 
   await page.goto(`/?file=${encodeURIComponent(file)}`);
   await expect(page.getByTestId("frame-surface")).toBeVisible();
   await page.getByTestId(`layer-${nodeId}`).click();
+  await page.getByTestId("export-toggle").click();
   await expect(page.getByTestId("export-sidebar-target")).toHaveText("Icon");
   await expect(page.getByTestId("export-sidebar-dims")).toContainText("100 x 80 px");
 

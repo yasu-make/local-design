@@ -166,6 +166,7 @@ test("sidebar export says it is waiting for the save dialog", async ({ page }) =
     await held;
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ status: "cancel" }) });
   });
+  await page.getByTestId("export-toggle").click();
   await expect(page.getByTestId("export-sidebar-export")).toBeEnabled();
   await page.getByTestId("export-sidebar-export").click();
   await expect(page.getByTestId("export-sidebar-status")).toHaveText("Choosing where to save…");

@@ -299,8 +299,6 @@ button.text-btn {
 .panel.right {
   border-right: none;
   border-left: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
 }
 
 .panel h2 {
@@ -628,15 +626,12 @@ html[data-editor-cursor] * {
   flex-direction: column;
   gap: var(--space-1);
   font-size: var(--font-size-sm);
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
 }
 
+/* Folded by default; open, it sits below the properties and the whole panel scrolls. */
 .export-section {
-  flex-shrink: 0;
   margin-top: var(--space-3);
-  padding-top: var(--space-3);
+  padding-top: var(--space-2);
   border-top: 1px solid var(--border);
   display: grid;
   gap: var(--space-2);
@@ -644,11 +639,30 @@ html[data-editor-cursor] * {
 
 .export-section h3 {
   margin: 0;
+}
+
+.export-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 2px 0;
+  background: transparent;
+  border: none;
   font-size: var(--font-size-xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-muted);
+}
+
+.export-section-body {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.export-toggle:hover {
+  color: var(--text);
 }
 
 .export-sidebar-target,
@@ -747,6 +761,8 @@ html[data-editor-cursor] * {
 .props input,
 .props textarea,
 .props select,
+.export-section input,
+.export-section select,
 .modal input,
 .modal select,
 .start input {
@@ -762,6 +778,8 @@ html[data-editor-cursor] * {
 .props input:focus-visible,
 .props textarea:focus-visible,
 .props select:focus-visible,
+.export-section input:focus-visible,
+.export-section select:focus-visible,
 .modal input:focus-visible,
 .modal select:focus-visible,
 .start input:focus-visible {
@@ -947,19 +965,6 @@ html[data-editor-cursor] * {
   padding: 0 4px;
   color: var(--text-muted);
   font-size: var(--font-size-xs);
-}
-
-.zoom-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  color: var(--text-muted);
-  font-size: var(--font-size-xs);
-}
-
-.zoom-row [data-testid="zoom-label"] {
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
 }
 
 .status {
@@ -1330,5 +1335,72 @@ label.scrub input {
 body.scrubbing,
 body.scrubbing * {
   cursor: ew-resize !important;
+  user-select: none;
+}
+
+/* Zoom: − / percentage (opens Fit and 100%) / + in the toolbar. */
+.zoom-menu-root {
+  position: relative;
+}
+
+.toolbar .zoom-label {
+  min-width: 52px;
+  padding: 4px 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.toolbar .zoom-label:hover,
+.toolbar .zoom-label[aria-expanded="true"] {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.zoom-menu {
+  left: 0;
+  right: auto;
+  min-width: 140px;
+}
+
+.zoom-menu button {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.zoom-menu kbd {
+  font: inherit;
+  color: var(--text-faint);
+}
+
+/* Layer drag: a line where the row will land. */
+.layer-block {
+  position: relative;
+}
+
+.layer-drop-indicator {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.layer-drop-indicator.above {
+  top: -1px;
+}
+
+.layer-drop-indicator.below {
+  bottom: -1px;
+}
+
+body.layer-dragging,
+body.layer-dragging * {
+  cursor: grabbing !important;
   user-select: none;
 }

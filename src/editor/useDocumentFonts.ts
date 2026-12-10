@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { fetchDocumentFont, fetchDocumentFonts } from "./api";
+import { useEffect, useState } from "react";
+import { fetchDocumentFont, fetchDocumentFonts, fetchFontFamilies } from "./api";
 
 /**
  * Loads the document's own fonts (the .ttf/.otf files export uses) into the page, so text set in
@@ -31,4 +31,22 @@ export function useDocumentFonts(filePath: string | null): void {
       for (const font of added) document.fonts.delete(font);
     };
   }, [filePath]);
+}
+
+/** Font families export can draw for this document, for the font field's suggestions (empty until loaded). */
+export function useFontFamilies(filePath: string | null): string[] {
+  const [families, setFamilies] = useState<string[]>([]);
+  useEffect(() => {
+    if (!filePath) return;
+    let stale = false;
+    void fetchFontFamilies(filePath)
+      .then((list) => {
+        if (!stale) setFamilies(list);
+      })
+      .catch((error: unknown) => console.warn("local-design: font list not loaded", error));
+    return () => {
+      stale = true;
+    };
+  }, [filePath]);
+  return families;
 }

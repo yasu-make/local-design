@@ -23,7 +23,8 @@ interface Props {
   /** Shown in place of the node properties when several nodes are selected. */
   multi?: ReactNode;
   selectedIds: string[];
-  zoom: number;
+  /** Suggestions for the font field; any other name can still be typed. */
+  fontOptions: string[];
   vectorizing?: boolean;
   vectorizeStats?: { paths: number; subpaths: number; chars: number } | null;
   onChange: (id: string, patch: Record<string, unknown>) => void;
@@ -48,7 +49,7 @@ export function PropertyPanel({
   node,
   multi = null,
   selectedIds,
-  zoom,
+  fontOptions,
   vectorizing = false,
   vectorizeStats = null,
   onChange,
@@ -484,6 +485,8 @@ export function PropertyPanel({
                     id="prop-font"
                     data-testid="prop-font"
                     required
+                    autoComplete="off"
+                    options={fontOptions}
                     value={node.fontFamily}
                     onCommit={(fontFamily) => onChange(node.id, { fontFamily })}
                   />
@@ -611,10 +614,6 @@ export function PropertyPanel({
                   onChange={(fill) => onFrameChange({ fill })}
                 />
               </Field>
-              <div className="zoom-row">
-                <span>{COPY.zoom}</span>
-                <span data-testid="zoom-label">{Math.round(zoom * 100)}%</span>
-              </div>
             </div>
           </Section>
           {children}

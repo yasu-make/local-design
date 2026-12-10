@@ -75,3 +75,22 @@ export function marqueeHits(frame: Frame, area: Box): string[] {
     })
     .map((node) => node.id);
 }
+
+/**
+ * Where a layer dragged onto a sibling's row goes, as the index `reorderNodes` takes (siblings without the
+ * dragged node, back to front). The panel lists front first, so "above" a row is in front of that node.
+ * null when the drop would leave the order as it is.
+ */
+export function layerDropIndex(
+  siblings: Array<{ id: string }>,
+  draggedId: string,
+  targetId: string,
+  place: "above" | "below",
+): number | null {
+  const from = siblings.findIndex((node) => node.id === draggedId);
+  const remaining = siblings.filter((node) => node.id !== draggedId);
+  const target = remaining.findIndex((node) => node.id === targetId);
+  if (from < 0 || target < 0) return null;
+  const index = place === "above" ? target + 1 : target;
+  return index === from ? null : index;
+}

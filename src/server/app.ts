@@ -11,6 +11,7 @@ import { AssetPathError, readLocalImage, resolveDocumentAssetPath } from "../cor
 import { DocumentNotFoundError, loadDocumentFile, saveDocumentFile } from "../core/io.js";
 import { facesInFiles } from "../core/font-catalog.js";
 import { BUNDLED_FONT_DIR } from "../core/fonts.js";
+import { exportFaces } from "../core/text-fonts.js";
 import { documentFontFiles, refreshDocumentTextMetrics } from "../core/text-measure.js";
 import { resolveRealPath } from "../core/paths.js";
 import {
@@ -387,6 +388,17 @@ function createApiRouter(config: LocalServerConfig): express.Router {
     try {
       const filePath = requireDocumentPath(req.query.file ?? req.query.path, config);
       res.json({ faces: await editorFontFaces(filePath) });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  // Family names export can draw (bundled Inter, document fonts, system fonts), for the font field's suggestions.
+  router.get("/font-families", async (req, res) => {
+    try {
+      const filePath = requireDocumentPath(req.query.file ?? req.query.path, config);
+      const faces = exportFaces(await documentFontFiles(filePath)).filter((face) => face.outlines);
+      res.json({ families: [...new Set(faces.flatMap((face) => face.families))] });
     } catch (error) {
       sendError(res, error);
     }

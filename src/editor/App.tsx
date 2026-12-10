@@ -39,6 +39,7 @@ import {
 import { DocumentHistory } from "../core/history";
 import { DocumentValidationError } from "../core/schema";
 import { styleUsage } from "../core/style";
+import { collectTextNodes } from "../core/text-layout";
 import { frameInnerSvg } from "../core/svg";
 import { showsSafeAreaByDefault } from "../core/templates";
 import type { AddNodeInput, BooleanOp, DesignDocument, DesignNode, Frame } from "../core/types";
@@ -100,7 +101,7 @@ import {
 } from "./selection";
 import { StyleSection } from "./StyleSection";
 import { TemplatePicker } from "./TemplatePicker";
-import { useDocumentFonts } from "./useDocumentFonts";
+import { useDocumentFonts, useFontFamilies } from "./useDocumentFonts";
 import { useFrameWarnings } from "./useFrameWarnings";
 import { Toolbar } from "./Toolbar";
 
@@ -134,7 +135,7 @@ const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 8;
 /** Provisional (仮): how far Cmd+= and Cmd+- zoom. */
 const ZOOM_STEP = 1.25;
-/** Space left around the frame by Shift+1. */
+/** Space left around the frame by Shift+1 and the selection by Shift+2. */
 const FIT_MARGIN = 40;
 /** Ctrl+wheel zooms in proportion to deltaY (small pinch steps), up to 10% a step (a mouse wheel notch). */
 const WHEEL_ZOOM_PER_DELTA = 0.01;
@@ -285,6 +286,16 @@ export function App() {
   const frames = doc ? listFrames(doc).map((item) => item.frame) : [];
   const warnings = useFrameWarnings(filePath, frame?.id ?? null, doc, dirty);
   useDocumentFonts(filePath);
+  const fontFamilies = useFontFamilies(filePath);
+  // The document's own choices first, then what export can draw. Keyed on the used names, so a drag (a new
+  // document on every move) keeps the same list.
+  const usedFonts = doc
+    ? JSON.stringify([...new Set(listFrames(doc).flatMap(({ frame: item }) => collectTextNodes(item.children)).map((node) => node.fontFamily))])
+    : "[]";
+  const fontOptions = useMemo(
+    () => [...new Set([...(JSON.parse(usedFonts) as string[]), ...fontFamilies])],
+    [usedFonts, fontFamilies],
+  );
   const selectedItems: SelectedItem[] = useMemo(() => {
     if (!doc) return [];
     return selectedIds.flatMap((id) => {
@@ -406,12 +417,13 @@ export function App() {
             return;
           }
           lastWritten.current = fingerprint(result.document);
+          // One undo step, so the change can be undone (and the undo saved) like an edit of our own.
+          historyRef.current?.commit(result.document);
           setDoc(result.document);
           setSelectedFrameId((currentId) => {
             if (currentId && findFrame(result.document, currentId)) return currentId;
             return listFrames(result.document)[0]?.frame.id ?? null;
           });
-          setHistory(new DocumentHistory(result.document));
           setStatus(COPY.reloadedExternal);
         } catch (err) {
           setError(err instanceof Error ? err.message : String(err));
@@ -420,11 +432,11 @@ export function App() {
     });
   }, [filePath]);
 
+  /** `overwrite`: write over a file that changed on disk ("Keep mine"); otherwise a conflict blocks the save. */
   const save = useCallback(
-    async (next = doc): Promise<boolean> => {
+    async (next = doc, { overwrite = false } = {}): Promise<boolean> => {
       if (!filePath || !next) return true;
-      // Saving now would overwrite the change on disk.
-      if (conflictRef.current) {
+      if (conflictRef.current && !overwrite) {
         setError(COPY.conflictSaveBlocked);
         return false;
       }
@@ -439,6 +451,7 @@ export function App() {
           setDoc((current) => (current ? applyMeasuredText(current, measured) : current));
         }
         setDirty(false);
+        if (overwrite) setConflict(false);
         setStatus(COPY.saved);
         setError(null);
         return true;
@@ -455,8 +468,10 @@ export function App() {
     [doc, filePath],
   );
 
+  /** Before leaving this file: save what is pending, or during a conflict ask before dropping it. */
   const flushPending = useCallback(async (): Promise<boolean> => {
-    if (!filePath || !doc || !dirty || conflict) return true;
+    if (conflict) return window.confirm(COPY.conflictLeaveConfirm);
+    if (!filePath || !doc || !dirty) return true;
     return save(doc);
   }, [conflict, dirty, doc, filePath, save]);
 
@@ -775,19 +790,38 @@ export function App() {
     if (!rect) return;
     setView((prev) => zoomAround(prev, zoomOf(prev.zoom), { x: rect.width / 2, y: rect.height / 2 }));
   }, []);
+  const zoomIn = useCallback(() => zoomCanvas((value) => value * ZOOM_STEP), [zoomCanvas]);
+  const zoomOut = useCallback(() => zoomCanvas((value) => value / ZOOM_STEP), [zoomCanvas]);
+  const zoomReset = useCallback(() => zoomCanvas(() => 1), [zoomCanvas]);
 
-  /** Fit the frame in the canvas. */
-  const fitFrame = useCallback((target: Frame) => {
+  /** Fit a box, in frame coordinates, in the canvas. */
+  const fitBox = useCallback((box: { minX: number; minY: number; maxX: number; maxY: number }) => {
     const rect = viewportRect(frameEl.current);
     if (!rect) return;
-    const nextZoom = clampZoom(
-      Math.min((rect.width - 2 * FIT_MARGIN) / target.width, (rect.height - 2 * FIT_MARGIN) / target.height),
-    );
+    const width = Math.max(1, box.maxX - box.minX);
+    const height = Math.max(1, box.maxY - box.minY);
+    const nextZoom = clampZoom(Math.min((rect.width - 2 * FIT_MARGIN) / width, (rect.height - 2 * FIT_MARGIN) / height));
     setView({
       zoom: nextZoom,
-      pan: { x: (rect.width - target.width * nextZoom) / 2, y: (rect.height - target.height * nextZoom) / 2 },
+      pan: {
+        x: rect.width / 2 - ((box.minX + box.maxX) / 2) * nextZoom,
+        y: rect.height / 2 - ((box.minY + box.maxY) / 2) * nextZoom,
+      },
     });
   }, []);
+
+  const fitFrame = useCallback(
+    (target: Frame) => fitBox({ minX: 0, minY: 0, maxX: target.width, maxY: target.height }),
+    [fitBox],
+  );
+
+  const fitSelection = useCallback(() => {
+    const current = docRef.current;
+    const bounds = current
+      ? selectionBounds(selectedRef.current.flatMap((id) => findNodeLocation(current, id) ?? []))
+      : null;
+    if (bounds) fitBox(bounds);
+  }, [fitBox]);
 
   const applyToolShortcut = useCallback((event: KeyboardEvent) => {
     if (document.querySelector(".modal-backdrop") || isEditableField(event.target)) return;
@@ -845,15 +879,17 @@ export function App() {
     }
     // Figma's zoom keys. event.key covers layouts where "=" and "+" sit elsewhere (JIS); event.code covers Shift
     // changing event.key ("!", ")").
-    const zoomIn = event.key === "=" || event.key === "+" || event.code === "Equal";
-    if (meta && (zoomIn || event.key === "-" || event.code === "Minus")) {
+    const zoomInKey = event.key === "=" || event.key === "+" || event.code === "Equal";
+    if (meta && (zoomInKey || event.key === "-" || event.code === "Minus")) {
       event.preventDefault();
-      zoomCanvas((zoom) => (zoomIn ? zoom * ZOOM_STEP : zoom / ZOOM_STEP));
+      if (zoomInKey) zoomIn();
+      else zoomOut();
       return;
     }
-    if (event.shiftKey && !meta && !event.altKey && (event.code === "Digit0" || event.code === "Digit1")) {
+    if (event.shiftKey && !meta && !event.altKey && /^Digit[012]$/.test(event.code)) {
       event.preventDefault();
-      if (event.code === "Digit0") zoomCanvas(() => 1);
+      if (event.code === "Digit0") zoomReset();
+      else if (event.code === "Digit2") fitSelection();
       else if (activeFrame) fitFrame(activeFrame);
       return;
     }
@@ -936,7 +972,7 @@ export function App() {
     const map: Record<string, Tool> = { v: "select", r: "rect", o: "ellipse", l: "line", p: "path", t: "text" };
     const nextTool = map[event.key.toLowerCase()];
     if (nextTool && !meta) setTool(nextTool);
-  }, [fitFrame, runDocumentDialog, save, zoomCanvas]);
+  }, [fitFrame, fitSelection, runDocumentDialog, save, zoomIn, zoomOut, zoomReset]);
 
   useEffect(() => {
     const up = (event: KeyboardEvent) => {
@@ -1226,7 +1262,8 @@ export function App() {
   };
 
   const onWheel = useCallback((event: WheelEvent) => {
-    if (event.ctrlKey || event.metaKey) {
+    // Alt+wheel zooms too (仮), for a mouse without pinch; a plain wheel pans.
+    if (event.ctrlKey || event.metaKey || event.altKey) {
       event.preventDefault();
       const viewport = event.currentTarget as HTMLElement | null;
       if (!viewport) return;
@@ -1312,6 +1349,11 @@ export function App() {
             recent={recent}
             canUndo={history.canUndo}
             canRedo={history.canRedo}
+            zoom={zoom}
+            onZoomIn={zoomIn}
+            onZoomOut={zoomOut}
+            onZoomFit={() => fitFrame(frame)}
+            onZoomReset={zoomReset}
             onTool={setTool}
             onNew={() => setTemplatePickerOpen(true)}
             onOpen={() => void runDocumentDialog("open")}
@@ -1366,6 +1408,7 @@ export function App() {
                 if (node) commit(updateNodes(doc, [{ id, patch: { locked: !node.locked } }]));
               }}
               onReorder={(id, direction) => commit(reorderNode(doc, id, direction))}
+              onMove={(id, index) => commitOrReport(() => reorderNodes(doc, [id], { to: "index", index }))}
               onAddFrame={() => {
                 const { document, frame: created } = addFrame(doc, {
                   name: uniqueFrameName(doc),
@@ -1447,7 +1490,7 @@ export function App() {
                   ) : null
                 }
                 selectedIds={selectedIds}
-                zoom={zoom}
+                fontOptions={fontOptions}
                 vectorizing={vectorizing}
                 vectorizeStats={vectorizeStats}
                 // The latest document: a draft committed on blur and the next field's edit can land in one task.
@@ -1535,17 +1578,29 @@ export function App() {
               <span className="error" data-testid="error-text">
                 {error ?? COPY.conflict}
                 {conflict ? (
-                  <button
-                    type="button"
-                    className="text-btn"
-                    data-testid="conflict-reload"
-                    onClick={() => {
-                      void load(filePath, true);
-                      setError(null);
-                    }}
-                  >
-                    {COPY.reload}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="text-btn"
+                      data-testid="conflict-keep"
+                      title={COPY.keepMineHint}
+                      onClick={() => void save(docRef.current ?? undefined, { overwrite: true })}
+                    >
+                      {COPY.keepMine}
+                    </button>
+                    <button
+                      type="button"
+                      className="text-btn"
+                      data-testid="conflict-reload"
+                      title={COPY.reloadHint}
+                      onClick={() => {
+                        void load(filePath, true);
+                        setError(null);
+                      }}
+                    >
+                      {COPY.reload}
+                    </button>
+                  </>
                 ) : null}
               </span>
             ) : null}

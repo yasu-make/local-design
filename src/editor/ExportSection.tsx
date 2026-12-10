@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { exportCanvasBox } from "../core/export-bounds";
 import {
@@ -21,7 +22,33 @@ interface Props {
   onError: (message: string) => void;
 }
 
-export function ExportSection({ filePath, frame, selectedIds, onExported, onError }: Props) {
+export function ExportSection(props: Props) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="export-section" data-testid="export-sidebar">
+      <h3>
+        <button
+          type="button"
+          className="export-toggle"
+          data-testid="export-toggle"
+          aria-expanded={open}
+          aria-controls={open ? "export-sidebar-body" : undefined}
+          onClick={() => setOpen((value) => !value)}
+        >
+          {open ? (
+            <ChevronDown size={13} strokeWidth={1.75} aria-hidden />
+          ) : (
+            <ChevronRight size={13} strokeWidth={1.75} aria-hidden />
+          )}
+          {COPY.export}
+        </button>
+      </h3>
+      {open ? <ExportBody {...props} /> : null}
+    </section>
+  );
+}
+
+function ExportBody({ filePath, frame, selectedIds, onExported, onError }: Props) {
   const [size, setSize] = useState(DEFAULT_EXPORT_SIZE);
   const [kind, setKind] = useState<"png" | "svg">("png");
   const [support, setSupport] = useState<{ saveFile: boolean; folder: boolean } | null>(null);
@@ -117,8 +144,7 @@ export function ExportSection({ filePath, frame, selectedIds, onExported, onErro
   };
 
   return (
-    <section className="export-section" data-testid="export-sidebar">
-      <h3>{COPY.export}</h3>
+    <div id="export-sidebar-body" className="export-section-body">
       <div className="export-sidebar-target" data-testid="export-sidebar-target" data-doc-content>
         {targetLabel}
       </div>
@@ -174,7 +200,7 @@ export function ExportSection({ filePath, frame, selectedIds, onExported, onErro
       >
         {COPY.export}
       </button>
-    </section>
+    </div>
   );
 }
 
