@@ -657,6 +657,32 @@ export function scaleTextFromCorner(
   return commitValid(bumpRevision(next));
 }
 
+/**
+ * Drag a resize handle (nw, n, ne, e, se, s, sw, w): the handle's edges move by `dx`/`dy` (the pointer delta in
+ * the node's local space, see frameDeltaToLocal), at least 1 wide and tall, and the opposite corner or edge stays
+ * put in the parent, rotated or not.
+ */
+export function resizeFromHandle(
+  doc: DesignDocument,
+  id: string,
+  handle: string,
+  dx: number,
+  dy: number,
+): DesignDocument {
+  const node = findNode(doc, id);
+  if (!node) throw new Error(`Node not found: ${id}`);
+  const west = handle.includes("w");
+  const north = handle.includes("n");
+  const width = Math.max(1, node.width + (west ? -dx : handle.includes("e") ? dx : 0));
+  const height = Math.max(1, node.height + (north ? -dy : handle.includes("s") ? dy : 0));
+  // The point that stays: the opposite side, or the middle along an axis the handle does not move.
+  const ax = west ? 1 : handle.includes("e") ? 0 : 0.5;
+  const ay = north ? 1 : handle.includes("s") ? 0 : 0.5;
+  const fixed = apply(nodeLocalMatrix(node), ax * node.width, ay * node.height);
+  const moved = apply(nodeLocalMatrix({ ...node, x: 0, y: 0, width, height }), ax * width, ay * height);
+  return updateNodes(doc, [{ id, patch: { x: fixed.x - moved.x, y: fixed.y - moved.y, width, height } }]);
+}
+
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
