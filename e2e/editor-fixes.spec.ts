@@ -125,6 +125,7 @@ test("sidebar export names a multi-selection by count", async ({ page }) => {
   for (const [index, node] of seeded.nodes.entries()) {
     await page.locator(`[data-testid="frame-surface"] [data-node-id="${node.id}"]`).click(index ? { modifiers: ["Shift"] } : {});
   }
+  await page.getByTestId("export-toggle").click();
   await expect(page.getByTestId("export-sidebar-target")).toHaveText("2 selected");
 });
 

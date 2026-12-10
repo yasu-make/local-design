@@ -9,6 +9,7 @@ import {
   Minus,
   MousePointer2,
   PenTool,
+  Plus,
   Redo2,
   Save,
   Square,
@@ -18,9 +19,10 @@ import {
   Ungroup,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Tool } from "./App";
 import type { RecentFile } from "./api";
+import { modShortcut, platformModKey } from "./contextMenuItems";
 import { COPY } from "./copy";
 import { IconButton } from "./IconButton";
 
@@ -40,6 +42,11 @@ interface Props {
   recent: RecentFile[];
   canUndo: boolean;
   canRedo: boolean;
+  zoom: number;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onZoomFit: () => void;
+  onZoomReset: () => void;
   onTool: (tool: Tool) => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -66,6 +73,11 @@ export function Toolbar({
   recent,
   canUndo,
   canRedo,
+  zoom,
+  onZoomIn,
+  onZoomOut,
+  onZoomFit,
+  onZoomReset,
   onTool,
   onUndo,
   onRedo,
@@ -138,8 +150,81 @@ export function Toolbar({
           <SquareDashed size={16} strokeWidth={1.75} aria-hidden />
         </IconButton>
       </div>
+      <div className="group zoom-control">
+        <IconButton label={COPY.zoomOut} shortcut={modShortcut(platformModKey(), "-")} data-testid="zoom-out" onClick={onZoomOut}>
+          <Minus size={16} strokeWidth={1.75} aria-hidden />
+        </IconButton>
+        <ZoomMenu zoom={zoom} onFit={onZoomFit} onReset={onZoomReset} />
+        <IconButton label={COPY.zoomIn} shortcut={modShortcut(platformModKey(), "=")} data-testid="zoom-in" onClick={onZoomIn}>
+          <Plus size={16} strokeWidth={1.75} aria-hidden />
+        </IconButton>
+      </div>
       <RecentMenu filePath={filePath} recent={recent} onOpenRecent={onOpenRecent} />
     </header>
+  );
+}
+
+/** Closes a toolbar menu on a press outside it or on Escape (which then does nothing else, such as deselect). */
+function useDismiss(open: boolean, root: React.RefObject<HTMLElement | null>, close: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: PointerEvent) => {
+      if (root.current && !root.current.contains(event.target as Node)) close();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopImmediatePropagation();
+      close();
+    };
+    window.addEventListener("pointerdown", onPointer);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointer);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [open, root, close]);
+}
+
+function ZoomMenu({ zoom, onFit, onReset }: { zoom: number; onFit: () => void; onReset: () => void }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement | null>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, root, close);
+  const choose = (action: () => void) => {
+    setOpen(false);
+    action();
+  };
+  return (
+    <div className="zoom-menu-root" ref={root}>
+      <button
+        type="button"
+        className="zoom-label"
+        data-testid="zoom-label"
+        aria-label={COPY.zoom}
+        title={COPY.zoom}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {Math.round(zoom * 100)}%
+      </button>
+      {open ? (
+        <ul className="recent-menu zoom-menu" data-testid="zoom-menu" role="menu">
+          <li role="none">
+            <button type="button" role="menuitem" data-testid="zoom-menu-fit" autoFocus onClick={() => choose(onFit)}>
+              {COPY.zoomFit}
+              <kbd>{COPY.shortcuts.zoomFit}</kbd>
+            </button>
+          </li>
+          <li role="none">
+            <button type="button" role="menuitem" data-testid="zoom-menu-100" onClick={() => choose(onReset)}>
+              {COPY.zoom100}
+              <kbd>{COPY.shortcuts.zoom100}</kbd>
+            </button>
+          </li>
+        </ul>
+      ) : null}
+    </div>
   );
 }
 
@@ -154,22 +239,8 @@ function RecentMenu({
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (event: PointerEvent) => {
-      if (root.current && !root.current.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("pointerdown", onPointer);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("pointerdown", onPointer);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, root, close);
 
   return (
     <div className="file-menu" ref={root}>
