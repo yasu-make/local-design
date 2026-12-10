@@ -134,7 +134,15 @@ test("Cmd/Ctrl+Y redoes", async ({ page }) => {
   await expect(page.getByTestId("prop-x")).toHaveValue("101");
 });
 
+/** Native dialogs as on macOS and Windows (CI Linux has no zenity). */
+async function withSaveDialog(page: Page): Promise<void> {
+  await page.route("**/api/export/dialog", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ saveFile: true, folder: true }) }),
+  );
+}
+
 test("export dialog shows Export without scrolling at 1280x800", async ({ page }) => {
+  await withSaveDialog(page);
   await openWith(page, [A]);
   await page.getByTestId("export-button").click();
   await expect(page.getByTestId("export-dialog")).toBeVisible();
@@ -148,10 +156,8 @@ test("export dialog shows Export without scrolling at 1280x800", async ({ page }
 });
 
 test("sidebar export says it is waiting for the save dialog", async ({ page }) => {
+  await withSaveDialog(page);
   await openWith(page, [A]);
-  await page.route("**/api/export/dialog", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ saveFile: true, folder: true }) }),
-  );
   let release: () => void = () => undefined;
   const held = new Promise<void>((resolve) => {
     release = resolve;
@@ -160,7 +166,6 @@ test("sidebar export says it is waiting for the save dialog", async ({ page }) =
     await held;
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ status: "cancel" }) });
   });
-  await page.reload();
   await expect(page.getByTestId("export-sidebar-export")).toBeEnabled();
   await page.getByTestId("export-sidebar-export").click();
   await expect(page.getByTestId("export-sidebar-status")).toHaveText("Choosing where to save…");
