@@ -1,9 +1,19 @@
-import { createContext, useContext, useRef, useState } from "react";
-import type { InputHTMLAttributes, KeyboardEvent } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import type { InputHTMLAttributes, KeyboardEvent, RefObject } from "react";
 import { COPY } from "./copy";
+import { SCRUB_THRESHOLD, clamp, decimalsOf, scrubMove, scrubValue, type ScrubRange } from "./scrub";
 
 /** Where a field says why it did not take a value (the status bar). */
 export const ReportContext = createContext<(message: string) => void>(() => undefined);
+
+/**
+ * A label drag: edits between begin and end are a live preview, and end(true) keeps them as one undo step;
+ * end(false) puts the document back as it was at begin.
+ */
+export const ScrubContext = createContext<{ begin(): void; end(keep: boolean): void }>({
+  begin: () => undefined,
+  end: () => undefined,
+});
 
 /**
  * Typing is a draft until Enter or blur, then commits once to the target it was typed for (the selection can
@@ -75,29 +85,35 @@ export function TextField({
 /**
  * Number field. Typing is a draft until Enter or blur, then commits once; an empty draft goes back to the value,
  * and an out-of-range one goes back and says why. Arrow keys, the wheel and steppers commit each step.
+ * Dragging its label left or right changes the value (see useLabelScrub).
  */
 export function NumberField({
   label,
   value,
   step = 1,
-  min,
-  max,
+  percent = false,
+  min = percent ? 0 : undefined,
+  max = percent ? 100 : undefined,
   readOnlyHint,
   onChange,
   ...rest
 }: Omit<InputProps, "min" | "max" | "step"> & {
   label: string;
   value: number;
+  /** In shown units, as are min and max. */
   step?: number;
   min?: number;
   max?: number;
+  /** The value is 0–1 and the field shows it as 0–100 (the default range). */
+  percent?: boolean;
   /** Shown as a read-only field with this tooltip. */
   readOnlyHint?: string;
   onChange: (value: number) => void;
 }) {
   const report = useContext(ReportContext);
-  const { draft, type, end, drop } = useDraft(onChange);
-  const shown = Number.isFinite(value) ? value : 0;
+  const commitShown = (next: number) => onChange(percent ? next / 100 : next);
+  const { draft, type, end, drop } = useDraft(commitShown);
+  const shown = !Number.isFinite(value) ? 0 : percent ? Number((value * 100).toPrecision(12)) : value;
   const inRange = (next: number) => (min === undefined || next >= min) && (max === undefined || next <= max);
   const send = (next: number) => {
     const to = end();
@@ -106,7 +122,7 @@ export function NumberField({
     else report(COPY.outOfRange(label, min, max));
   };
   const parse = (text: string) => (text.trim() === "" ? NaN : Number(text));
-  const decimals = String(step).split(".")[1]?.length ?? 0;
+  const decimals = decimalsOf(step);
   const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Enter" && draft !== null) send(parse(draft));
     if (event.key === "Escape") drop();
@@ -116,12 +132,15 @@ export function NumberField({
       const base = Number.isFinite(typed) && inRange(typed) ? typed : shown;
       const next = Number((base + (event.key === "ArrowUp" ? step : -step)).toFixed(decimals));
       // A step past the range stays at the edge.
-      send(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, next)));
+      send(clamp(next, { min, max }));
     }
   };
+  const input = useRef<HTMLInputElement>(null);
+  useLabelScrub(input, readOnlyHint === undefined && !rest.disabled, { value: shown, step, min, max, send: commitShown });
   return (
     <input
       {...rest}
+      ref={input}
       type="number"
       step={step}
       min={min}
@@ -141,4 +160,115 @@ export function NumberField({
       }}
     />
   );
+}
+
+type ScrubField = ScrubRange & { value: number; send: (value: number) => void };
+
+/**
+ * Dragging a field's label (its `for` label or the label around it) changes the value: a live preview, kept as one
+ * undo step on release. A press that moves less than SCRUB_THRESHOLD is a click and focuses the input as before.
+ * Escape and pointercancel put the value back. Pointer capture keeps the drag going outside the window; there is
+ * no pointer lock (仮).
+ */
+function useLabelScrub(input: RefObject<HTMLInputElement | null>, enabled: boolean, field: ScrubField) {
+  const scrub = useContext(ScrubContext);
+  const latest = useRef({ ...field, scrub });
+  latest.current = { ...field, scrub };
+  useEffect(() => {
+    const labels = enabled ? [...(input.current?.labels ?? [])] : [];
+    type Drag = {
+      label: HTMLLabelElement;
+      pointerId: number;
+      downX: number;
+      lastX: number;
+      start: number;
+      raw: number;
+      sent: number;
+      state: "pressed" | "dragging" | "cancelled";
+    };
+    let drag: Drag | null = null;
+    const swallowClick = (event: MouseEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const release = (d: Drag) => {
+      if (d.label.hasPointerCapture(d.pointerId)) d.label.releasePointerCapture(d.pointerId);
+      document.body.classList.remove("scrubbing");
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+    const revert = (d: Drag) => {
+      if (d.sent !== d.start) latest.current.send(d.start);
+      latest.current.scrub.end(false);
+      d.state = "cancelled";
+      document.body.classList.remove("scrubbing");
+    };
+    const onDown = (event: PointerEvent) => {
+      if (event.button !== 0 || drag || input.current?.contains(event.target as Node)) return;
+      const label = event.currentTarget as HTMLLabelElement;
+      label.setPointerCapture(event.pointerId);
+      drag = { label, pointerId: event.pointerId, downX: event.clientX, lastX: event.clientX, start: 0, raw: 0, sent: 0, state: "pressed" };
+    };
+    const onMove = (event: PointerEvent) => {
+      const d = drag;
+      if (!d || event.pointerId !== d.pointerId || d.state === "cancelled") return;
+      if (d.state === "pressed") {
+        if (Math.abs(event.clientX - d.downX) < SCRUB_THRESHOLD) return;
+        d.state = "dragging";
+        d.start = d.raw = d.sent = latest.current.value;
+        latest.current.scrub.begin();
+        document.body.classList.add("scrubbing");
+        window.addEventListener("keydown", onKeyDown, true);
+      }
+      d.raw = scrubMove(d.raw, event.clientX - d.lastX, event, latest.current);
+      d.lastX = event.clientX;
+      const next = scrubValue(d.raw, event, latest.current);
+      if (next === d.sent) return;
+      d.sent = next;
+      latest.current.send(next);
+    };
+    const onUp = (event: PointerEvent) => {
+      const d = drag;
+      if (!d || event.pointerId !== d.pointerId) return;
+      drag = null;
+      release(d);
+      if (d.state === "pressed") return;
+      if (d.state === "dragging") latest.current.scrub.end(d.sent !== d.start);
+      // The click that follows a drag must not focus the input.
+      d.label.addEventListener("click", swallowClick, { capture: true, once: true });
+      setTimeout(() => d.label.removeEventListener("click", swallowClick, { capture: true }));
+    };
+    const onCancel = (event: PointerEvent) => {
+      const d = drag;
+      if (!d || event.pointerId !== d.pointerId) return;
+      drag = null;
+      release(d);
+      if (d.state === "dragging") revert(d);
+    };
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.key !== "Escape" || drag?.state !== "dragging") return;
+      event.preventDefault();
+      event.stopPropagation();
+      revert(drag);
+    }
+    const events = [
+      ["pointerdown", onDown],
+      ["pointermove", onMove],
+      ["pointerup", onUp],
+      ["pointercancel", onCancel],
+      ["lostpointercapture", onCancel],
+    ] as const;
+    for (const label of labels) {
+      label.classList.add("scrub");
+      for (const [name, handler] of events) label.addEventListener(name, handler);
+    }
+    return () => {
+      for (const label of labels) {
+        label.classList.remove("scrub");
+        for (const [name, handler] of events) label.removeEventListener(name, handler);
+      }
+      if (!drag) return;
+      release(drag);
+      if (drag.state === "dragging") revert(drag);
+    };
+  }, [enabled, input]);
 }

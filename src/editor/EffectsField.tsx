@@ -127,9 +127,7 @@ function EffectFields({ effect, onChange }: { effect: Effect; onChange: (effect:
       <Num
         caption="%"
         label={COPY.opacity}
-        step={0.05}
-        min={0}
-        max={1}
+        percent
         value={withColor.opacity ?? 1}
         onChange={(opacity) => onChange({ ...withColor, opacity })}
       />
