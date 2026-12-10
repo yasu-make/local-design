@@ -29,6 +29,8 @@ interface Props {
   pan: Point;
   cursor: string;
   draftBox: DraftBox | null;
+  /** The marquee being dragged on empty canvas. */
+  marquee: DraftBox | null;
   pathDraft: PathVertex[] | null;
   safeArea: boolean;
   editingText: EditingText | null;
@@ -57,6 +59,7 @@ export function Canvas({
   pan,
   cursor,
   draftBox,
+  marquee,
   pathDraft,
   safeArea,
   editingText,
@@ -228,6 +231,18 @@ export function Canvas({
           ) : null}
           {draftBox ? (
             <rect className="draft" x={draftBox.x} y={draftBox.y} width={draftBox.width} height={draftBox.height} />
+          ) : null}
+          {marquee ? (
+            <rect
+              className="marquee"
+              data-testid="marquee"
+              x={marquee.x}
+              y={marquee.y}
+              width={marquee.width}
+              height={marquee.height}
+              strokeWidth={1 / zoom}
+              strokeDasharray={`${4 / zoom} ${3 / zoom}`}
+            />
           ) : null}
           {pathDraft && pathDraft.length > 0 ? (
             <g data-testid="path-draft-group">

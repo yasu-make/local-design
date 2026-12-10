@@ -34,6 +34,7 @@ export type ActiveInteraction =
   | { type: "resize"; handle: ResizeHandleId; rotation: number }
   | { type: "rotate"; rotation: number }
   | { type: "draw" }
+  | { type: "marquee" }
   | { type: "path-drag" };
 
 export interface CursorInput {
@@ -91,6 +92,7 @@ function cursorForInteraction(interaction: ActiveInteraction): string {
     case "pan":
       return "grabbing";
     case "move":
+    case "marquee":
       return "default";
     case "resize":
       return resizeCursor(interaction.handle, interaction.rotation);
