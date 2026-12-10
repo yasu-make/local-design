@@ -44,6 +44,7 @@ import {
   paintSchema,
   PLACEMENT_FORMS,
   shapeSpecSchema,
+  textAutoResizeSchema,
   textPathSchema,
   vignetteSchema,
 } from "../core/schema.js";
@@ -112,6 +113,7 @@ const nodeFields = {
   textAlign: z.enum(["left", "center", "right"]).optional(),
   letterSpacing: z.number().optional(),
   lineHeight: z.number().optional(),
+  textAutoResize: textAutoResizeSchema.optional(),
   textPath: textPathSchema.nullable().optional(),
   src: z.string().optional(),
   x1: z.number().optional(),

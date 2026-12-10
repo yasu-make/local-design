@@ -6,7 +6,7 @@ import { XMLParser } from "fast-xml-parser";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { colorAdjustSchema, effectSchema, outlineSchema, paintSchema } from "../src/core/schema.js";
-import { MCP, ROOT, pngPixel, readPngSize, tempFile, TINY_RED_PNG } from "./helpers.js";
+import { MCP, ROOT, pngDarkBands, pngPixel, readPngSize, tempFile, TINY_RED_PNG } from "./helpers.js";
 
 type ToolResult = {
   content?: Array<{ type: string; text?: string }>;
@@ -736,6 +736,65 @@ describe("MCP server", () => {
       await client.callTool({ name: "get_node", arguments: { path: file, id: nodes[2].id } }),
     );
     expect(Math.abs(go.x + (go.metrics.box[0] + go.metrics.box[2]) / 2 - 256)).toBeLessThanOrEqual(1);
+  });
+
+  it("wraps text with textAutoResize fixed-width from add_nodes, update_nodes and create_design", async () => {
+    // No i or j: their dots would read as lines of their own in the PNG bands.
+    const sentence = "Two brown foxes run over a lazy cat and a dog";
+    const text = { type: "text", content: sentence, fontSize: 24, fill: "#000000", x: 10, y: 10 };
+    const file = await tempFile("mcp-wrap.design.json");
+    parseTool(await client.callTool({ name: "create_document", arguments: { path: file, frame: { width: 400, height: 300, fill: "#ffffff" } } }));
+    const lines = async () => {
+      const out = path.join(path.dirname(file), `wrap-${Date.now()}-${Math.random()}.png`);
+      parseTool(await client.callTool({ name: "export_png", arguments: { path: file, outPath: out } }));
+      return pngDarkBands(await readFile(out)).length;
+    };
+    type Ids = { ids: Array<{ id: string; width: number; height: number }> };
+
+    const added = parseTool<Ids>(
+      await client.callTool({ name: "add_nodes", arguments: { path: file, nodes: [{ ...text, textAutoResize: "fixed-width", width: 160 }] } }),
+    );
+    expect(added.ids[0].width).toBe(160);
+    expect(added.ids[0].height).toBeCloseTo((await lines()) * 24 * 1.2, 5);
+    expect(await lines()).toBeGreaterThanOrEqual(3);
+
+    const id = added.ids[0].id;
+    parseTool(await client.callTool({ name: "update_nodes", arguments: { path: file, updates: [{ id, textAutoResize: "auto-width" }] } }));
+    expect(await lines()).toBe(1);
+    const updated = parseTool<Ids>(
+      await client.callTool({ name: "update_nodes", arguments: { path: file, updates: [{ id, textAutoResize: "fixed-width", width: 220 }] } }),
+    );
+    expect(updated.ids[0].width).toBe(220);
+    expect(await lines()).toBeGreaterThan(1);
+    expect(updated.ids[0].height).toBeCloseTo((await lines()) * 24 * 1.2, 5);
+
+    // Without a width, fixed-width keeps the width the text measures as auto-width (one line).
+    parseTool(await client.callTool({ name: "delete_nodes", arguments: { path: file, ids: [id] } }));
+    const pair = parseTool<Ids>(
+      await client.callTool({
+        name: "add_nodes",
+        arguments: { path: file, nodes: [{ ...text, content: "Hello world" }, { ...text, content: "Hello world", y: 100, textAutoResize: "fixed-width" }] },
+      }),
+    );
+    expect(pair.ids[1].width).toBe(pair.ids[0].width);
+    expect(await lines()).toBe(2);
+
+    const designFile = await tempFile("mcp-wrap-design.design.json");
+    const png = path.join(path.dirname(designFile), "wrap-design.png");
+    parseTool(
+      await client.callTool({
+        name: "create_design",
+        arguments: {
+          path: designFile,
+          ops: [
+            { op: "create_document", frame: { width: 400, height: 300, fill: "#ffffff" } },
+            { op: "add_nodes", nodes: [{ ...text, textAutoResize: "fixed-width", width: 120 }] },
+            { op: "export_png", outPath: png },
+          ],
+        },
+      }),
+    );
+    expect(pngDarkBands(await readFile(png)).length).toBeGreaterThanOrEqual(4);
   });
 
   it("create_design writes nothing when an op fails, and rejects unknown ops", async () => {

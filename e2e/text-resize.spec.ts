@@ -78,11 +78,11 @@ for (const rotation of [0, 35, 120]) {
   });
 }
 
-test("text has corner handles only and read-only W/H", async ({ page }) => {
+test("auto-width text has corner and side handles (no top/bottom) and read-only W/H", async ({ page }) => {
   const [id, boxId] = await openWith(page, [TEXT, BOX]);
   await page.getByTestId(`layer-${id}`).click();
-  for (const name of ["nw", "ne", "se", "sw"]) await expect(handle(page, id, name)).toHaveCount(1);
-  for (const name of ["n", "e", "s", "w"]) await expect(handle(page, id, name)).toHaveCount(0);
+  for (const name of ["nw", "ne", "se", "sw", "e", "w"]) await expect(handle(page, id, name)).toHaveCount(1);
+  for (const name of ["n", "s"]) await expect(handle(page, id, name)).toHaveCount(0);
   for (const field of ["prop-w", "prop-h"]) {
     const input = page.getByTestId(field);
     await expect(input).toHaveAttribute("readonly", "");

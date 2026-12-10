@@ -59,6 +59,37 @@ export function pngPixel(
   return { r: png.data[idx], g: png.data[idx + 1], b: png.data[idx + 2], a: png.data[idx + 3] };
 }
 
+/** Rows of dark pixels grouped into bands (one per drawn line), each with its left and right ink edge. */
+export function pngDarkBands(png: Buffer): Array<{ top: number; bottom: number; left: number; right: number }> {
+  const { data, width, height } = PNG.sync.read(png);
+  const bands: Array<{ top: number; bottom: number; left: number; right: number }> = [];
+  let open: (typeof bands)[number] | null = null;
+  for (let y = 0; y < height; y += 1) {
+    let left = Infinity;
+    let right = -Infinity;
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      if (data[i + 3] > 128 && data[i] + data[i + 1] + data[i + 2] < 3 * 128) {
+        left = Math.min(left, x);
+        right = Math.max(right, x + 1);
+      }
+    }
+    if (right < 0) {
+      open = null;
+      continue;
+    }
+    if (!open) {
+      open = { top: y, bottom: y + 1, left, right };
+      bands.push(open);
+    } else {
+      open.bottom = y + 1;
+      open.left = Math.min(open.left, left);
+      open.right = Math.max(open.right, right);
+    }
+  }
+  return bands;
+}
+
 export const TINY_RED_PNG =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 export const TINY_RED_PNG_BYTES = Buffer.from(TINY_RED_PNG.split(",")[1], "base64");

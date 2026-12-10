@@ -309,6 +309,9 @@ export interface PathNode extends BaseNode {
 
 export type TextAlign = "left" | "center" | "right";
 
+/** auto-width (default): the box follows the glyphs. fixed-width: `width` is set and lines wrap to it. */
+export type TextAutoResize = "auto-width" | "fixed-width";
+
 export interface TextPathSpec {
   /** Path in the text node's local coordinates. Glyphs sit on this line. */
   d: string;
@@ -328,6 +331,8 @@ export interface TextMetrics {
    * another font for some characters, or when the fontFamily is missing and Inter stands in.
    */
   runs?: TextRun[][];
+  /** Lines as drawn when the text wraps (fixed-width): the content split at line breaks and wrap points. */
+  lines?: string[];
 }
 
 export interface TextRun {
@@ -350,6 +355,7 @@ export interface TextNode extends BaseNode {
   letterSpacing?: number;
   /** Line height as a multiple of fontSize. Default 1.2. */
   lineHeight?: number;
+  textAutoResize?: TextAutoResize;
   textPath?: TextPathSpec | null;
   metrics?: TextMetrics;
 }
@@ -558,6 +564,7 @@ export interface AddNodeInput {
   textAlign?: TextAlign;
   letterSpacing?: number;
   lineHeight?: number;
+  textAutoResize?: TextAutoResize;
   textPath?: TextPathSpec | null;
   src?: string;
   x1?: number;

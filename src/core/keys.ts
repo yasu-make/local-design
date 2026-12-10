@@ -46,6 +46,7 @@ const TYPE_ADD_KEYS: Record<NodeType, readonly string[]> = {
     "textAlign",
     "letterSpacing",
     "lineHeight",
+    "textAutoResize",
     "textPath",
   ],
   image: [...BASE_ADD_KEYS, "src", "fit", "cornerRadius"],

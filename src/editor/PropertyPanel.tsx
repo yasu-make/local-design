@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { DEFAULTS } from "../constants";
+import { wrapsText } from "../core/text-layout";
 import type { DesignNode, Frame, Outline, Paint } from "../core/types";
 import { COPY } from "./copy";
 import { ColorRow, PaintField } from "./PaintField";
@@ -99,7 +100,7 @@ export function PropertyPanel({
                   min={0}
                   label={COPY.widthFull}
                   value={node.width}
-                  readOnlyHint={node.type === "text" ? COPY.textSizeFromFont : undefined}
+                  readOnlyHint={node.type === "text" && !wrapsText(node) ? COPY.textSizeFromFont : undefined}
                   onChange={(width) => onChange(node.id, { width })}
                 />
               </Field>
@@ -110,7 +111,9 @@ export function PropertyPanel({
                   min={0}
                   label={COPY.heightFull}
                   value={node.height}
-                  readOnlyHint={node.type === "text" ? COPY.textSizeFromFont : undefined}
+                  readOnlyHint={
+                    node.type !== "text" ? undefined : wrapsText(node) ? COPY.textHeightFromLines : COPY.textSizeFromFont
+                  }
                   onChange={(height) => onChange(node.id, { height })}
                 />
               </Field>
@@ -537,6 +540,32 @@ export function PropertyPanel({
                     />
                   </Field>
                 </div>
+                <Field label={COPY.textResize} htmlFor="prop-text-resize" wide>
+                  <div className="segmented" id="prop-text-resize" role="group" aria-label={COPY.textResize}>
+                    {(
+                      [
+                        ["auto-width", COPY.autoWidth],
+                        ["fixed-width", COPY.fixedWidth],
+                      ] as const
+                    ).map(([mode, label]) => {
+                      const active = (node.textAutoResize ?? "auto-width") === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          data-testid={`prop-${mode}`}
+                          className={active ? "active" : undefined}
+                          aria-pressed={active}
+                          onClick={() => {
+                            if (!active) onChange(node.id, { textAutoResize: mode });
+                          }}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Field>
                 <Field label={COPY.textAlign} htmlFor="prop-ta" wide>
                   <select
                     id="prop-ta"

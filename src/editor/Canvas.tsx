@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
-import { ancestorTransformAttr, isTextCorner, nodeTransformAttr } from "../core/document";
-import { DEFAULT_LINE_HEIGHT, textLines, textMetricsOrEstimate } from "../core/text-layout";
+import { ancestorTransformAttr, isTextCorner, isTextSide, nodeTransformAttr } from "../core/document";
+import { lineHeightPx, textLayoutLines, textMetricsOrEstimate, wrapsText } from "../core/text-layout";
 import { apply, applyLinear, nodeFrameMatrix } from "../core/transform";
 import { SAFE_AREA_INSET } from "../core/safe-area";
 import type { DesignNode, Frame, TextNode } from "../core/types";
@@ -295,7 +295,7 @@ const HANDLE_FRACTION: Record<ResizeHandleId, [number, number]> = {
 };
 
 function handles(node: DesignNode) {
-  const ids = node.type === "text" ? RESIZE_HANDLE_IDS.filter(isTextCorner) : RESIZE_HANDLE_IDS;
+  const ids = node.type === "text" ? RESIZE_HANDLE_IDS.filter((id) => isTextCorner(id) || isTextSide(id)) : RESIZE_HANDLE_IDS;
   return ids.map((id) => {
     const [fx, fy] = HANDLE_FRACTION[id];
     return { id, fx, fy };
@@ -307,7 +307,7 @@ const BASELINE_SHIFT_EM = 0.36;
 
 /**
  * Edits text in place: drawn with the node's transform and type settings over the SVG text, which is hidden
- * while editing. Sized from the typed lines so nothing is cut off.
+ * while editing. Sized from the typed lines so nothing is cut off; fixed-width text wraps at its width.
  */
 function TextEditor({
   node,
@@ -338,10 +338,12 @@ function TextEditor({
     return () => cancelAnimationFrame(frame);
   }, [selectAll]);
   const fontSize = node.fontSize;
-  const lineHeight = fontSize * (node.lineHeight ?? DEFAULT_LINE_HEIGHT);
+  const lineHeight = lineHeightPx(node);
   const align = node.textAlign ?? "left";
-  const caretRoom = fontSize;
-  const inkRight = textMetricsOrEstimate({ ...node, content: editing.value }).box[2];
+  const wraps = wrapsText(node);
+  const caretRoom = wraps ? 0 : fontSize;
+  const edited = { ...node, content: editing.value };
+  const layout = textMetricsOrEstimate(edited);
   const m = nodeFrameMatrix(node, ancestors);
   const offsetX = align === "center" ? -caretRoom / 2 : align === "right" ? -caretRoom : 0;
   const offsetY = fontSize * (1 - BASELINE_SHIFT_EM) - lineHeight / 2;
@@ -353,12 +355,13 @@ function TextEditor({
         className="text-editor"
         data-testid="text-editor"
         data-doc-content
-        wrap="off"
+        wrap={wraps ? "soft" : "off"}
         spellCheck={false}
         style={{
           transform: `matrix(${m.a}, ${m.b}, ${m.c}, ${m.d}, ${m.e}, ${m.f}) translate(${offsetX}px, ${offsetY}px)`,
-          width: Math.max(inkRight, fontSize) + caretRoom,
-          height: textLines(editing.value).length * lineHeight,
+          width: wraps ? node.width : Math.max(layout.box[2], fontSize) + caretRoom,
+          height: textLayoutLines(edited, layout).length * lineHeight,
+          whiteSpace: wraps ? "pre-wrap" : undefined,
           fontFamily: node.fontFamily,
           fontSize,
           fontWeight: node.fontWeight,

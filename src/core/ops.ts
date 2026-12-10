@@ -213,17 +213,46 @@ function seamPatchWarnings(
   return out;
 }
 
+/** Copy of `input` with fixed-width text that has no width added as auto-width (listed in `deferred`). */
+function deferUnsizedFixedWidth(input: AddNodeInput, deferred: Set<AddNodeInput>): AddNodeInput {
+  const copy = { ...input, ...(input.children ? { children: input.children.map((child) => deferUnsizedFixedWidth(child, deferred)) } : {}) };
+  if (copy.type === "text" && copy.textAutoResize === "fixed-width" && copy.width === undefined) {
+    delete copy.textAutoResize;
+    deferred.add(copy);
+  }
+  return copy;
+}
+
+function deferredIds(inputs: AddNodeInput[], nodes: DesignNode[], deferred: Set<AddNodeInput>, out: string[] = []): string[] {
+  inputs.forEach((input, index) => {
+    const node = nodes[index];
+    if (!node) return;
+    if (deferred.has(input)) out.push(node.id);
+    if (input.children && node.type === "group") deferredIds(input.children, node.children, deferred, out);
+  });
+  return out;
+}
+
 export function addNodesEdit(nodes: PlacedNodeInput[], parentId?: string, returnMode: ReturnMode = "ids") {
   return edit((doc, measure) => {
     const parent = defaultParentId(doc, parentId);
     for (const node of nodes) rejectNestedPlacements(node.children);
     const split = nodes.map((node) => splitPlacements(node));
-    const added = addNodesToDoc(doc, split.map((item) => item.rest as AddNodeInput), parentId);
+    // 仮: fixed-width text without a width wraps at the width it measures as auto-width.
+    const deferred = new Set<AddNodeInput>();
+    const inputs = split.map((item) => deferUnsizedFixedWidth(item.rest as AddNodeInput, deferred));
+    const added = addNodesToDoc(doc, inputs, parentId);
     const placements = split.flatMap((item, index) => item.placements(added.nodes[index].id));
     measure(added.document);
+    const fixIds = deferredIds(inputs, added.nodes, deferred);
+    let sized = added.document;
+    if (fixIds.length) {
+      sized = updateNodesInDoc(sized, fixIds.map((id) => ({ id, patch: { textAutoResize: "fixed-width" } })));
+      measure(sized);
+    }
     const document = placements.length
-      ? resolvePlacements(added.document, placements, new Set(added.nodes.map((node) => node.id)))
-      : added.document;
+      ? resolvePlacements(sized, placements, new Set(added.nodes.map((node) => node.id)))
+      : sized;
     const created = added.nodes.map((node) => findNode(document, node.id) ?? node);
     return {
       document,
