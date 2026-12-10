@@ -105,6 +105,8 @@ export const COPY = {
   export: "Export",
   exportSelection: "Export selection",
   nSelected: (count: number) => `${count} selected`,
+  /** A multi-selection field whose nodes have different values. */
+  mixed: "Mixed",
   exportFrame: "Export frame",
   flipHorizontal: "Flip horizontal",
   alignNodesLeft: "Align left",

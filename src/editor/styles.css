@@ -528,6 +528,16 @@ html[data-editor-cursor] * {
   stroke-width: 1;
 }
 
+.marquee {
+  fill: rgba(13, 153, 255, 0.08);
+  stroke: var(--accent);
+}
+
+.multi-count {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+
 .layer-list {
   display: flex;
   flex-direction: column;

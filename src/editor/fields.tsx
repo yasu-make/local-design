@@ -95,6 +95,7 @@ export function NumberField({
   min = percent ? 0 : undefined,
   max = percent ? 100 : undefined,
   readOnlyHint,
+  mixed = false,
   onChange,
   ...rest
 }: Omit<InputProps, "min" | "max" | "step"> & {
@@ -108,6 +109,8 @@ export function NumberField({
   percent?: boolean;
   /** Shown as a read-only field with this tooltip. */
   readOnlyHint?: string;
+  /** The selected nodes differ: the field is empty and says "Mixed"; steps and drags start from `value`. */
+  mixed?: boolean;
   onChange: (value: number) => void;
 }) {
   const report = useContext(ReportContext);
@@ -117,7 +120,7 @@ export function NumberField({
   const inRange = (next: number) => (min === undefined || next >= min) && (max === undefined || next <= max);
   const send = (next: number) => {
     const to = end();
-    if (!Number.isFinite(next) || next === shown) return;
+    if (!Number.isFinite(next) || (next === shown && !mixed)) return;
     if (inRange(next)) to(next);
     else report(COPY.outOfRange(label, min, max));
   };
@@ -148,7 +151,8 @@ export function NumberField({
       aria-label={label}
       readOnly={readOnlyHint !== undefined}
       title={readOnlyHint}
-      value={draft ?? shown}
+      value={draft ?? (mixed ? "" : shown)}
+      placeholder={mixed ? COPY.mixed : rest.placeholder}
       onChange={(event) => {
         // Typing and pasting are InputEvents with an inputType; the wheel and steppers are not.
         if ((event.nativeEvent as InputEvent).inputType) type(event.target.value);

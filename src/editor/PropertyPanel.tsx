@@ -20,6 +20,8 @@ interface Props {
   filePath: string;
   frame: Frame;
   node: DesignNode | null;
+  /** Shown in place of the node properties when several nodes are selected. */
+  multi?: ReactNode;
   selectedIds: string[];
   zoom: number;
   vectorizing?: boolean;
@@ -44,6 +46,7 @@ export function PropertyPanel({
   filePath,
   frame,
   node,
+  multi = null,
   selectedIds,
   zoom,
   vectorizing = false,
@@ -73,7 +76,12 @@ export function PropertyPanel({
     <aside className="panel right" data-testid="property-panel">
       <h2>{COPY.properties}</h2>
       {warnings}
-      {node ? (
+      {multi ? (
+        <div className="props">
+          {multi}
+          {children}
+        </div>
+      ) : node ? (
         <div className="props">
           <Section title={COPY.position}>
             <div className="prop-grid">
@@ -623,7 +631,7 @@ export function PropertyPanel({
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="prop-section">
       <h3>{title}</h3>
@@ -632,7 +640,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Field({
+export function Field({
   label,
   htmlFor,
   wide,
