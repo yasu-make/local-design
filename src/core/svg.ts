@@ -390,7 +390,7 @@ function renderText(ctx: SvgRenderContext, node: TextNode): string {
     ctx.defs.push(`<path id="${pathId}" d="${escapeXml(node.textPath.d)}"/>`);
   }
   const font = textFontAttrs(node);
-  const inner = textBodyXml(node, metrics.lineX, pathId, metrics.runs);
+  const inner = textBodyXml(node, metrics, pathId);
   const fill = fillAttr(ctx, node.fill ?? DEFAULTS.textFill);
   const width = node.strokeWidth;
   if (!hasPaint(node.stroke) || !(width > 0)) {
@@ -428,7 +428,7 @@ function renderOuterStrokes(ctx: SvgRenderContext, node: DesignNode, silhouetteP
           ctx.defs.push(`<path id="${pathId}" d="${escapeXml(node.textPath.d)}"/>`);
         }
         const metrics = textMetricsOrEstimate(node);
-        const inner = textBodyXml(node, metrics.lineX, pathId, metrics.runs);
+        const inner = textBodyXml(node, metrics, pathId);
         return `<text${textFontAttrs(node)}${paint}>${inner}</text>`;
       }
       const geom = filledExteriorPathData(node, silhouettePad, false);

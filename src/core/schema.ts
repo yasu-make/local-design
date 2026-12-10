@@ -195,6 +195,7 @@ const textMetricsSchema = z.object({
   box: z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()]),
   lineX: z.array(z.number().finite()),
   runs: z.array(z.array(z.object({ text: z.string(), x: z.number().finite(), fontFamily: z.string() }))).optional(),
+  lines: z.array(z.string()).optional(),
 });
 
 const placementRef = z.string().min(1).max(200);
@@ -267,6 +268,7 @@ export const yPlacementSchema = z.union(
 );
 
 const textAlignSchema = z.enum(["left", "center", "right"]);
+export const textAutoResizeSchema = z.enum(["auto-width", "fixed-width"]);
 
 export const colorAdjustSchema = z.object({
   brightness: z.number().finite().min(-1).max(1).optional(),
@@ -384,6 +386,7 @@ export const designNodeSchema: z.ZodType<DesignNode> = z.lazy(() =>
       textAlign: textAlignSchema.optional(),
       letterSpacing: z.number().finite().optional(),
       lineHeight: z.number().finite().positive().optional(),
+      textAutoResize: textAutoResizeSchema.optional(),
       textPath: textPathSchema.nullable().optional(),
       metrics: textMetricsSchema.optional(),
       fill: paintSchema,

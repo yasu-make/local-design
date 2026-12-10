@@ -15,10 +15,13 @@ import {
   lineBaseline,
   round3,
   textBodyXml,
+  textBoxSize,
   textFontAttrs,
   textLines,
   textMetricsKey,
   unionBox4,
+  wrapsText,
+  wrapText,
 } from "./text-layout.js";
 import { attr, escapeXml } from "./xml.js";
 import type { DesignDocument, Frame, TextMetrics, TextNode, TextRun } from "./types.js";
@@ -35,6 +38,9 @@ type Box4 = [number, number, number, number];
 const FONT_EXT = /\.(ttf|otf|ttc|otc)$/i;
 const CACHE_LIMIT = 1000;
 const cache = new Map<string, TextMetrics>();
+/** Advance and ink right edge of words and characters that fixed-width text wraps with, by fonts hash + run. */
+type Advance = { advance: number; right: number };
+const advanceCache = new Map<string, Advance>();
 
 async function fontsIn(dir: string): Promise<string[]> {
   try {
@@ -87,12 +93,12 @@ function measuredKey(node: TextNode, hash: string, plan: TextFontPlan | null): s
   return `${textMetricsKey(node)} ${hash}${faces}`;
 }
 
-function remember(key: string, metrics: TextMetrics): void {
-  if (cache.size >= CACHE_LIMIT) {
-    const oldest = cache.keys().next().value;
-    if (oldest !== undefined) cache.delete(oldest);
+function remember<T>(store: Map<string, T>, key: string, value: T, limit = CACHE_LIMIT): void {
+  if (store.size >= limit) {
+    const oldest = store.keys().next().value;
+    if (oldest !== undefined) store.delete(oldest);
   }
-  cache.set(key, metrics);
+  store.set(key, value);
 }
 
 /** One run of a line, measured alone at x=0. */
@@ -111,6 +117,8 @@ interface Probe {
   lines: RunProbe[][];
   /** Store the runs in metrics (the plan split the text or replaced its font). */
   split: boolean;
+  /** Wrapped lines (fixed width), stored in metrics. */
+  wrapped?: string[];
 }
 
 /** Whitespace has no ink, so its advance is that of "|" + it minus that of "|". */
@@ -135,17 +143,23 @@ function runMarkup(node: TextNode, line: number, run: RunProbe, withAdvance: boo
   return pair(run.id, body) + (body === run.text ? "" : pair(`${run.id}b`, BAR));
 }
 
-function probeMarkup(node: TextNode, index: number, key: string, plan: TextFontPlan | null): { defs: string; body: string; probe: Probe } {
+function probeMarkup(
+  node: TextNode,
+  index: number,
+  key: string,
+  plan: TextFontPlan | null,
+  wrapped?: string[],
+): { defs: string; body: string; probe: Probe } {
   if (node.textPath) {
     const pathId = `mp${index}`;
     const pathGroup = `m${index}_p`;
     return {
       defs: `<path id="${pathId}" d="${escapeXml(node.textPath.d)}"/>`,
-      body: `<g id="${pathGroup}"><text${textFontAttrs(node)}>${textBodyXml(node, [0], pathId)}</text></g>`,
+      body: `<g id="${pathGroup}"><text${textFontAttrs(node)}>${textBodyXml(node, { lineX: [0] }, pathId)}</text></g>`,
       probe: { node, key, pathGroup, lines: [], split: false },
     };
   }
-  const runs = plan?.lines ?? textLines(node.content).map((text) => [{ text, fontFamily: node.fontFamily }]);
+  const runs = plan?.lines ?? (wrapped ?? textLines(node.content)).map((text) => [{ text, fontFamily: node.fontFamily }]);
   const bodies: string[] = [];
   const lines = runs.map((line, lineIndex) =>
     line.map((run, runIndex): RunProbe => {
@@ -154,7 +168,7 @@ function probeMarkup(node: TextNode, index: number, key: string, plan: TextFontP
       return probe;
     }),
   );
-  return { defs: "", body: bodies.join(""), probe: { node, key, lines, split: Boolean(plan?.lines) } };
+  return { defs: "", body: bodies.join(""), probe: { node, key, lines, split: Boolean(plan?.lines), wrapped } };
 }
 
 function segmentBoxes(usvg: string): Map<string, Box4 | null> {
@@ -219,6 +233,7 @@ function metricsFromProbe(probe: Probe, boxes: Map<string, Box4 | null>): TextMe
   const lineX = alignLineXs(
     lineBoxes.map((box) => (box ? [box[0], box[2]] : null)),
     node.textAlign ?? "left",
+    probe.wrapped ? node.width : undefined,
   );
   let box: Box4 | null = null;
   lineBoxes.forEach((line, index) => {
@@ -228,7 +243,74 @@ function metricsFromProbe(probe: Probe, boxes: Map<string, Box4 | null>): TextMe
   });
   const metrics: TextMetrics = { key, box: box ?? [0, 0, 1, fontSize], lineX: lineX.map(round3) };
   if (probe.split) metrics.runs = runs;
+  if (probe.wrapped) metrics.lines = probe.wrapped;
   return metrics;
+}
+
+interface AdvanceProbe {
+  node: TextNode;
+  text: string;
+  fontFamily: string;
+}
+
+/** Advances of `probes` (by cache id) in one resvg pass, into `out` and the cache. */
+function measureAdvances(probes: Map<string, AdvanceProbe>, fontFiles: string[], out: Map<string, Advance>): void {
+  const entries = [...probes];
+  const runs = entries.map(([, probe], index): RunProbe => ({ id: `m${index}_a`, text: probe.text, fontFamily: probe.fontFamily }));
+  const body = entries.map(([, probe], index) => runMarkup(probe.node, 0, runs[index], true)).join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1">${body}</svg>`;
+  const boxes = segmentBoxes(new Resvg(svg, { font: resvgFontOptions(svg, fontFiles) }).toString());
+  entries.forEach(([id, probe], index) => {
+    const run = runs[index];
+    const advance = runAdvance(boxes, run, probe.node.letterSpacing ?? 0);
+    const size = { advance, right: boxes.get(`${run.id}s`)?.[2] ?? 0 };
+    out.set(id, size);
+    remember(advanceCache, id, size, CACHE_LIMIT * 20);
+  });
+}
+
+/**
+ * Wrapped lines of fixed-width nodes, from resvg advances of each piece in the font the plan draws it with.
+ * A first wrap with unknown pieces counted as too wide asks for every word, space and character; one resvg pass
+ * measures them, then the wrap runs again. Kerning between pieces is left out; the drawn lines are measured as a whole.
+ */
+function wrapNodes(
+  items: Array<{ node: TextNode; plan: TextFontPlan | null }>,
+  fontFiles: string[],
+  hash: string,
+  faces: () => FontFaceInfo[],
+): string[][] {
+  const runsOf = new Map<string, Array<{ text: string; fontFamily: string }>>();
+  const missing = new Map<string, AdvanceProbe>();
+  const measured = new Map<string, Advance>();
+  const wrapAll = () =>
+    items.map(({ node, plan }, index) => {
+      const font = textFontAttrs(node);
+      const measure = (text: string) => {
+        const memo = `${index} ${text}`;
+        let runs = runsOf.get(memo);
+        if (!runs) {
+          runs = (plan && planTextFonts(node, faces(), [text]).lines?.[0]) || [{ text, fontFamily: node.fontFamily }];
+          runsOf.set(memo, runs);
+        }
+        let advance = 0;
+        let right = 0;
+        for (const run of runs) {
+          const id = `${hash} ${JSON.stringify([font, run.fontFamily, run.text])}`;
+          const size = measured.get(id) ?? advanceCache.get(id);
+          if (!size) missing.set(id, { node, ...run });
+          else if (size.right > 0) right = advance + size.right;
+          advance += size?.advance ?? 0;
+        }
+        return { advance, right: missing.size ? Infinity : right };
+      };
+      return wrapText(node.content, node.width, measure);
+    });
+  const wrapped = wrapAll();
+  if (missing.size === 0) return wrapped;
+  measureAdvances(missing, fontFiles, measured);
+  missing.clear();
+  return wrapAll();
 }
 
 /**
@@ -254,10 +336,21 @@ function measureTextNodes(nodes: TextNode[], fontFiles: string[] = []): TextNode
     else pending.push({ node, key, plan });
   }
   if (pending.length === 0) return measured;
+  const wrapping = pending.filter((item) => wrapsText(item.node));
+  const wrappedLines = new Map<TextNode, string[]>();
+  if (wrapping.length) {
+    const allFaces = () => (faces ??= exportFaces(fontFiles));
+    wrapNodes(wrapping, fontFiles, hash, allFaces).forEach((lines, index) => {
+      const item = wrapping[index];
+      wrappedLines.set(item.node, lines);
+      // Fonts per wrapped line: the drawn runs follow the wrap points.
+      if (item.plan) item.plan = planTextFonts(item.node, allFaces(), lines);
+    });
+  }
   const defs: string[] = [];
   const bodies: string[] = [];
   const probes: Probe[] = pending.map(({ node, key, plan }, index) => {
-    const markup = probeMarkup(node, index, key, plan);
+    const markup = probeMarkup(node, index, key, plan, wrappedLines.get(node));
     if (markup.defs) defs.push(markup.defs);
     bodies.push(markup.body);
     return markup.probe;
@@ -269,21 +362,17 @@ function measureTextNodes(nodes: TextNode[], fontFiles: string[] = []): TextNode
   const boxes = segmentBoxes(usvg);
   for (const probe of probes) {
     const metrics = metricsFromProbe(probe, boxes);
-    remember(metrics.key, metrics);
+    remember(cache, metrics.key, metrics);
     applyMetrics(probe.node, metrics);
   }
   return measured;
 }
 
-function round2(value: number): number {
-  return Math.round(value * 100) / 100;
-}
-
 function applyMetrics(node: TextNode, metrics: TextMetrics): void {
   node.metrics = { key: metrics.key, box: [...metrics.box], lineX: [...metrics.lineX] };
   if (metrics.runs) node.metrics.runs = metrics.runs.map((line) => line.map((run) => ({ ...run })));
-  node.width = round2(Math.max(1, metrics.box[2]));
-  node.height = round2(Math.max(1, metrics.box[3]));
+  if (metrics.lines) node.metrics.lines = [...metrics.lines];
+  Object.assign(node, textBoxSize(node, node.metrics));
 }
 
 

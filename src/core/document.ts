@@ -14,7 +14,6 @@ import {
   nodeFrameMatrix,
   nodeLocalMatrix,
   nodePivot,
-  type Affine,
 } from "./transform.js";
 import type {
   AddNodeInput,
@@ -35,19 +34,18 @@ import type {
   TextMetrics,
   TextNode,
 } from "./types.js";
-import { currentTextMetrics, metricsKeyFitsNode, textMetricsKey, textMetricsOrEstimate } from "./text-layout.js";
+import { currentTextMetrics, metricsKeyFitsNode, textBoxSize, textMetricsKey, wrapsText } from "./text-layout.js";
 import { shapePathD } from "./shapes.js";
 import { detachInstanceNode, syncDocument } from "./components.js";
 import { applyStylePatch, cleanUse, patchedUse, resolveStyle } from "./style.js";
 
-/** width/height of a text node follow its ink box (measured, or estimated until resvg measures it). */
+/**
+ * width/height of a text node follow its ink box (measured, or estimated until resvg measures it); with a
+ * fixed width, the height follows the wrapped lines.
+ */
 function withEstimatedTextSize(node: TextNode): TextNode {
-  const box = textMetricsOrEstimate(node).box;
-  return {
-    ...node,
-    width: round2(Math.max(1, box[2])),
-    height: round2(Math.max(1, box[3])),
-  };
+  const sized = wrapsText(node) ? { ...node, width: round2(Math.max(1, node.width)) } : node;
+  return { ...sized, ...textBoxSize(sized) };
 }
 
 export interface MeasuredText {
@@ -504,7 +502,10 @@ export function createNodeFromInput(input: AddNodeInput): DesignNode {
         fill: input.fill === undefined ? DEFAULTS.textFill : input.fill,
         ...strokeFromInput(input),
       };
-      return withEstimatedTextSize(text);
+      const sized = withEstimatedTextSize(text);
+      if (input.textAutoResize === undefined) return sized;
+      // Fixed width without a width wraps at the width the text has as auto-width (ops.ts measures it).
+      return withEstimatedTextSize({ ...sized, textAutoResize: input.textAutoResize, width: input.width ?? sized.width });
     }
     case "image": {
       const src = input.src?.trim() ?? "";
@@ -596,14 +597,44 @@ export function addNodes(
 
 const TEXT_CORNERS = ["nw", "ne", "se", "sw"] as const;
 export type TextCorner = (typeof TEXT_CORNERS)[number];
+const TEXT_SIDES = ["e", "w"] as const;
+export type TextSide = (typeof TEXT_SIDES)[number];
 
-/** Text scales from its corners only: it has no fixed width or height yet. */
+/** Text corners scale the font. */
 export function isTextCorner(handle: string): handle is TextCorner {
   return (TEXT_CORNERS as readonly string[]).includes(handle);
 }
 
+/** Text sides set a fixed width the lines wrap to. The height follows the lines, so there are no n/s handles. */
+export function isTextSide(handle: string): handle is TextSide {
+  return (TEXT_SIDES as readonly string[]).includes(handle);
+}
+
 /**
- * Drag a text node's corner: fontSize, letterSpacing, strokeWidth and pivot scale by one factor
+ * Drag a text node's left or right side: the text becomes fixed-width and only the width changes (lines wrap
+ * to it). The opposite side stays put, or the middle with `fromCenter`; the top stays put.
+ * `dx` is the pointer delta in the node's local space (see frameDeltaToLocal).
+ */
+export function resizeTextWidth(doc: DesignDocument, id: string, side: TextSide, dx: number, fromCenter = false): DesignDocument {
+  const node = findNode(doc, id);
+  if (!node || node.type !== "text") throw new Error(`Text node not found: ${id}`);
+  const sideX = side === "w" ? -1 : 1;
+  const width = round2(Math.max(1, node.width + sideX * dx * (fromCenter ? 2 : 1)));
+  // The height follows the new lines, which moves the rotation pivot.
+  const next = withEstimatedTextSize({ ...node, textAutoResize: "fixed-width", width });
+  const at = keepPoint(node, next, fromCenter ? 0.5 : sideX < 0 ? 1 : 0, 0);
+  return updateNodes(doc, [{ id, patch: { textAutoResize: "fixed-width", width, ...at } }]);
+}
+
+/** x/y for `after` (same rotation and scale) that keep the box point (ax, ay), as fractions of the size, where `before` has it. */
+function keepPoint(before: DesignNode, after: { width: number; height: number }, ax: number, ay: number): { x: number; y: number } {
+  const fixed = apply(nodeLocalMatrix(before), ax * before.width, ay * before.height);
+  const moved = apply(nodeLocalMatrix({ ...before, ...after, x: 0, y: 0 }), ax * after.width, ay * after.height);
+  return { x: fixed.x - moved.x, y: fixed.y - moved.y };
+}
+
+/**
+ * Drag a text node's corner: fontSize, letterSpacing, strokeWidth, pivot and a fixed width scale by one factor
  * (the drag projected on the box diagonal) and the opposite corner of the selection box stays put, or the middle
  * with `fromCenter`.
  * `dx`/`dy` are the pointer delta in the node's local space (see frameDeltaToLocal).
@@ -635,6 +666,7 @@ export function scaleTextFromCorner(
   if (node.letterSpacing !== undefined) patch.letterSpacing = round2(node.letterSpacing * factor);
   if (node.pivotX !== undefined) patch.pivotX = node.pivotX * factor;
   if (node.pivotY !== undefined) patch.pivotY = node.pivotY * factor;
+  if (wrapsText(node)) patch.width = round2(node.width * factor);
   let scaled = applyPatch(node, patch) as TextNode;
   // Glyphs scale with the font, so measured metrics scaled by the same factor stand in until resvg measures again.
   const metrics = currentTextMetrics(node);
@@ -642,6 +674,7 @@ export function scaleTextFromCorner(
     scaled = withEstimatedTextSize({
       ...scaled,
       metrics: {
+        ...metrics,
         key: textMetricsKey(scaled),
         box: metrics.box.map((value) => value * factor) as TextMetrics["box"],
         lineX: metrics.lineX.map((value) => value * factor),
@@ -652,11 +685,7 @@ export function scaleTextFromCorner(
     });
   }
   const [ax, ay] = fromCenter ? [0.5, 0.5] : [1 - fx, 1 - fy];
-  const anchor = (target: TextNode, matrix: Affine) => apply(matrix, ax * target.width, ay * target.height);
-  const fixed = anchor(node, nodeLocalMatrix(node));
-  const moved = anchor(scaled, nodeLocalMatrix({ ...scaled, x: 0, y: 0 }));
-  scaled.x = fixed.x - moved.x;
-  scaled.y = fixed.y - moved.y;
+  Object.assign(scaled, keepPoint(node, scaled, ax, ay));
   childrenOf(location.parent)[location.index] = scaled;
   return commitValid(bumpRevision(next));
 }
@@ -696,9 +725,7 @@ export function resizeFromHandle(
   // The point that stays: the middle, the opposite side, or the middle along an axis the handle does not move.
   const ax = fromCenter || !sideX ? 0.5 : sideX < 0 ? 1 : 0;
   const ay = fromCenter || !sideY ? 0.5 : sideY < 0 ? 1 : 0;
-  const fixed = apply(nodeLocalMatrix(node), ax * node.width, ay * node.height);
-  const moved = apply(nodeLocalMatrix({ ...node, x: 0, y: 0, width, height }), ax * width, ay * height);
-  return updateNodes(doc, [{ id, patch: { x: fixed.x - moved.x, y: fixed.y - moved.y, width, height } }]);
+  return updateNodes(doc, [{ id, patch: { ...keepPoint(node, { width, height }, ax, ay), width, height } }]);
 }
 
 export function round2(value: number): number {

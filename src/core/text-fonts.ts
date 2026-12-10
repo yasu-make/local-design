@@ -71,8 +71,8 @@ export function exportFaces(fontFiles: string[]): FontFaceInfo[] {
   return fontCatalog([...BUNDLED_FONT_FILES, ...fontFiles]);
 }
 
-/** The fonts for a node that bundledFontDrawsNode rejected. */
-export function planTextFonts(node: TextNode, faces: FontFaceInfo[]): TextFontPlan {
+/** The fonts for a node that bundledFontDrawsNode rejected, for its `lines` (default: as written). */
+export function planTextFonts(node: TextNode, faces: FontFaceInfo[], lines = textLines(node.content)): TextFontPlan {
   const resolve = (family: string): Candidate | null => {
     const face = matchFace(faces, family, node.fontWeight);
     return face && face.outlines ? { family, face } : null;
@@ -112,7 +112,7 @@ export function planTextFonts(node: TextNode, faces: FontFaceInfo[]): TextFontPl
   const has = (candidate: Candidate, code: number) => faceCodePoints(candidate.face).has(code);
   const used = new Set<Candidate>([primary]);
   let split = missing;
-  const planned = textLines(node.content).map((line) => {
+  const planned = lines.map((line) => {
     const runs: Array<{ text: string; fontFamily: string; candidate: Candidate | null }> = [];
     for (const char of line) {
       const code = char.codePointAt(0)!;
