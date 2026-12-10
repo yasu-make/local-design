@@ -17,6 +17,7 @@ import { apply, nodeLocalMatrix, nodeFrameMatrix } from "../src/core/transform.j
 import type { DesignNode, GroupNode } from "../src/core/types.js";
 import {
   doubleClickTarget,
+  layerDropIndex,
   marqueeHits,
   pickTarget,
   selectionBounds,
@@ -179,5 +180,24 @@ describe("moveByFrameDelta", () => {
     const moved = moveByFrameDelta(document, [a, c], 10, -5);
     expect([findNode(moved, a)!.x, findNode(moved, a)!.y]).toEqual([10, -5]);
     expect([findNode(moved, c)!.x, findNode(moved, c)!.y]).toEqual([310, 195]);
+  });
+});
+
+describe("layerDropIndex", () => {
+  // Back to front, as in frame.children; the panel lists d, c, b, a from the top.
+  const siblings = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }];
+
+  it("puts the node in front of a row it is dropped above, behind one it is dropped below", () => {
+    expect(layerDropIndex(siblings, "a", "d", "above")).toBe(3);
+    expect(layerDropIndex(siblings, "a", "c", "below")).toBe(1);
+    expect(layerDropIndex(siblings, "d", "a", "below")).toBe(0);
+    expect(layerDropIndex(siblings, "d", "b", "above")).toBe(2);
+  });
+
+  it("is null when the order would not change or the row is not a sibling", () => {
+    expect(layerDropIndex(siblings, "b", "a", "above")).toBeNull();
+    expect(layerDropIndex(siblings, "b", "c", "below")).toBeNull();
+    expect(layerDropIndex(siblings, "b", "zz", "above")).toBeNull();
+    expect(layerDropIndex(siblings, "zz", "a", "above")).toBeNull();
   });
 });

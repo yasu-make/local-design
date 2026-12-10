@@ -22,6 +22,7 @@ import type { DesignNode, Frame } from "../core/types";
 import { COPY } from "./copy";
 import { TextField } from "./fields";
 import { IconButton } from "./IconButton";
+import { DRAG_THRESHOLD, layerDropIndex } from "./selection";
 
 const TYPE_ICONS: Record<DesignNode["type"], LucideIcon> = {
   rect: Square,
@@ -42,6 +43,14 @@ interface LayerHandlers {
   onReorder: (id: string, direction: "up" | "down") => void;
 }
 
+type RowPointerDown = (event: React.PointerEvent<HTMLElement>, node: DesignNode, siblings: DesignNode[]) => void;
+
+/** Where a dragged row would land: above or below a sibling row. */
+interface LayerDrop {
+  id: string;
+  place: "above" | "below";
+}
+
 interface Props extends LayerHandlers {
   frame: Frame;
   frames: Frame[];
@@ -49,7 +58,86 @@ interface Props extends LayerHandlers {
   onAddFrame: () => void;
   onRenameFrame: (id: string, name: string) => void;
   onDeleteFrame: (id: string) => void;
+  /** Move a node to `index` among its siblings (reorderNodes' "index"). */
+  onMove: (id: string, index: number) => void;
 }
+
+/**
+ * Drag a layer row up or down among its siblings. Moving into or out of a group is not offered (仮), and a
+ * locked row is neither dragged nor dropped next to. Escape and pointercancel drop the drag.
+ */
+function useLayerDrag(onMove: (id: string, index: number) => void) {
+  const [drop, setDrop] = useState<LayerDrop | null>(null);
+  const latestMove = useRef(onMove);
+  latestMove.current = onMove;
+  const cleanup = useRef<(() => void) | null>(null);
+  useEffect(() => () => cleanup.current?.(), []);
+
+  /** `siblings`: the dragged node's parent's children, back to front; only their rows take the drop. */
+  const onRowPointerDown: RowPointerDown = (event, node, siblings) => {
+    if (event.button !== 0 || node.locked || (event.target as Element).closest("button")) return;
+    cleanup.current?.();
+    const start = { x: event.clientX, y: event.clientY };
+    let active = false;
+    let target: LayerDrop | null = null;
+    const show = (next: LayerDrop | null) => {
+      target = next;
+      setDrop(next);
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("keydown", key, true);
+      document.body.classList.remove("layer-dragging");
+      cleanup.current = null;
+      show(null);
+    };
+    const move = (moveEvent: PointerEvent) => {
+      if (!active) {
+        if (Math.hypot(moveEvent.clientX - start.x, moveEvent.clientY - start.y) < DRAG_THRESHOLD) return;
+        active = true;
+        // A press on the name would otherwise go on selecting its text.
+        if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+        window.getSelection()?.removeAllRanges();
+        document.body.classList.add("layer-dragging");
+      }
+      const row = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY)?.closest<HTMLElement>("[data-layer-id]");
+      const ok =
+        row &&
+        row.dataset.layerId !== node.id &&
+        siblings.some((sibling) => sibling.id === row.dataset.layerId) &&
+        row.dataset.locked !== "true";
+      if (!ok) return show(null);
+      const box = row.getBoundingClientRect();
+      const place = moveEvent.clientY < box.top + box.height / 2 ? "above" : "below";
+      const id = row.dataset.layerId!;
+      if (target?.id !== id || target?.place !== place) show({ id, place });
+    };
+    const up = () => {
+      const landed = target;
+      end();
+      if (!landed) return;
+      const index = layerDropIndex(siblings, node.id, landed.id, landed.place);
+      if (index !== null) latestMove.current(node.id, index);
+    };
+    const key = (keyEvent: KeyboardEvent) => {
+      if (keyEvent.key !== "Escape") return;
+      // Only the drag ends; the selection and the tool stay as they are.
+      keyEvent.preventDefault();
+      keyEvent.stopImmediatePropagation();
+      end();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("keydown", key, true);
+    cleanup.current = end;
+  };
+
+  return { drop, onRowPointerDown };
+}
+
 
 export function LayerPanel({
   frame,
@@ -64,7 +152,9 @@ export function LayerPanel({
   onAddFrame,
   onRenameFrame,
   onDeleteFrame,
+  onMove,
 }: Props) {
+  const { drop, onRowPointerDown } = useLayerDrag(onMove);
   return (
     <aside className="panel" data-testid="layer-panel">
       <div className="panel-heading">
@@ -82,8 +172,10 @@ export function LayerPanel({
       />
       <h2>{COPY.layers}</h2>
       <LayerList
-        nodes={[...frame.children].reverse()}
+        siblings={frame.children}
         selectedIds={selectedIds}
+        drop={drop}
+        onRowPointerDown={onRowPointerDown}
         depth={0}
         onSelect={onSelect}
         onRename={onRename}
@@ -278,18 +370,34 @@ function FrameSwitcher({
   );
 }
 
-function LayerList(props: LayerHandlers & { nodes: DesignNode[]; depth: number }) {
+function LayerList(
+  props: LayerHandlers & {
+    /** Back to front, as stored; listed front first. */
+    siblings: DesignNode[];
+    depth: number;
+    drop: LayerDrop | null;
+    onRowPointerDown: RowPointerDown;
+  },
+) {
   return (
     <div className="layer-list">
-      {props.nodes.map((node) => {
+      {[...props.siblings].reverse().map((node) => {
         const TypeIcon = TYPE_ICONS[node.type];
+        const place = props.drop?.id === node.id ? props.drop.place : null;
         return (
-          <div key={node.id}>
+          // The block holds the row and, for a group, its children: "below" a group is below all of it.
+          <div key={node.id} className="layer-block">
+            {place ? (
+              <div className={`layer-drop-indicator ${place}`} data-testid="layer-drop-indicator" aria-hidden />
+            ) : null}
             <div
               className={`layer ${props.selectedIds.includes(node.id) ? "selected" : ""}`}
               data-testid={`layer-${node.id}`}
+              data-layer-id={node.id}
+              data-locked={node.locked}
               style={{ paddingLeft: 6 + props.depth * 12 }}
               onClick={(event) => props.onSelect(node.id, event.shiftKey)}
+              onPointerDown={(event) => props.onRowPointerDown(event, node, props.siblings)}
             >
               <button
                 type="button"
@@ -372,7 +480,7 @@ function LayerList(props: LayerHandlers & { nodes: DesignNode[]; depth: number }
               </button>
             </div>
             {node.type === "group" ? (
-              <LayerList {...props} nodes={[...node.children].reverse()} depth={props.depth + 1} />
+              <LayerList {...props} siblings={node.children} depth={props.depth + 1} />
             ) : null}
           </div>
         );
