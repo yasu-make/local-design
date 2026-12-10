@@ -9,7 +9,9 @@ import {
   scaleTextFromCorner,
   updateNodes,
 } from "../src/core/document.js";
+import { faceCodePoints } from "../src/core/font-catalog.js";
 import { loadDocumentFile, saveDocumentFile } from "../src/core/io.js";
+import { exportFaces } from "../src/core/text-fonts.js";
 import { exportFramePngResult } from "../src/core/png.js";
 import { frameToSvg } from "../src/core/svg.js";
 import { apply, nodeLocalMatrix } from "../src/core/transform.js";
@@ -118,7 +120,9 @@ describe("fixed-width text layout (resvg)", () => {
     expect(shown.height).toBe(count * 32 * 1.5);
   });
 
-  it("wraps Japanese text in a system font by characters", () => {
+  // CI runners may have no Japanese font; resvg then draws nothing for these characters.
+  const hasJapaneseFont = exportFaces([]).some((face) => face.outlines && faceCodePoints(face).has("吾".codePointAt(0)!));
+  it.skipIf(!hasJapaneseFont)("wraps Japanese text in a system font by characters", () => {
     const { doc, id } = textDoc({
       content: "吾輩は猫である。名前はまだ無い。",
       fontFamily: "Inter, Hiragino Sans, Yu Gothic, Noto Sans CJK JP, sans-serif",
