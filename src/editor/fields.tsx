@@ -1,7 +1,7 @@
 import { createContext, memo, useContext, useEffect, useId, useRef, useState } from "react";
 import type { InputHTMLAttributes, KeyboardEvent, RefObject } from "react";
 import { COPY } from "./copy";
-import { SCRUB_THRESHOLD, clamp, decimalsOf, scrubMove, scrubValue, type ScrubRange } from "./scrub";
+import { SCRUB_THRESHOLD, clamp, decimalsOf, scrubDelta, scrubMove, scrubValue, type ScrubRange } from "./scrub";
 
 /** Where a field says why it did not take a value (the status bar). */
 export const ReportContext = createContext<(message: string) => void>(() => undefined);
@@ -205,8 +205,9 @@ type ScrubField = ScrubRange & { value: number; send: (value: number) => void };
 /**
  * Dragging a field's label (its `for` label or the label around it) changes the value: a live preview, kept as one
  * undo step on release. A press that moves less than SCRUB_THRESHOLD is a click and focuses the input as before.
- * Escape and pointercancel put the value back. Pointer capture keeps the drag going outside the window; there is
- * no pointer lock (仮).
+ * Escape and pointercancel put the value back. Once the press becomes a drag the label asks for the pointer lock, so
+ * the value keeps changing at the window edge (movementX); without the lock it follows clientX. Losing the lock
+ * mid-drag (the browser's Escape) puts the value back too.
  */
 function useLabelScrub(input: RefObject<HTMLInputElement | null>, enabled: boolean, field: ScrubField) {
   const scrub = useContext(ScrubContext);
@@ -223,30 +224,65 @@ function useLabelScrub(input: RefObject<HTMLInputElement | null>, enabled: boole
       raw: number;
       sent: number;
       state: "pressed" | "dragging" | "cancelled";
+      /** The pointer lock was asked for; it may still be refused. */
+      lockAsked: boolean;
     };
     let drag: Drag | null = null;
+    const hasLock = (d: Drag) => document.pointerLockElement === d.label;
     const swallowClick = (event: MouseEvent) => {
       event.preventDefault();
       event.stopPropagation();
     };
+    const unlock = (d: Drag) => {
+      if (hasLock(d)) document.exitPointerLock();
+    };
     const release = (d: Drag) => {
       if (d.label.hasPointerCapture(d.pointerId)) d.label.releasePointerCapture(d.pointerId);
+      unlock(d);
       document.body.classList.remove("scrubbing");
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("keydown", onKeyDown, true);
     };
     const revert = (d: Drag) => {
       if (d.sent !== d.start) latest.current.send(d.start);
       latest.current.scrub.end(false);
       d.state = "cancelled";
+      unlock(d);
       document.body.classList.remove("scrubbing");
+    };
+    const lockPointer = (d: Drag) => {
+      d.lockAsked = true;
+      // Older browsers return nothing, newer ones a promise; a refusal leaves the drag on clientX.
+      try {
+        const asked: unknown = d.label.requestPointerLock();
+        if (asked instanceof Promise) asked.catch(() => {});
+      } catch {
+        // Not allowed here.
+      }
     };
     const onDown = (event: PointerEvent) => {
       if (event.button !== 0 || drag || input.current?.contains(event.target as Node)) return;
       const label = event.currentTarget as HTMLLabelElement;
       label.setPointerCapture(event.pointerId);
-      drag = { label, pointerId: event.pointerId, downX: event.clientX, lastX: event.clientX, start: 0, raw: 0, sent: 0, state: "pressed" };
+      drag = {
+        label,
+        pointerId: event.pointerId,
+        downX: event.clientX,
+        lastX: event.clientX,
+        start: 0,
+        raw: 0,
+        sent: 0,
+        state: "pressed",
+        lockAsked: false,
+      };
+      // On the window: the pointer lock takes the pointer capture away, and the release must still end the drag.
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
     };
-    const onMove = (event: PointerEvent) => {
+    function onMove(event: PointerEvent) {
       const d = drag;
       if (!d || event.pointerId !== d.pointerId || d.state === "cancelled") return;
       if (d.state === "pressed") {
@@ -256,15 +292,16 @@ function useLabelScrub(input: RefObject<HTMLInputElement | null>, enabled: boole
         latest.current.scrub.begin();
         document.body.classList.add("scrubbing");
         window.addEventListener("keydown", onKeyDown, true);
+        lockPointer(d);
       }
-      d.raw = scrubMove(d.raw, event.clientX - d.lastX, event, latest.current);
+      d.raw = scrubMove(d.raw, scrubDelta(event, d.lastX, hasLock(d)), event, latest.current);
       d.lastX = event.clientX;
       const next = scrubValue(d.raw, event, latest.current);
       if (next === d.sent) return;
       d.sent = next;
       latest.current.send(next);
-    };
-    const onUp = (event: PointerEvent) => {
+    }
+    function onUp(event: PointerEvent) {
       const d = drag;
       if (!d || event.pointerId !== d.pointerId) return;
       drag = null;
@@ -274,35 +311,43 @@ function useLabelScrub(input: RefObject<HTMLInputElement | null>, enabled: boole
       // The click that follows a drag must not focus the input.
       d.label.addEventListener("click", swallowClick, { capture: true, once: true });
       setTimeout(() => d.label.removeEventListener("click", swallowClick, { capture: true }));
-    };
-    const onCancel = (event: PointerEvent) => {
+    }
+    function onCancel(event: PointerEvent) {
       const d = drag;
       if (!d || event.pointerId !== d.pointerId) return;
       drag = null;
       release(d);
       if (d.state === "dragging") revert(d);
+    }
+    const onLostCapture = (event: PointerEvent) => {
+      // Taking the pointer lock releases the capture; the drag goes on.
+      if (!drag?.lockAsked) onCancel(event);
     };
+    function onLockChange() {
+      // A lock that comes after its drag ended (a quick release) is let go at once.
+      const locked = labels.find((label) => document.pointerLockElement === label);
+      if (locked && drag?.label !== locked) document.exitPointerLock();
+      // The lock went away by itself (the browser's Escape, a lost focus): as with Escape, the value goes back.
+      if (drag?.state === "dragging" && drag.lockAsked && !hasLock(drag)) revert(drag);
+    }
     function onKeyDown(event: globalThis.KeyboardEvent) {
       if (event.key !== "Escape" || drag?.state !== "dragging") return;
       event.preventDefault();
       event.stopPropagation();
       revert(drag);
     }
-    const events = [
-      ["pointerdown", onDown],
-      ["pointermove", onMove],
-      ["pointerup", onUp],
-      ["pointercancel", onCancel],
-      ["lostpointercapture", onCancel],
-    ] as const;
     for (const label of labels) {
       label.classList.add("scrub");
-      for (const [name, handler] of events) label.addEventListener(name, handler);
+      label.addEventListener("pointerdown", onDown);
+      label.addEventListener("lostpointercapture", onLostCapture);
     }
+    if (labels.length > 0) document.addEventListener("pointerlockchange", onLockChange);
     return () => {
+      document.removeEventListener("pointerlockchange", onLockChange);
       for (const label of labels) {
         label.classList.remove("scrub");
-        for (const [name, handler] of events) label.removeEventListener(name, handler);
+        label.removeEventListener("pointerdown", onDown);
+        label.removeEventListener("lostpointercapture", onLostCapture);
       }
       if (!drag) return;
       release(drag);

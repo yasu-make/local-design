@@ -22,7 +22,12 @@ import type { DesignNode, Frame } from "../core/types";
 import { COPY } from "./copy";
 import { TextField } from "./fields";
 import { IconButton } from "./IconButton";
-import { DRAG_THRESHOLD, layerDropIndex } from "./selection";
+import { DRAG_THRESHOLD, layerDropIndex, type LayerClick } from "./selection";
+
+/** Shift picks a range, Cmd (mac) or Ctrl adds or removes one row, a plain click selects only the row. */
+function layerClick(event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }): LayerClick {
+  return event.shiftKey ? "range" : event.metaKey || event.ctrlKey ? "toggle" : "replace";
+}
 
 const TYPE_ICONS: Record<DesignNode["type"], LucideIcon> = {
   rect: Square,
@@ -36,7 +41,7 @@ const TYPE_ICONS: Record<DesignNode["type"], LucideIcon> = {
 
 interface LayerHandlers {
   selectedIds: string[];
-  onSelect: (id: string, additive: boolean) => void;
+  onSelect: (id: string, click: LayerClick) => void;
   onRename: (id: string, name: string) => void;
   onToggleVisible: (id: string) => void;
   onToggleLocked: (id: string) => void;
@@ -396,7 +401,7 @@ function LayerList(
               data-layer-id={node.id}
               data-locked={node.locked}
               style={{ paddingLeft: 6 + props.depth * 12 }}
-              onClick={(event) => props.onSelect(node.id, event.shiftKey)}
+              onClick={(event) => props.onSelect(node.id, layerClick(event))}
               onPointerDown={(event) => props.onRowPointerDown(event, node, props.siblings)}
             >
               <button
@@ -442,14 +447,11 @@ function LayerList(
                 required
                 aria-label={COPY.layerName}
                 onCommit={(name) => props.onRename(node.id, name)}
-                onFocus={() => props.onSelect(node.id, false)}
-                // Shift+click selects like the rest of the row, so it must not focus (and rename) the name.
+                // Focus from the keyboard selects the row; a click selects through the row's onClick.
+                onFocus={() => props.onSelect(node.id, "replace")}
+                // A modified click selects like the rest of the row, so it must not focus (and rename) the name.
                 onMouseDown={(event) => {
-                  if (event.shiftKey) event.preventDefault();
-                }}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  props.onSelect(node.id, event.shiftKey);
+                  if (layerClick(event) !== "replace") event.preventDefault();
                 }}
               />
               <button

@@ -37,6 +37,9 @@ Then open `http://127.0.0.1:4173/?file=/absolute/path/example.design.json`.
 - The file name menu lists the last 8 files you opened. The list is stored in your OS user config directory (`~/.config/local-design/recent.json` or the platform equivalent).
 - When you switch files, the `?file=` parameter in the URL changes too, so reloading the page reopens the same document.
 - Frames: the dropdown at the top of the layer panel shows the current frame and its position, such as 2/5. Click it, or press ↑/↓, to list every frame with its size. Press Enter to select a frame and Escape to close the list. The trash icon deletes a frame. Double-click the dropdown to rename the current frame. The + button next to the Frames heading adds a frame.
+- Layers: click a row to select it. Shift+click selects every row from the last clicked row to this one. Cmd+click (Ctrl+click on Windows and Linux) adds a row or removes it from the selection.
+- Canvas: dragging from inside the selection moves the selection, even where another node is in front. A click without moving selects the node under the pointer. Shift+click adds or removes a node. Cmd/Ctrl+click selects the deepest node, and Cmd/Ctrl+Shift+click adds or removes it.
+- Number fields: drag a field's label left or right to change the value (Shift ×10, Alt ×0.1, Escape puts it back). While you drag, the pointer is locked, so the value keeps changing at the edge of the window.
 
 ## Start on Windows
 

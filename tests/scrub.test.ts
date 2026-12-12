@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { scrubMove, scrubValue } from "../src/editor/scrub.js";
+import { scrubDelta, scrubMove, scrubValue } from "../src/editor/scrub.js";
 
 const PLAIN = { shiftKey: false, altKey: false };
 const SHIFT = { shiftKey: true, altKey: false };
@@ -35,5 +35,32 @@ describe("number field scrub", () => {
   it("rounding stays in range", () => {
     expect(scrubValue(0.6, PLAIN, { step: 1, max: 0.6 })).toBe(0.6);
     expect(scrubValue(0.4, PLAIN, { step: 1, min: 0.5 })).toBe(0.5);
+  });
+});
+
+describe("scrub under the pointer lock", () => {
+  it("follows clientX without the lock and movementX with it", () => {
+    expect(scrubDelta({ clientX: 120, movementX: 7 }, 100, false)).toBe(20);
+    expect(scrubDelta({ clientX: 120, movementX: 7 }, 100, true)).toBe(7);
+  });
+
+  it("adds moves before and after the lock once each, and keeps going where the cursor would stop", () => {
+    // Press at 100; 10 px before the lock comes; then the cursor stays at 110 (the window edge) and only movementX moves.
+    const events = [
+      { clientX: 104, movementX: 4, locked: false },
+      { clientX: 110, movementX: 6, locked: false },
+      { clientX: 110, movementX: 5, locked: true },
+      { clientX: 110, movementX: 5, locked: true },
+      { clientX: 110, movementX: -3, locked: true },
+    ];
+    let raw = 0;
+    let lastX = 100;
+    const seen: number[] = [];
+    for (const event of events) {
+      raw = scrubMove(raw, scrubDelta(event, lastX, event.locked), PLAIN, { step: 1 });
+      lastX = event.clientX;
+      seen.push(raw);
+    }
+    expect(seen).toEqual([4, 10, 15, 20, 17]);
   });
 });

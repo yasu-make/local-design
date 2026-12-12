@@ -77,7 +77,7 @@ test("select all, Escape, and Shift+click to add or remove", async ({ page }) =>
   await expect(selectedLayers(page)).toHaveCount(1);
   await expect(page.getByTestId(`layer-${b}`)).toHaveClass(/selected/);
 
-  // Layers: Shift+click on the name adds too.
+  // Layers: Shift+click on the name selects the range from the clicked row.
   await page.getByTestId(`layer-name-${a}`).click();
   await page.getByTestId(`layer-name-${b}`).click({ modifiers: ["Shift"] });
   await expect(selectedLayers(page)).toHaveCount(2);

@@ -39,7 +39,7 @@ test("Group across different parents shows why from the keyboard, toolbar, and m
   // The type icon selects the row without focusing the name field (which keeps its own keys).
   const selectBoth = async () => {
     await page.getByTestId(`layer-${a.id}`).locator(".layer-type").click();
-    await page.getByTestId(`layer-${b.id}`).locator(".layer-type").click({ modifiers: ["Shift"] });
+    await page.getByTestId(`layer-${b.id}`).locator(".layer-type").click({ modifiers: ["ControlOrMeta"] });
     await expect(page.locator(".layer.selected")).toHaveCount(2);
   };
   const error = page.getByTestId("error-text");

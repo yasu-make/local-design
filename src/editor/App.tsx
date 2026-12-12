@@ -96,8 +96,12 @@ import {
   PASTE_OFFSET,
   ROTATION_SNAP,
   doubleClickTarget,
+  layerClickSelection,
+  layerRows,
   marqueeHits,
   pickTarget,
+  pointInSelection,
+  toggleSelection,
   selectionBounds,
   sharedParentGroup,
 } from "./selection";
@@ -188,6 +192,11 @@ type Interaction =
       base: DesignDocument;
       /** The axis a Shift-move keeps to, picked when it first passes DRAG_THRESHOLD; cleared when Shift is up. */
       axis: "x" | "y" | null;
+      /**
+       * A press inside the selection: nothing moves until DRAG_THRESHOLD, and a release before that is a click
+       * that selects these ids. null once the press is a drag, or when it selected its node at once.
+       */
+      click: string[] | null;
     }
   | { type: "marquee"; start: Point; current: Point; additive: boolean }
   | {
@@ -279,6 +288,8 @@ export function App() {
   /** The document when a number label drag began; edits until it ends are a preview. */
   const scrubBase = useRef<DesignDocument | null>(null);
   selectedRef.current = selectedIds;
+  /** The layer panel's Shift+click range starts here (see layerClickSelection). */
+  const layerAnchor = useRef<{ id: string | null; selection: string[] | null }>({ id: null, selection: null });
   selectedFrameIdRef.current = selectedFrameId;
   pathRef.current = pathVertices;
 
@@ -1084,16 +1095,27 @@ export function App() {
       return;
     }
     const id = hit.kind === "node" ? pickTarget(doc, hit.nodeId, selectionScopes, event.metaKey || event.ctrlKey) : null;
+    const locked = id !== null && findNode(doc, id)?.locked === true;
+    const unlocked = (ids: string[]) => ids.filter((selectedId) => findNode(doc, selectedId)?.locked === false);
+    // A press inside the selection keeps it, so a node behind another, a group's child or a multi-selection can be
+    // dragged; the node under the pointer is picked only if the press ends as a click.
+    if (pointInSelection(selectedItems, point)) {
+      const click = !id ? [] : locked ? selectedIds : event.shiftKey ? toggleSelection(selectedIds, id) : [id];
+      beginInteraction(
+        { type: "move", start: point, ids: unlocked(selectedIds), base: doc, axis: null, click },
+        { type: "move" },
+      );
+      return;
+    }
     if (id) {
-      const node = findNode(doc, id);
-      if (node?.locked) return;
-      if (event.shiftKey && selectedIds.includes(id)) {
-        setSelectedIds(selectedIds.filter((selectedId) => selectedId !== id));
-        return;
-      }
-      const nextIds = event.shiftKey ? [...selectedIds, id] : [id];
+      if (locked) return;
+      const nextIds = event.shiftKey ? toggleSelection(selectedIds, id) : [id];
       setSelectedIds(nextIds);
-      beginInteraction({ type: "move", start: point, ids: nextIds, base: doc, axis: null }, { type: "move" });
+      if (!nextIds.includes(id)) return;
+      beginInteraction(
+        { type: "move", start: point, ids: unlocked(nextIds), base: doc, axis: null, click: null },
+        { type: "move" },
+      );
       return;
     }
     // Empty canvas: a marquee, or a click that clears the selection (on release).
@@ -1153,6 +1175,10 @@ export function App() {
     if (current.type === "move") {
       let dx = point.x - current.start.x;
       let dy = point.y - current.start.y;
+      if (current.click) {
+        if (Math.hypot(dx, dy) * zoom < DRAG_THRESHOLD) return;
+        current.click = null;
+      }
       let axis: "x" | "y" | null = null;
       if (event.shiftKey) {
         axis = current.axis;
@@ -1244,6 +1270,10 @@ export function App() {
       // Shift at the press or the release adds to the selection.
       const additive = current.additive || event.shiftKey;
       setSelectedIds((prev) => (additive ? [...prev, ...hits.filter((id) => !prev.includes(id))] : hits));
+      return;
+    }
+    if (current.type === "move" && current.click) {
+      setSelectedIds(current.click);
       return;
     }
     if (current.type === "move" || current.type === "resize" || current.type === "rotate") {
@@ -1397,11 +1427,16 @@ export function App() {
                 setSelectedFrameId(id);
                 setSelectedIds([]);
               }}
-              onSelect={(id, additive) =>
-                setSelectedIds((prev) =>
-                  !additive ? [id] : prev.includes(id) ? prev.filter((selectedId) => selectedId !== id) : [...prev, id],
-                )
-              }
+              onSelect={(id, click) => {
+                const prev = selectedRef.current;
+                // The anchor is the last row clicked, unless the selection changed elsewhere since (then its last node).
+                const anchor = layerAnchor.current.selection === prev ? layerAnchor.current.id : (prev.at(-1) ?? null);
+                const next = layerClickSelection(layerRows(frame.children), prev, anchor, id, click);
+                layerAnchor.current = { id: next.anchor, selection: next.selected };
+                // A name's focus and the row's click come before the next render: the second must see the first.
+                selectedRef.current = next.selected;
+                setSelectedIds(next.selected);
+              }}
               onRename={(id, name) => commitOrReport(() => renameNode(doc, id, name))}
               onToggleVisible={(id) => {
                 const node = findNode(doc, id);

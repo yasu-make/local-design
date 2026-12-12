@@ -25,6 +25,15 @@ export function decimalsOf(n: number): number {
 }
 
 /**
+ * Pixels the pointer moved since the last pointermove: movementX while the label holds the pointer lock (the cursor
+ * stays put, so a drag never stops at the window edge), otherwise the change in clientX. Moves before the lock were
+ * counted by clientX and movementX only covers later ones, so nothing is counted twice.
+ */
+export function scrubDelta(event: { clientX: number; movementX: number }, lastX: number, locked: boolean): number {
+  return locked ? event.movementX : event.clientX - lastX;
+}
+
+/**
  * The unrounded value after the pointer moved dx pixels, kept in range so turning back moves the value at once.
  * Keys apply to this move only, so pressing Shift mid-drag does not jump.
  */

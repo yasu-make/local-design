@@ -17,6 +17,9 @@ async function openWith(page: Page, inputs: AddNodeInput[]): Promise<{ file: str
   await saveDocumentFile(file, document);
   await page.goto(`/?file=${encodeURIComponent(file)}`);
   await expect(page.getByTestId("frame-surface")).toBeVisible();
+  // Headless Chromium grants the lock on some systems and then reports movementX that does not match the mouse
+  // moves Playwright sends, so the clientX path is tested with the lock refused; the pointer lock tests stub it.
+  await stubPointerLock(page, "reject");
   await page.getByTestId(`layer-${nodes[0]!.id}`).locator(".layer-type").click();
   return { file, ids: nodes.map((node) => node.id) };
 }
@@ -253,4 +256,180 @@ test("scrub works on a rotated shape, a text size and an effect", async ({ page 
   await expect(shadowOpacity).toHaveValue("50");
   await undoButton(page).click();
   await expect(blur).toHaveValue("6");
+});
+
+type LockMode = "grant" | "late" | "reject" | "throw";
+
+/**
+ * Stands in for the browser's pointer lock, which headless Chromium does not give: a granted lock comes a moment
+ * later with a pointerlockchange, as in a real browser. `lose()` takes it away as the browser's Escape would.
+ */
+async function stubPointerLock(page: Page, mode: LockMode) {
+  await page.evaluate((lockMode) => {
+    const state = { element: null as Element | null, asked: 0, exits: 0, grant: () => {} };
+    const change = () => document.dispatchEvent(new Event("pointerlockchange"));
+    Object.defineProperty(Document.prototype, "pointerLockElement", { configurable: true, get: () => state.element });
+    Element.prototype.requestPointerLock = function (this: Element) {
+      state.asked += 1;
+      if (lockMode === "throw") throw new DOMException("refused", "NotSupportedError");
+      if (lockMode === "reject") return Promise.reject(new DOMException("refused", "NotAllowedError"));
+      const grant = () => {
+        state.element = this;
+        change();
+      };
+      if (lockMode === "late") state.grant = grant;
+      else setTimeout(grant);
+      return Promise.resolve();
+    };
+    Document.prototype.exitPointerLock = function () {
+      state.exits += 1;
+      state.element = null;
+      setTimeout(change);
+    };
+    Object.assign(window, {
+      __lock: {
+        get locked() {
+          return state.element !== null;
+        },
+        get asked() {
+          return state.asked;
+        },
+        get exits() {
+          return state.exits;
+        },
+        lose() {
+          state.element = null;
+          change();
+        },
+        grant() {
+          state.grant();
+        },
+      },
+    });
+  }, mode);
+}
+
+type LockProbe = { locked: boolean; asked: number; exits: number; lose(): void; grant(): void };
+const lockState = (page: Page) =>
+  page.evaluate(() => {
+    const lock = (window as unknown as { __lock: LockProbe }).__lock;
+    return { locked: lock.locked, asked: lock.asked, exits: lock.exits };
+  });
+
+/** A pointermove under the lock: the cursor stays where it is and only movementX says how far the mouse went. */
+async function lockedMove(input: Locator, movementX: number) {
+  await input.evaluate((el: HTMLInputElement, dx) => {
+    const label = el.labels![0]!;
+    const r = label.getBoundingClientRect();
+    label.dispatchEvent(
+      new PointerEvent("pointermove", { pointerId: 1, bubbles: true, clientX: r.x + 1, clientY: r.y + 1, movementX: dx, buttons: 1 }),
+    );
+  }, movementX);
+}
+
+/** Presses on the label and moves just past the threshold, so the drag starts and asks for the lock. */
+async function startLockedScrub(page: Page, input: Locator) {
+  const { x, y } = await labelPoint(input);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 5, y);
+  await expect.poll(async () => (await lockState(page)).locked).toBe(true);
+}
+
+test.describe("pointer lock", () => {
+  test("under the lock the value follows movementX past the window edge, once, and the lock ends on release", async ({ page }) => {
+    const { file } = await openWith(page, [BOX]);
+    await stubPointerLock(page, "grant");
+    const x = page.getByTestId("prop-x");
+    await startLockedScrub(page, x);
+    // 5 px before the lock came, by clientX.
+    await expect(x).toHaveValue("45");
+    for (const dx of [10, 10, 10]) await lockedMove(x, dx);
+    await expect(x).toHaveValue("75");
+    await lockedMove(x, -5);
+    await expect(x).toHaveValue("70");
+    await lockedMove(x, 3);
+    await expect(x).toHaveValue("73");
+    await page.mouse.up();
+    expect(await lockState(page)).toEqual({ locked: false, asked: 1, exits: 1 });
+    await expect(x).toHaveValue("73");
+    await expect(x).not.toBeFocused();
+    await page.locator("body").press("ControlOrMeta+s");
+    await expect(page.getByTestId("status-text")).toHaveText("Saved");
+    expect(JSON.parse(await readFile(file, "utf8")).pages[0].frames[0].children[0].x).toBe(73);
+    await undoButton(page).click();
+    await expect(x).toHaveValue("40");
+    await expect(undoButton(page)).toBeDisabled();
+  });
+
+  test("Escape under the lock puts the value back and lets the lock go", async ({ page }) => {
+    await openWith(page, [BOX]);
+    await stubPointerLock(page, "grant");
+    const x = page.getByTestId("prop-x");
+    await startLockedScrub(page, x);
+    await lockedMove(x, 20);
+    await expect(x).toHaveValue("65");
+    await page.keyboard.press("Escape");
+    await expect(x).toHaveValue("40");
+    expect(await lockState(page)).toMatchObject({ locked: false, exits: 1 });
+    await lockedMove(x, 20);
+    await page.mouse.up();
+    await expect(x).toHaveValue("40");
+    await expect(undoButton(page)).toBeDisabled();
+    await expect(x).not.toBeFocused();
+  });
+
+  test("losing the lock mid-drag (the browser's Escape) puts the value back; the next drag works", async ({ page }) => {
+    await openWith(page, [BOX]);
+    await stubPointerLock(page, "grant");
+    const x = page.getByTestId("prop-x");
+    await startLockedScrub(page, x);
+    await lockedMove(x, 20);
+    await expect(x).toHaveValue("65");
+    await page.evaluate(() => (window as unknown as { __lock: LockProbe }).__lock.lose());
+    await expect(x).toHaveValue("40");
+    await lockedMove(x, 20);
+    await page.mouse.up();
+    await expect(x).toHaveValue("40");
+    await expect(undoButton(page)).toBeDisabled();
+    // Nothing is left half-done: a new drag takes the lock again and commits.
+    await startLockedScrub(page, x);
+    await lockedMove(x, 10);
+    await page.mouse.up();
+    await expect(x).toHaveValue("55");
+    expect(await lockState(page)).toMatchObject({ locked: false, asked: 2 });
+    await undoButton(page).click();
+    await expect(x).toHaveValue("40");
+    await expect(undoButton(page)).toBeDisabled();
+  });
+
+  test("a lock that comes after a quick release is let go at once", async ({ page }) => {
+    await openWith(page, [BOX]);
+    await stubPointerLock(page, "late");
+    const x = page.getByTestId("prop-x");
+    await scrub(page, x, 20);
+    await expect(x).toHaveValue("60");
+    expect(await lockState(page)).toEqual({ locked: false, asked: 1, exits: 0 });
+    await page.evaluate(() => (window as unknown as { __lock: LockProbe }).__lock.grant());
+    await expect.poll(() => lockState(page)).toEqual({ locked: false, asked: 1, exits: 1 });
+    await expect(x).toHaveValue("60");
+    await undoButton(page).click();
+    await expect(x).toHaveValue("40");
+    await expect(undoButton(page)).toBeDisabled();
+  });
+
+  for (const mode of ["reject", "throw"] as const) {
+    test(`a refused lock (${mode}) leaves the drag on clientX`, async ({ page }) => {
+      await openWith(page, [BOX]);
+      await stubPointerLock(page, mode);
+      const x = page.getByTestId("prop-x");
+      await scrub(page, x, 30);
+      await expect(x).toHaveValue("70");
+      expect(await lockState(page)).toEqual({ locked: false, asked: 1, exits: 0 });
+      await expect(page.getByTestId("error-text")).toHaveCount(0);
+      await undoButton(page).click();
+      await expect(x).toHaveValue("40");
+      await expect(undoButton(page)).toBeDisabled();
+    });
+  }
 });

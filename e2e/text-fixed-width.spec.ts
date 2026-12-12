@@ -146,6 +146,11 @@ test("the panel switches Auto width / Fixed width; W is typed or scrubbed only w
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   });
   const narrow = await drawnLines(page, id);
+  // Headless Chromium on CI grants the pointer lock with movementX that does not follow Playwright's mouse moves:
+  // refuse it, so W follows clientX (number-scrub.spec.ts covers the lock).
+  await page.evaluate(() => {
+    Element.prototype.requestPointerLock = () => Promise.reject(new DOMException("refused", "NotAllowedError"));
+  });
   await page.mouse.move(label.x, label.y);
   await page.mouse.down();
   await page.mouse.move(label.x + 150, label.y, { steps: 30 });
