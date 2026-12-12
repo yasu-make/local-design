@@ -17,6 +17,9 @@ async function openWith(page: Page, inputs: AddNodeInput[]): Promise<{ file: str
   await saveDocumentFile(file, document);
   await page.goto(`/?file=${encodeURIComponent(file)}`);
   await expect(page.getByTestId("frame-surface")).toBeVisible();
+  // Headless Chromium grants the lock on some systems and then reports movementX that does not match the mouse
+  // moves Playwright sends, so the clientX path is tested with the lock refused; the pointer lock tests stub it.
+  await stubPointerLock(page, "reject");
   await page.getByTestId(`layer-${nodes[0]!.id}`).locator(".layer-type").click();
   return { file, ids: nodes.map((node) => node.id) };
 }
