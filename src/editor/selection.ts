@@ -61,6 +61,49 @@ export function frameBox(node: DesignNode, ancestors: DesignNode[]): Box {
   return transformBox({ minX: 0, minY: 0, maxX: node.width, maxY: node.height }, nodeFrameMatrix(node, ancestors));
 }
 
+/** Whether `point` (frame space) falls inside the frame box of any selected node: a press there drags the selection. */
+export function pointInSelection(
+  items: Array<{ node: DesignNode; ancestors: DesignNode[] }>,
+  point: { x: number; y: number },
+): boolean {
+  return items.some(({ node, ancestors }) => {
+    const box = frameBox(node, ancestors);
+    return point.x >= box.minX && point.x <= box.maxX && point.y >= box.minY && point.y <= box.maxY;
+  });
+}
+
+/** Adds `id` to the selection, or takes it out if it is already selected. */
+export function toggleSelection(selected: readonly string[], id: string): string[] {
+  return selected.includes(id) ? selected.filter((other) => other !== id) : [...selected, id];
+}
+
+/** The layer panel's rows, top to bottom: front first, a group's children right under it. */
+export function layerRows(siblings: readonly DesignNode[]): string[] {
+  return [...siblings].reverse().flatMap((node) => [node.id, ...(node.type === "group" ? layerRows(node.children) : [])]);
+}
+
+/** How a layer row click changes the selection: plain, Cmd/Ctrl (toggle) or Shift (range from the anchor). */
+export type LayerClick = "replace" | "toggle" | "range";
+
+/**
+ * A layer row click, as in Finder and Figma. "replace" and "toggle" move the anchor to the row; "range" selects the
+ * rows from the anchor to the clicked one in panel order and keeps the anchor (with no anchor it acts as "replace").
+ */
+export function layerClickSelection(
+  rows: readonly string[],
+  selected: readonly string[],
+  anchor: string | null,
+  id: string,
+  click: LayerClick,
+): { selected: string[]; anchor: string } {
+  if (click === "range" && anchor !== null) {
+    const from = rows.indexOf(anchor);
+    const to = rows.indexOf(id);
+    if (from >= 0 && to >= 0) return { selected: rows.slice(Math.min(from, to), Math.max(from, to) + 1), anchor };
+  }
+  return { selected: click === "toggle" ? toggleSelection(selected, id) : [id], anchor: id };
+}
+
 export function selectionBounds(items: Array<{ node: DesignNode; ancestors: DesignNode[] }>): Box | null {
   return unionBoxes(items.map(({ node, ancestors }) => frameBox(node, ancestors)));
 }

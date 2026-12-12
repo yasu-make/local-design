@@ -84,7 +84,7 @@ async function expectSelected(page: Page, selected: string[], notSelected: strin
 
 /** Selects from the layer row (its icon), leaving no field focused. */
 async function selectLayer(page: Page, id: string, additive = false) {
-  await page.getByTestId(`layer-${id}`).locator(".layer-type").click(additive ? { modifiers: ["Shift"] } : undefined);
+  await page.getByTestId(`layer-${id}`).locator(".layer-type").click(additive ? { modifiers: ["ControlOrMeta"] } : undefined);
 }
 
 test.describe("U-9 modifier keys", () => {

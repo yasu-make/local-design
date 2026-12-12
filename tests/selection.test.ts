@@ -17,11 +17,15 @@ import { apply, nodeLocalMatrix, nodeFrameMatrix } from "../src/core/transform.j
 import type { DesignNode, GroupNode } from "../src/core/types.js";
 import {
   doubleClickTarget,
+  layerClickSelection,
   layerDropIndex,
+  layerRows,
   marqueeHits,
   pickTarget,
+  pointInSelection,
   selectionBounds,
   sharedParentGroup,
+  toggleSelection,
 } from "../src/editor/selection.js";
 
 const center = (node: DesignNode) => apply(nodeLocalMatrix(node), node.width / 2, node.height / 2);
@@ -199,5 +203,82 @@ describe("layerDropIndex", () => {
     expect(layerDropIndex(siblings, "b", "c", "below")).toBeNull();
     expect(layerDropIndex(siblings, "b", "zz", "above")).toBeNull();
     expect(layerDropIndex(siblings, "zz", "a", "above")).toBeNull();
+  });
+});
+
+describe("pointInSelection", () => {
+  const items = (document: ReturnType<typeof createEmptyDocument>, ids: string[]) =>
+    ids.map((id) => {
+      const location = findNodeLocation(document, id)!;
+      return { node: location.node, ancestors: location.ancestors };
+    });
+
+  it("tests each selected node's frame box, not the box around all of them", () => {
+    const { document, nodes } = addNodes(createEmptyDocument("Hit"), [
+      { type: "rect", x: 0, y: 0, width: 40, height: 40 },
+      { type: "rect", x: 100, y: 100, width: 40, height: 40 },
+    ]);
+    const selected = items(document, nodes.map((node) => node.id));
+    expect(pointInSelection(selected, { x: 20, y: 20 })).toBe(true);
+    expect(pointInSelection(selected, { x: 140, y: 140 })).toBe(true);
+    // Inside the union box, outside both nodes.
+    expect(pointInSelection(selected, { x: 70, y: 70 })).toBe(false);
+    expect(pointInSelection([], { x: 20, y: 20 })).toBe(false);
+  });
+
+  it("uses the box after rotation and the groups around the node", () => {
+    const seeded = addNodes(createEmptyDocument("Hit"), [
+      { type: "rect", x: 100, y: 100, width: 100, height: 10, rotation: 90 },
+      { type: "rect", x: 300, y: 0, width: 10, height: 10 },
+    ]);
+    const [bar, other] = seeded.nodes;
+    // Turned upright about its center (150, 105): it spans y 55..155 at x 145..155.
+    expect(pointInSelection(items(seeded.document, [bar!.id]), { x: 150, y: 60 })).toBe(true);
+    expect(pointInSelection(items(seeded.document, [bar!.id]), { x: 110, y: 105 })).toBe(false);
+    const { document } = groupNodes(seeded.document, [bar!.id, other!.id]);
+    const moved = moveByFrameDelta(document, [findNodeLocation(document, bar!.id)!.ancestors[0]!.id], 50, 0);
+    expect(pointInSelection(items(moved, [bar!.id]), { x: 200, y: 60 })).toBe(true);
+    expect(pointInSelection(items(moved, [bar!.id]), { x: 150, y: 60 })).toBe(false);
+  });
+});
+
+describe("layer panel clicks", () => {
+  const rows = ["a", "g", "g1", "g2", "b"];
+
+  it("lists rows front first with a group's children under it", () => {
+    const seeded = addNodes(createEmptyDocument("Rows"), [
+      { type: "rect", name: "back", x: 0, y: 0, width: 10, height: 10 },
+      { type: "rect", name: "c1", x: 0, y: 0, width: 10, height: 10 },
+      { type: "rect", name: "c2", x: 0, y: 0, width: 10, height: 10 },
+      { type: "rect", name: "front", x: 0, y: 0, width: 10, height: 10 },
+    ]);
+    const [back, c1, c2, front] = seeded.nodes.map((node) => node.id);
+    const { document, group } = groupNodes(seeded.document, [c1!, c2!]);
+    expect(layerRows(firstFrame(document).children)).toEqual([front, group.id, c2, c1, back]);
+  });
+
+  it("selects one row and moves the anchor on a plain click", () => {
+    expect(layerClickSelection(rows, ["a", "b"], "a", "g1", "replace")).toEqual({ selected: ["g1"], anchor: "g1" });
+  });
+
+  it("toggles a row with Cmd/Ctrl and moves the anchor, even when it takes the row out", () => {
+    expect(layerClickSelection(rows, ["a"], "a", "b", "toggle")).toEqual({ selected: ["a", "b"], anchor: "b" });
+    expect(layerClickSelection(rows, ["a", "b"], "b", "a", "toggle")).toEqual({ selected: ["b"], anchor: "a" });
+  });
+
+  it("selects the rows between the anchor and the click with Shift, either way, keeping the anchor", () => {
+    expect(layerClickSelection(rows, ["g"], "g", "b", "range")).toEqual({ selected: ["g", "g1", "g2", "b"], anchor: "g" });
+    expect(layerClickSelection(rows, ["b"], "b", "g1", "range")).toEqual({ selected: ["g1", "g2", "b"], anchor: "b" });
+    expect(layerClickSelection(rows, ["a"], "a", "a", "range")).toEqual({ selected: ["a"], anchor: "a" });
+  });
+
+  it("treats Shift without an anchor (or a gone one) as a plain click", () => {
+    expect(layerClickSelection(rows, [], null, "g", "range")).toEqual({ selected: ["g"], anchor: "g" });
+    expect(layerClickSelection(rows, ["x"], "x", "g", "range")).toEqual({ selected: ["g"], anchor: "g" });
+  });
+
+  it("toggleSelection adds at the end or takes out", () => {
+    expect(toggleSelection(["a"], "b")).toEqual(["a", "b"]);
+    expect(toggleSelection(["a", "b"], "a")).toEqual(["b"]);
   });
 });
