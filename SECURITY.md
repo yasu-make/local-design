@@ -19,6 +19,14 @@ local-design is a **local** editor and export tool. It is not a multi-user netwo
 
 Do not expose this server on a public interface. Do not share a running editor URL with untrusted pages.
 
+## Desktop and selection sharing
+
+The Electron window uses a sandboxed renderer with context isolation and Node integration disabled. Its in-memory session adds a random header for that window’s loopback origin. Requests without the header cannot fetch the desktop editor page.
+
+**Share with MCP** is optional and scoped to an open document. It stores frame and layer IDs, save state and a timestamp under `selections/` beside the recent-file list. The directory name is a hash of the resolved path. Other processes running as the same user can read this data. The editor refreshes it every 15 seconds and requests deletion when sharing stops. A crash can leave files on disk. The MCP tool ignores entries older than 90 seconds. Turning sharing off does not revoke an MCP client’s existing filesystem access.
+
+The editor compares a content digest before writing to catch stale saves. This is an optimistic check. It cannot lock out an unrelated writer between the check and the rename.
+
 ## Images
 
 - Editor `/api/asset` and export only read files inside the **document directory** (plus optional `--asset-root` / `LOCAL_DESIGN_ASSET_ROOTS` on CLI/MCP export).

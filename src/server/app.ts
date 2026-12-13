@@ -1,3 +1,5 @@
+import { documentStamp } from "./document-stamp.js";
+import { publication, publishSelection } from "./editor-selection.js";
 import { watch, type FSWatcher } from "chokidar";
 import express from "express";
 import path from "node:path";
@@ -169,12 +171,24 @@ function createApiRouter(config: LocalServerConfig): express.Router {
     }
   });
 
+  router.post("/editor/selection", (req, res) => {
+    try {
+      const file = requireDocumentPath(req.body?.path, config);
+      const body = publication.safeParse(req.body);
+      if (!body.success) throw new RequestPathError(400, "Invalid selection");
+      publishSelection(file, body.data, config.recentPath);
+      res.sendStatus(204);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
   router.get("/document", async (req, res) => {
     try {
       const filePath = requireDocumentPath(req.query.file ?? req.query.path, config);
       const doc = syncStyle(await loadDocumentFile(filePath));
-      const listed = await recent.record(filePath);
-      res.json({ path: filePath, document: doc, recent: listed });
+      const listed = req.query.watch === "1" ? undefined : await recent.record(filePath);
+      res.json({ path: filePath, document: doc, stamp: documentStamp(doc), recent: listed });
     } catch (error) {
       sendError(res, error);
     }
@@ -185,11 +199,15 @@ function createApiRouter(config: LocalServerConfig): express.Router {
       const filePath = requireDocumentPath(req.body?.path ?? req.query.file, config);
       const document = syncStyle(parseDocument(req.body.document));
       const measured = refreshDocumentTextMetrics(document, await documentFontFiles(filePath));
+      if (req.body.baseStamp && req.body.baseStamp !== documentStamp(syncStyle(await loadDocumentFile(filePath)))) {
+        res.status(409).json({ error: "File changed on disk." });
+        return;
+      }
       await saveDocumentFile(filePath, document);
       const textMetrics = Object.fromEntries(
         measured.map((node) => [node.id, { metrics: node.metrics, width: node.width, height: node.height }]),
       );
-      res.json({ path: filePath, revision: document.revision, textMetrics });
+      res.json({ path: filePath, revision: document.revision, stamp: documentStamp(parseDocument(document)), textMetrics });
     } catch (error) {
       sendError(res, error);
     }
@@ -430,15 +448,19 @@ function createApiRouter(config: LocalServerConfig): express.Router {
       res.setHeader("Cache-Control", "no-cache");
       res.setHeader("Connection", "keep-alive");
       res.flushHeaders();
-      res.write(`data: ${JSON.stringify({ type: "ready", path: filePath })}\n\n`);
 
       let timer: NodeJS.Timeout | undefined;
       const dir = path.dirname(filePath);
       const base = path.basename(filePath);
-      const watcher: FSWatcher = watch(dir, { ignoreInitial: true, depth: 0 });
+      const watcher: FSWatcher = watch(dir, {
+        ignoreInitial: true, depth: 0,
+        ignored: candidate => path.resolve(candidate) !== dir && path.resolve(candidate) !== filePath,
+      });
+      watcher.on("error", () => res.end());
       const emit = () => {
         res.write(`data: ${JSON.stringify({ type: "changed", path: filePath, at: Date.now() })}\n\n`);
       };
+      watcher.once("ready", () => res.write(`data: ${JSON.stringify({ type: "ready", path: filePath })}\n\n`));
       watcher.on("all", (_event, changed) => {
         if (!changed || path.basename(changed) !== base) return;
         clearTimeout(timer);

@@ -1,5 +1,6 @@
 import {
   Circle,
+  House,
   Copy,
   Download,
   FilePlus,
@@ -37,6 +38,7 @@ const tools: Array<{ id: Tool; label: string; shortcut?: string; icon: LucideIco
 ];
 
 interface Props {
+  onHome: () => void;
   tool: Tool;
   filePath: string;
   recent: RecentFile[];
@@ -68,6 +70,7 @@ function fileNameOf(filePath: string): string {
 }
 
 export function Toolbar({
+  onHome,
   tool,
   filePath,
   recent,
@@ -94,7 +97,9 @@ export function Toolbar({
 }: Props) {
   return (
     <header className="toolbar">
-      <span className="brand">{COPY.brand}</span>
+      <IconButton label={COPY.home} data-testid="home-button" onClick={onHome}>
+        <House size={16} aria-hidden />
+      </IconButton>
       <div className="group">
         <IconButton label={COPY.new} data-testid="new-button" onClick={onNew}>
           <FilePlus size={16} strokeWidth={1.75} aria-hidden />

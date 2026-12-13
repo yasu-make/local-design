@@ -1,4 +1,6 @@
 import {
+  Search,
+  X,
   Check,
   ChevronDown,
   ChevronUp,
@@ -17,7 +19,7 @@ import {
   Type,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { DesignNode, Frame } from "../core/types";
 import { COPY } from "./copy";
 import { TextField } from "./fields";
@@ -41,7 +43,7 @@ const TYPE_ICONS: Record<DesignNode["type"], LucideIcon> = {
 
 interface LayerHandlers {
   selectedIds: string[];
-  onSelect: (id: string, click: LayerClick) => void;
+  onSelect: (id: string, click: LayerClick, rows: string[]) => void;
   onRename: (id: string, name: string) => void;
   onToggleVisible: (id: string) => void;
   onToggleLocked: (id: string) => void;
@@ -57,6 +59,9 @@ interface LayerDrop {
 }
 
 interface Props extends LayerHandlers {
+  onLocate: (id: string) => void;
+  onBatch: (patch: { visible?: boolean; locked?: boolean }) => void;
+  changed: Set<string>;
   frame: Frame;
   frames: Frame[];
   onSelectFrame: (id: string) => void;
@@ -145,6 +150,9 @@ function useLayerDrag(onMove: (id: string, index: number) => void) {
 
 
 export function LayerPanel({
+  onLocate,
+  onBatch,
+  changed,
   frame,
   frames,
   selectedIds,
@@ -159,9 +167,72 @@ export function LayerPanel({
   onDeleteFrame,
   onMove,
 }: Props) {
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState("");
+  const [collapsed, setCollapsed] = useState(new Set<string>());
+  const search = useRef<HTMLInputElement>(null);
+  const tree = useRef<HTMLDivElement>(null);
+  const term = query.trim().toLowerCase();
+  const { rows, matches, picked, parents } = useMemo(() => {
+    const rows: string[] = [];
+    const matches: DesignNode[] = [];
+    const picked: DesignNode[] = [];
+    const selected = new Set(selectedIds);
+    const parents = new Map<string, string>();
+    function visit(nodes: DesignNode[], hidden = false, parent?: string) {
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        const node = nodes[i];
+        if (parent) parents.set(node.id, parent);
+        if (selected.has(node.id)) picked.push(node);
+        const match = !term || node.name.toLowerCase().includes(term) || node.type.includes(term);
+        const start = rows.length;
+        if (match && !hidden) matches.push(node);
+        if (node.type === "group") visit(node.children, hidden || (!term && collapsed.has(node.id)), node.id);
+        if (!hidden && (match || rows.length > start)) rows.splice(start, 0, node.id);
+      }
+    }
+    visit(frame.children);
+    return { rows, matches, picked, parents };
+  }, [frame.children, collapsed, selectedIds, term]);
+  const visible = new Set(rows);
+  const hide = picked.some(node => node.visible);
+  const lock = picked.some(node => !node.locked);
+  function closeSearch() { setQuery(""); setSearching(false); }
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "f" || document.querySelector(".modal-backdrop")) return;
+      event.preventDefault();
+      setSearching(true);
+      search.current?.select();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+  const previousSelection = useRef<string[]>([]);
+  useEffect(() => {
+    const id = selectedIds.at(-1);
+    if (!id || term || previousSelection.current === selectedIds) return;
+    const row = tree.current?.querySelector(`[data-layer-id="${CSS.escape(id)}"]`);
+    if (!row && parents.has(id)) {
+      const next = new Set(collapsed);
+      for (let parent = parents.get(id); parent; parent = parents.get(parent)) next.delete(parent);
+      if (next.size !== collapsed.size) {
+        setCollapsed(next);
+        return;
+      }
+    }
+    previousSelection.current = selectedIds;
+    row?.scrollIntoView({ block: "nearest" });
+  }, [selectedIds, term, collapsed, parents]);
+  function toggle(id: string) {
+    const next = new Set(collapsed);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setCollapsed(next);
+  }
   const { drop, onRowPointerDown } = useLayerDrag(onMove);
   return (
-    <aside className="panel" data-testid="layer-panel">
+    <aside className="panel layers-panel" data-testid="layer-panel">
       <div className="panel-heading">
         <h2>{COPY.frames}</h2>
         <IconButton label={COPY.addFrame} data-testid="add-frame" onClick={onAddFrame}>
@@ -175,19 +246,50 @@ export function LayerPanel({
         onRenameFrame={onRenameFrame}
         onDeleteFrame={onDeleteFrame}
       />
-      <h2>{COPY.layers}</h2>
-      <LayerList
-        siblings={frame.children}
-        selectedIds={selectedIds}
-        drop={drop}
-        onRowPointerDown={onRowPointerDown}
-        depth={0}
-        onSelect={onSelect}
-        onRename={onRename}
-        onToggleVisible={onToggleVisible}
-        onToggleLocked={onToggleLocked}
-        onReorder={onReorder}
-      />
+      <div className="panel-heading">
+        <h2>{COPY.layers} <span>{term ? matches.length : rows.length}</span></h2>
+        <IconButton label="Find layers" shortcut="⌘/Ctrl F" active={searching} data-testid="find-layers"
+          onClick={() => searching ? closeSearch() : setSearching(true)}><Search size={14} /></IconButton>
+      </div>
+      {searching && <div className="layer-search">
+        <input autoFocus ref={search} aria-label="Find layers" placeholder="Name or type" data-testid="layer-search"
+          value={query} onChange={event => setQuery(event.target.value)}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "Escape") closeSearch();
+            if (event.key === "Enter" && matches[0]) {
+              onLocate(matches[0].id);
+              closeSearch();
+            }
+          }} />
+        <button aria-label="Close search" onClick={closeSearch}><X size={13} /></button>
+      </div>}
+      {picked.length > 1 && <div className="layer-batch">
+        <span>{picked.length} selected</span>
+        <button data-testid="batch-visible" onClick={() => onBatch({ visible: !hide })}>{hide ? COPY.hide : COPY.show}</button>
+        <button data-testid="batch-lock" onClick={() => onBatch({ locked: lock })}>{lock ? COPY.lock : COPY.unlock}</button>
+      </div>}
+      <div ref={tree} className="layer-tree">
+        {!rows.length && <p>{term ? "No matching layers" : "Draw on the canvas to add a layer."}</p>}
+        <LayerList
+          visible={visible}
+          rows={rows}
+          changed={changed}
+          toggle={toggle}
+          collapsed={collapsed}
+          filtering={!!term}
+          siblings={frame.children}
+          selectedIds={selectedIds}
+          drop={drop}
+          onRowPointerDown={onRowPointerDown}
+          depth={0}
+          onSelect={onSelect}
+          onRename={onRename}
+          onToggleVisible={onToggleVisible}
+          onToggleLocked={onToggleLocked}
+          onReorder={onReorder}
+        />
+      </div>
     </aside>
   );
 }
@@ -379,6 +481,12 @@ function LayerList(
   props: LayerHandlers & {
     /** Back to front, as stored; listed front first. */
     siblings: DesignNode[];
+    rows: string[];
+    visible: Set<string>;
+    changed: Set<string>;
+    toggle: (id: string) => void;
+    collapsed: Set<string>;
+    filtering: boolean;
     depth: number;
     drop: LayerDrop | null;
     onRowPointerDown: RowPointerDown;
@@ -387,6 +495,8 @@ function LayerList(
   return (
     <div className="layer-list">
       {[...props.siblings].reverse().map((node) => {
+        if (!props.visible.has(node.id)) return null;
+        const expanded = props.filtering || !props.collapsed.has(node.id);
         const TypeIcon = TYPE_ICONS[node.type];
         const place = props.drop?.id === node.id ? props.drop.place : null;
         return (
@@ -400,10 +510,19 @@ function LayerList(
               data-testid={`layer-${node.id}`}
               data-layer-id={node.id}
               data-locked={node.locked}
-              style={{ paddingLeft: 6 + props.depth * 12 }}
-              onClick={(event) => props.onSelect(node.id, layerClick(event))}
-              onPointerDown={(event) => props.onRowPointerDown(event, node, props.siblings)}
+              data-hidden={!node.visible}
+              data-changed={props.changed.has(node.id)}
+              style={{ paddingLeft: (node.type === "group" ? 0 : 22) + Math.min(props.depth, 5) * 10 }}
+              onClick={(event) => props.onSelect(node.id, layerClick(event), props.rows)}
+              onPointerDown={(event) => !props.filtering && props.onRowPointerDown(event, node, props.siblings)}
             >
+              {node.type === "group" && (
+                <button className="icon disclosure" data-testid={`fold-${node.id}`} aria-expanded={expanded}
+                  aria-label={expanded ? "Collapse group" : "Expand group"} disabled={props.filtering}
+                  onClick={event => { event.stopPropagation(); props.toggle(node.id); }}>
+                  <ChevronDown size={13} />
+                </button>
+              )}
               <button
                 type="button"
                 className="icon"
@@ -441,6 +560,7 @@ function LayerList(
               <TypeIcon className="layer-type" size={13} strokeWidth={1.75} aria-hidden />
               <TextField
                 type="text"
+                title={node.name}
                 value={node.name}
                 data-testid={`layer-name-${node.id}`}
                 data-doc-content
@@ -448,7 +568,7 @@ function LayerList(
                 aria-label={COPY.layerName}
                 onCommit={(name) => props.onRename(node.id, name)}
                 // Focus from the keyboard selects the row; a click selects through the row's onClick.
-                onFocus={() => props.onSelect(node.id, "replace")}
+                onFocus={() => props.onSelect(node.id, "replace", props.rows)}
                 // A modified click selects like the rest of the row, so it must not focus (and rename) the name.
                 onMouseDown={(event) => {
                   if (layerClick(event) !== "replace") event.preventDefault();
@@ -481,7 +601,7 @@ function LayerList(
                 <ChevronDown size={13} strokeWidth={1.75} aria-hidden />
               </button>
             </div>
-            {node.type === "group" ? (
+            {node.type === "group" && expanded ? (
               <LayerList {...props} siblings={node.children} depth={props.depth + 1} />
             ) : null}
           </div>

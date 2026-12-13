@@ -1,3 +1,4 @@
+import { documentStamp } from "./document-stamp.js";
 import { lstatSync } from "node:fs";
 import path from "node:path";
 import { DEFAULTS, FILE_EXTENSION } from "../constants.js";
@@ -15,6 +16,7 @@ export interface DocumentSessionOpen {
   status: "ok";
   path: string;
   document: DesignDocument;
+  stamp: string;
   recent: RecentFile[];
 }
 
@@ -78,7 +80,7 @@ export class DocumentSessionStore {
 
   private async admit(filePath: string, document: DesignDocument): Promise<DocumentSessionOpen> {
     this.allowed.add(filePath);
-    return { status: "ok", path: filePath, document: syncStyle(document), recent: await this.recent.record(filePath) };
+    return { status: "ok", path: filePath, document: syncStyle(document), stamp: documentStamp(document), recent: await this.recent.record(filePath) };
   }
 }
 

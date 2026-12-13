@@ -14,6 +14,8 @@ export default defineConfig({
     emptyOutDir: true,
   },
   server: {
+    // Packaging creates copies of index.html for other platforms. Keep them out of HMR.
+    watch: { ignored: ["**/artifacts/**", "**/.tmp/**"] },
     port: 4173,
     strictPort: true,
   },

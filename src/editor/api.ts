@@ -42,13 +42,14 @@ export interface RecentFile {
 }
 
 export interface OpenedDocument {
+  stamp?: string;
   path: string;
   document: DesignDocument;
   recent?: RecentFile[];
 }
 
-export async function fetchDocument(file: string): Promise<OpenedDocument> {
-  const res = await fetch(`/api/document?file=${encodeURIComponent(file)}`, { headers: apiHeaders() });
+export async function fetchDocument(file: string, watch = false): Promise<OpenedDocument> {
+  const res = await fetch(`/api/document?file=${encodeURIComponent(file)}${watch ? "&watch=1" : ""}`, { headers: apiHeaders() });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(openError(res.status, body.error));
   return body;
@@ -89,16 +90,18 @@ export async function documentDialog(
   return body as DocumentDialogResult;
 }
 
-/** Saves the document. The server measures text with resvg and returns the new sizes. */
-export async function putDocument(file: string, document: DesignDocument): Promise<Record<string, MeasuredText>> {
+export class DiskConflict extends Error {}
+
+export async function putDocument(file: string, document: DesignDocument, baseStamp?: string) {
   const res = await fetch("/api/document", {
     method: "PUT",
     headers: apiHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ path: file, document }),
+    body: JSON.stringify({ path: file, document, baseStamp }),
   });
   const body = await res.json().catch(() => ({}));
+  if (res.status === 409) throw new DiskConflict(COPY.conflict);
   if (!res.ok) throw new Error(body.error ?? COPY.saveFailed);
-  return (body.textMetrics ?? {}) as Record<string, MeasuredText>;
+  return { measured: (body.textMetrics ?? {}) as Record<string, MeasuredText>, stamp: body.stamp as string | undefined };
 }
 
 export async function fetchExportDialogSupport(): Promise<{ saveFile: boolean; folder: boolean }> {
@@ -245,15 +248,17 @@ export async function previewVectorizeViaApi(payload: VectorizeApiOptions): Prom
   return res.json();
 }
 
-export function watchDocument(file: string, onChange: () => void): () => void {
+export function watchDocument(file: string, onChange: () => void, onConnection: (connected: boolean) => void): () => void {
   const params = new URLSearchParams();
   params.set("file", file);
   params.set(API_TOKEN_QUERY, apiToken());
   const source = new EventSource(`/api/events?${params.toString()}`);
+  source.onerror = () => onConnection(false);
   source.onmessage = (event) => {
     try {
       const data = JSON.parse(event.data) as { type: string };
-      if (data.type === "changed") onChange();
+      if (data.type === "ready") onConnection(true);
+      if (data.type === "changed" || data.type === "ready") onChange();
     } catch {
       /* ignore malformed events */
     }
@@ -321,4 +326,15 @@ export async function fetchDocumentFont(file: string, index: number): Promise<Ar
   const res = await fetch(`/api/font?file=${encodeURIComponent(file)}&index=${index}`, { headers: apiHeaders() });
   if (!res.ok) throw new Error(await readError(res, COPY.loadFailed));
   return res.arrayBuffer();
+}
+
+export async function publishSelection(path: string, session: string,
+  selection: { frameId: string; ids: string[]; unsaved: boolean } | null) {
+  const res = await fetch("/api/editor/selection", {
+    method: "POST",
+    headers: apiHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ path, session, selection }),
+    keepalive: !selection,
+  });
+  if (!res.ok) throw new Error("Unable to share selection");
 }

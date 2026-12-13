@@ -1,3 +1,4 @@
+import type { Guide } from "./guides";
 import { useEffect, useMemo, useRef } from "react";
 import { ancestorTransformAttr, isTextCorner, isTextSide, nodeTransformAttr } from "../core/document";
 import { lineHeightPx, textLayoutLines, textMetricsOrEstimate, wrapsText } from "../core/text-layout";
@@ -22,6 +23,7 @@ export interface SelectedItem {
 }
 
 interface Props {
+  guides: Guide[];
   frame: Frame;
   documentPath?: string;
   selected: SelectedItem[];
@@ -52,6 +54,7 @@ interface Props {
 }
 
 export function Canvas({
+  guides,
   frame,
   documentPath,
   selected,
@@ -115,7 +118,7 @@ export function Canvas({
         style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
       >
         <div className="frame-block" style={{ width: frame.width, height: frame.height }}>
-          <div className="frame-label" data-testid="frame-label" data-doc-content>
+          <div className="frame-label" style={{ fontSize: 11 / zoom, top: -18 / zoom }} data-testid="frame-label" data-doc-content>
             {frame.name}
           </div>
           <div
@@ -156,6 +159,11 @@ export function Canvas({
               strokeDasharray={`${4 / zoom} ${4 / zoom}`}
             />
           ) : null}
+          {guides.map(({ axis, at, from, to }) => (
+            <line key={axis} data-testid={`guide-${axis}`} stroke="var(--guide)" strokeWidth={1 / zoom}
+              x1={axis === "x" ? at : from} y1={axis === "y" ? at : from}
+              x2={axis === "x" ? at : to} y2={axis === "y" ? at : to} />
+          ))}
           {selected.map(({ node, ancestors }) => {
             // Drawn in frame space, so a scaled node or group does not scale its handles.
             const m = nodeFrameMatrix(node, ancestors);

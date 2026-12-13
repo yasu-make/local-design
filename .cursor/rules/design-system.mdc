@@ -1,0 +1,5 @@
+---
+description: Local Design editor controls
+globs: src/editor/**
+---
+Use the shared styles.css tokens and existing IconButton and field controls. Keep canvas content distinct from editor chrome. Use system UI fonts for chrome and tabular figures for measurements. Reserve blue for interactive states and alignment marks for active gestures. Keep editing commands near their targets. Avoid promotional copy, decorative gradients and card grids in the workspace. Keep guides outside the exported SVG.

@@ -85,6 +85,7 @@ export function TextField({
     <input
       {...rest}
       list={options ? listId : undefined}
+      data-draft={draft !== null}
       value={draft ?? value}
       onChange={(event) => {
         const text = event.target.value;
@@ -185,6 +186,7 @@ export function NumberField({
       aria-label={label}
       readOnly={readOnlyHint !== undefined}
       title={readOnlyHint}
+      data-draft={draft !== null}
       value={draft ?? (mixed ? "" : shown)}
       placeholder={mixed ? COPY.mixed : rest.placeholder}
       onChange={(event) => {

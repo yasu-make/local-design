@@ -6,6 +6,7 @@ export const TOOL_DESCRIPTIONS = {
   create_document:
     "Create a JSON document (to also add nodes and export, use create_design). frame sets the first artboard (fill null = transparent). frame:false creates no frames. template: Blank (800x600 white), Game icon 512 (512x512 transparent), App Store 1024 (1024x1024 white); frame fields override it. path gets .design.json if missing; use the returned path.",
   open_document: "Load a document from disk.",
+  get_editor_selection: "Read frameId, selected node ids, unsaved state and updatedAt (Unix ms) for windows sharing this document, newest first. Empty when sharing is off. Check before editing the user's selection. Wait for unsaved edits and clarify ambiguous windows.",
   list_frames: "List frames (artboards).",
   list_nodes: "List nodes, optionally in one frame.",
   get_node: "Get one node by id.",

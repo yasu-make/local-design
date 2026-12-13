@@ -188,3 +188,23 @@ jobs:
           path: render-parity-diff/
           if-no-files-found: ignore
           retention-days: 14
+
+  desktop:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run package:desktop
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a node desktop/smoke.mjs --packaged
+      - if: runner.os != 'Linux'
+        run: node desktop/smoke.mjs --packaged

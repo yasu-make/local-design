@@ -1,0 +1,58 @@
+{
+  "fill": {
+    "automatic-gradient": "extended-srgb:0.04706,0.32549,0.81961,1.00000"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "Barrel.svg",
+          "name": "Barrel",
+          "position": {
+            "scale": 1.12,
+            "translation-in-points": [
+              39,
+              -39
+            ]
+          }
+        }
+      ],
+      "name": "Glass",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.38
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.38
+      },
+      "glass": true
+    },
+    {
+      "layers": [
+        {
+          "image-name": "Facet.svg",
+          "name": "Edge",
+          "glass": false
+        },
+        {
+          "image-name": "Nib.svg",
+          "name": "Nib"
+        }
+      ],
+      "name": "Porcelain",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.42
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.14
+      },
+      "glass": true
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

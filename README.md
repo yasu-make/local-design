@@ -1,8 +1,32 @@
 # local-design
 
-local-design is a vector design tool that runs on your own computer, in the spirit of Figma. It has three front ends: a browser editor, a CLI, and an MCP server. All three read and write the same `*.design.json` documents and export PNG and SVG. There is no cloud service, no account, and no telemetry.
+local-design is a vector design tool that runs on your own computer, in the spirit of Figma. The desktop app, browser editor, CLI and MCP server read and write the same `*.design.json` documents and export PNG and SVG. There is no cloud service, no account, and no telemetry.
 
-It requires Node.js 20.19+ or 22.12+ (LTS). The editor UI is in English.
+The editor UI is in English. The CLI and browser editor require Node.js 20.19+ or 22.12+ (LTS).
+
+## Desktop app
+
+The packaged app includes Electron and its Node runtime. Open **Local Design.app** on macOS, **Local Design.exe** on Windows or **Local Design** on Linux. Keep the Windows and Linux folders intact. These are local development builds without publisher signing or notarization.
+
+- Pick a template to go straight to the save dialog, or use Open to choose a `*.design.json` file. You can also pass a document path on the command line.
+- Home shows thumbnails of the first frame of up to eight recent files. Search by file or folder and press Enter to open the first match. Resume returns to the active canvas with its history.
+- Cmd/Ctrl+Shift+N opens another window. Each window starts a private loopback server on a free port and closes it on exit. The app uses native dialogs on all three platforms.
+
+For development, use Node.js 24 with npm 11 and run `npm ci` first.
+
+```bash
+npm run desktop                    # build and launch
+npm run test:desktop               # exercise the desktop editor using a temporary file
+npm run package:desktop            # current platform and architecture in artifacts/
+node desktop/smoke.mjs --packaged  # test the resulting app
+npm run package:desktop -- --all   # macOS arm64, Windows x64 and Linux x64 (run on macOS)
+```
+
+The first desktop build downloads Electron. Packaging installs production dependencies from the lockfile for each target, including its native resvg module.
+
+### App icon
+
+Open `desktop/Local Design.icon` in Apple Icon Composer. Edit the three SVG layers and save, then run `bash desktop/export-icon.sh` on a Mac with Xcode 26 or later. Commit the document and refreshed `desktop/icon.png` together. The script also writes light and dark previews to `artifacts/icons/`. Run `npm run package:desktop` to rebuild. On macOS 26 and later, packaging uses Xcode to compile the layered icon into `Assets.car`. Older Macs use ICNS. Windows and Linux builds use the static PNG export and require no Apple tools.
 
 ## Install from source
 
@@ -40,6 +64,21 @@ Then open `http://127.0.0.1:4173/?file=/absolute/path/example.design.json`.
 - Layers: click a row to select it. Shift+click selects every row from the last clicked row to this one. Cmd+click (Ctrl+click on Windows and Linux) adds a row or removes it from the selection.
 - Canvas: dragging from inside the selection moves the selection, even where another node is in front. A click without moving selects the node under the pointer. Shift+click adds or removes a node. Cmd/Ctrl+click selects the deepest node, and Cmd/Ctrl+Shift+click adds or removes it.
 - Number fields: drag a field's label left or right to change the value (Shift ×10, Alt ×0.1, Escape puts it back). While you drag, the pointer is locked, so the value keeps changing at the edge of the window.
+
+## Canvas and layers
+
+- Move a selection to within four screen pixels of a visible sibling or frame edge or center to snap. Coral guides and the bottom coordinate readout are editor overlays. Hold Alt/Option during a drag to bypass snapping, or switch off **Snap**. Shift constrains the movement to one axis.
+- Shift+1 fits the frame. Shift+2 fits the selection. The fitted view follows window resizing until you pan or zoom manually.
+- Use the chevron to collapse a group. Cmd/Ctrl+F searches layer names and types in the current frame, including collapsed groups. Enter selects and fits the first match. Escape closes search. Shift-click selects a range of visible rows. Select several rows to hide, show, lock or unlock them in one undo step.
+
+## Live editing with an MCP client
+
+1. Start the [MCP server](#mcp-setup) on the same computer under the same user account as the editor. Restart an older server after rebuilding so it advertises the new tool.
+2. Open a document and click **Share with MCP** in the status bar. Select the layers you want the assistant to edit. Provide the document path to the client.
+3. Ask the assistant to call `get_editor_selection` with that path. It returns a `windows` list with `frameId`, `ids`, `unsaved` and `updatedAt` per sharing window. Wait for pending edits before writing. Use `get_node` and `update_nodes` with the returned IDs.
+4. The editor watches for changes even with sharing off. The bottom bar lists added, removed and edited layers from the latest external update. Click a changed name to jump to a layer that still exists. Undo reverts that update. When local edits conflict, **Reload** discards local changes and **Keep mine** overwrites the file.
+
+Sharing is off by default. Toggle it off or return Home to stop sharing. This feature adds local selection context to MCP. The editor does not send a prompt to an AI provider or run a model.
 
 ## Start on Windows
 
@@ -136,11 +175,12 @@ By default, editing tools return only `{ "ids": [{ "id", "parent", "type", "x", 
 }
 ```
 
-Tools (28):
+Tools (29):
 
 - `create_design`: create a document, add nodes, and export in one call
 - `create_document`: new document with a first frame or template
 - `open_document`: load a document
+- `get_editor_selection`: read the frame and selected IDs shared by editor windows for a document
 - `list_frames`: list frames
 - `list_nodes`: list nodes, optionally in one frame
 - `get_node`: one node by id

@@ -33,7 +33,10 @@
     "test": "vitest run && playwright test",
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
-    "measure:mcp": "tsx scripts/measure-mcp.ts"
+    "measure:mcp": "tsx scripts/measure-mcp.ts",
+    "desktop": "npm run build && electron desktop/main.mjs",
+    "package:desktop": "npm run build && node desktop/package.mjs",
+    "test:desktop": "npm run build && node desktop/smoke.mjs"
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
@@ -53,6 +56,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
+    "@electron/packager": "^20.3.1",
     "@eslint/js": "^9.39.1",
     "@playwright/test": "^1.56.1",
     "@types/express": "^5.0.3",
@@ -61,6 +65,7 @@
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^5.1.0",
+    "electron": "^45.7.0",
     "eslint": "^9.39.1",
     "eslint-plugin-react-hooks": "^7.0.1",
     "fast-xml-parser": "^5.2.5",

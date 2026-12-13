@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { editorSelections } from "../server/editor-selection.js";
 import { McpServer, type ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -254,6 +255,16 @@ registerTool(
     inputSchema: { path: z.string() },
   },
   async ({ path: filePath }) => ok(await openDocumentFile(filePath)),
+);
+
+registerTool(
+  "get_editor_selection",
+  {
+    title: "Read shared editor selection",
+    description: TOOL_DESCRIPTIONS.get_editor_selection,
+    inputSchema: { path: z.string() },
+  },
+  async ({ path }) => ok({ windows: editorSelections(path) }),
 );
 
 registerTool(

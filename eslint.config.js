@@ -5,9 +5,10 @@ import reactHooks from "eslint-plugin-react-hooks";
 
 export default tseslint.config(
   {
-    ignores: ["dist/**", "node_modules/**", "playwright-report/**", "test-results/**"],
+    ignores: ["artifacts/**", "dist/**", "node_modules/**", "playwright-report/**", "test-results/**"],
   },
   js.configs.recommended,
+  { files: ["desktop/*.mjs"], languageOptions: { globals: globals.node } },
   ...tseslint.configs.recommended,
   {
     files: ["src/**/*.{ts,tsx}", "tests/**/*.ts", "e2e/**/*.ts", "scripts/**/*.ts"],

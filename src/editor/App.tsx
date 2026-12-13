@@ -1,3 +1,7 @@
+import { changedLayers, type Change } from "./changes";
+import { ShareSelection } from "./ShareSelection";
+import { snapMove, snapTargets, type Guide } from "./guides";
+import { StartScreen } from "./StartScreen";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULTS } from "../constants";
 import { alignNodes, distributeNodes, type AlignTo } from "../core/align";
@@ -46,6 +50,7 @@ import { frameInnerSvg } from "../core/svg";
 import { showsSafeAreaByDefault } from "../core/templates";
 import type { AddNodeInput, BooleanOp, DesignDocument, DesignNode, Frame } from "../core/types";
 import {
+  DiskConflict,
   documentDialog,
   fetchDocument,
   fetchRecentFiles,
@@ -97,7 +102,6 @@ import {
   ROTATION_SNAP,
   doubleClickTarget,
   layerClickSelection,
-  layerRows,
   marqueeHits,
   pickTarget,
   pointInSelection,
@@ -187,6 +191,8 @@ type Interaction =
   | { type: "draw"; tool: "rect" | "ellipse" | "line"; start: Point; current: Point }
   | {
       type: "move";
+      snap?: ReturnType<typeof snapTargets>;
+      guides?: Guide[];
       start: Point;
       ids: string[];
       base: DesignDocument;
@@ -259,6 +265,8 @@ export function App() {
   const [conflict, setConflict] = useState(false);
   const conflictRef = useRef(conflict);
   conflictRef.current = conflict;
+  const [snapping, setSnapping] = useState(true);
+  const [home, setHome] = useState(false);
   const [recent, setRecent] = useState<RecentFile[]>([]);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -269,9 +277,15 @@ export function App() {
   const [hover, setHover] = useState<HoverTarget>({ type: "empty" });
   const [activeInteraction, setActiveInteraction] = useState<ActiveInteraction | null>(null);
   const interaction = useRef<Interaction | null>(null);
+  const fitted = useRef<{ minX: number; minY: number; maxX: number; maxY: number } | null>(null);
   const frameEl = useRef<HTMLDivElement | null>(null);
   const lastWritten = useRef<string>("");
+  const diskStamp = useRef<string | undefined>(undefined);
   const skipWatch = useRef(false);
+  const [connected, setConnected] = useState(false);
+  const [changes, setChanges] = useState<Change[]>([]);
+  const [changeIndex, setChangeIndex] = useState(0);
+  const changedIds = useMemo(() => new Set(changes.filter(c => c.kind !== "Removed").map(c => c.id)), [changes]);
   const imageInput = useRef<HTMLInputElement | null>(null);
   const pendingImagePoint = useRef<Point | null>(null);
   const docRef = useRef<DesignDocument | null>(null);
@@ -374,7 +388,10 @@ export function App() {
   const fingerprint = (value: DesignDocument) => hashString(JSON.stringify(value));
 
   const applyOpened = useCallback((result: OpenedDocument, resetHistory = true) => {
+    diskStamp.current = result.stamp;
+    setChanges([]);
     lastWritten.current = fingerprint(result.document);
+    setHome(false);
     skipLoad.current = result.path;
     setDoc(result.document);
     setFilePath(result.path);
@@ -389,6 +406,7 @@ export function App() {
     setConflict(false);
     setError(null);
     setStatus(COPY.loaded);
+    fitted.current = null;
     setView({ zoom: 1, pan: { x: 80, y: 80 } });
     if (result.recent) setRecent(result.recent);
   }, [setEditingText]);
@@ -419,30 +437,50 @@ export function App() {
 
   useEffect(() => {
     if (!filePath) return;
-    return watchDocument(filePath, () => {
-      if (skipWatch.current) return;
-      void (async () => {
-        try {
-          const result = await fetchDocument(filePath);
-          if (fingerprint(result.document) === lastWritten.current) return;
-          if (dirtyRef.current) {
-            setConflict(true);
-            return;
-          }
-          lastWritten.current = fingerprint(result.document);
-          // One undo step, so the change can be undone (and the undo saved) like an edit of our own.
-          historyRef.current?.commit(result.document);
-          setDoc(result.document);
-          setSelectedFrameId((currentId) => {
-            if (currentId && findFrame(result.document, currentId)) return currentId;
-            return listFrames(result.document)[0]?.frame.id ?? null;
-          });
-          setStatus(COPY.reloadedExternal);
-        } catch (err) {
-          setError(err instanceof Error ? err.message : String(err));
+    setConnected(false);
+    let version = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const refresh = async () => {
+      const token = ++version;
+      clearTimeout(retry);
+      const busy = () => skipWatch.current || interaction.current || scrubBase.current;
+      if (busy()) {
+        retry = setTimeout(refresh, 120);
+        return;
+      }
+      const previous = diskStamp.current;
+      try {
+        const result = await fetchDocument(filePath, true);
+        if (version !== token) return;
+        if (busy() || previous !== diskStamp.current) {
+          retry = setTimeout(refresh, 120);
+          return;
         }
-      })();
-    });
+        const current = docRef.current;
+        if (!current || (result.stamp ? result.stamp === previous : fingerprint(result.document) === lastWritten.current)) return;
+        if (dirtyRef.current || editingTextRef.current || document.querySelector("[data-draft=true]")) {
+          conflictRef.current = true;
+          setConflict(true);
+          return;
+        }
+        diskStamp.current = result.stamp;
+        lastWritten.current = fingerprint(result.document);
+        setChanges(changedLayers(current, result.document));
+        setChangeIndex(0);
+        historyRef.current?.commit(result.document);
+        setDoc(result.document);
+        setSelectedIds(ids => {
+          const kept = ids.filter(id => findNode(result.document, id));
+          return kept.length === ids.length ? ids : kept;
+        });
+        setSelectedFrameId(id => id && findFrame(result.document, id) ? id : listFrames(result.document)[0]?.frame.id ?? null);
+        setStatus(COPY.reloadedExternal);
+      } catch (err) {
+        if (version === token) setError(err instanceof Error ? err.message : String(err));
+      }
+    };
+    const close = watchDocument(filePath, refresh, setConnected);
+    return () => { version++; clearTimeout(retry); close(); };
   }, [filePath]);
 
   /** `overwrite`: write over a file that changed on disk ("Keep mine"); otherwise a conflict blocks the save. */
@@ -453,29 +491,30 @@ export function App() {
         setError(COPY.conflictSaveBlocked);
         return false;
       }
+      if (skipWatch.current) return false;
       setSaving(true);
       try {
         skipWatch.current = true;
-        const measured = await putDocument(filePath, next);
+        const { measured, stamp } = await putDocument(filePath, next, overwrite ? undefined : diskStamp.current);
+        diskStamp.current = stamp;
         const withSizes = applyMeasuredText(next, measured);
         lastWritten.current = fingerprint(withSizes);
         if (withSizes !== next) {
           // Same edit, now with resvg's text box: update in place so undo history is unchanged.
           setDoc((current) => (current ? applyMeasuredText(current, measured) : current));
         }
-        setDirty(false);
+        if (docRef.current === next) setDirty(false);
         if (overwrite) setConflict(false);
         setStatus(COPY.saved);
         setError(null);
         return true;
       } catch (err) {
+        if (err instanceof DiskConflict) setConflict(true);
         setError(err instanceof Error ? err.message : COPY.saveFailed);
         return false;
       } finally {
         setSaving(false);
-        setTimeout(() => {
-          skipWatch.current = false;
-        }, DEFAULTS.watchDebounceMs + 50);
+        skipWatch.current = false;
       }
     },
     [doc, filePath],
@@ -484,6 +523,7 @@ export function App() {
   /** Before leaving this file: save what is pending, or during a conflict ask before dropping it. */
   const flushPending = useCallback(async (): Promise<boolean> => {
     if (conflict) return window.confirm(COPY.conflictLeaveConfirm);
+    if (skipWatch.current) return false;
     if (!filePath || !doc || !dirty) return true;
     return save(doc);
   }, [conflict, dirty, doc, filePath, save]);
@@ -514,7 +554,7 @@ export function App() {
   );
 
   useEffect(() => {
-    if (!dirty || !doc || conflict) return;
+    if (!dirty || !doc || conflict || saving) return;
     let timer: ReturnType<typeof setTimeout>;
     const tick = () => {
       const active = document.activeElement;
@@ -528,10 +568,14 @@ export function App() {
     };
     timer = setTimeout(tick, DEFAULTS.autosaveMs);
     return () => clearTimeout(timer);
-  }, [dirty, doc, save, conflict]);
+  }, [dirty, doc, save, conflict, saving]);
 
   // Autosave waits while a field has focus, and a closed tab loses what it has not saved.
-  const unsaved = dirty || editingText !== null;
+  const unsaved = dirty || editingText !== null || saving;
+  useEffect(() => {
+    const name = filePath?.split(/[/\\]/).pop();
+    document.title = name && !home ? `${unsaved ? "• " : ""}${name} — Local Design` : "Local Design";
+  }, [filePath, home, unsaved]);
   useEffect(() => {
     if (!unsaved) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -801,6 +845,7 @@ export function App() {
   const zoomCanvas = useCallback((zoomOf: (zoom: number) => number) => {
     const rect = viewportRect(frameEl.current);
     if (!rect) return;
+    fitted.current = null;
     setView((prev) => zoomAround(prev, zoomOf(prev.zoom), { x: rect.width / 2, y: rect.height / 2 }));
   }, []);
   const zoomIn = useCallback(() => zoomCanvas((value) => value * ZOOM_STEP), [zoomCanvas]);
@@ -811,6 +856,7 @@ export function App() {
   const fitBox = useCallback((box: { minX: number; minY: number; maxX: number; maxY: number }) => {
     const rect = viewportRect(frameEl.current);
     if (!rect) return;
+    fitted.current = box;
     const width = Math.max(1, box.maxX - box.minX);
     const height = Math.max(1, box.maxY - box.minY);
     const nextZoom = clampZoom(Math.min((rect.width - 2 * FIT_MARGIN) / width, (rect.height - 2 * FIT_MARGIN) / height));
@@ -822,6 +868,12 @@ export function App() {
       },
     });
   }, []);
+
+  useEffect(() => {
+    const refit = () => { if (fitted.current) fitBox(fitted.current); };
+    window.addEventListener("resize", refit);
+    return () => window.removeEventListener("resize", refit);
+  }, [fitBox]);
 
   const fitFrame = useCallback(
     (target: Frame) => fitBox({ minX: 0, minY: 0, maxX: target.width, maxY: target.height }),
@@ -846,6 +898,8 @@ export function App() {
     const activeFrame = current
       ? ((selectedFrameIdRef.current ? findFrame(current, selectedFrameIdRef.current) : undefined) ?? firstFrame(current))
       : undefined;
+    if (home && event.key === "Escape") setHome(false);
+    if ((home || !current) && !(meta && ["o", "n"].includes(event.key.toLowerCase()))) return;
     if (meta && event.key.toLowerCase() === "s") {
       event.preventDefault();
       void save();
@@ -879,6 +933,7 @@ export function App() {
     if (meta && (event.key.toLowerCase() === "z" || event.key.toLowerCase() === "y")) {
       event.preventDefault();
       if (!currentHistory) return;
+      setChanges([]);
       const next = event.shiftKey || event.key.toLowerCase() === "y" ? currentHistory.redo() : currentHistory.undo();
       setDoc(cloneDocument(next));
       setDirty(true);
@@ -985,7 +1040,7 @@ export function App() {
     const map: Record<string, Tool> = { v: "select", r: "rect", o: "ellipse", l: "line", p: "path", t: "text" };
     const nextTool = map[event.key.toLowerCase()];
     if (nextTool && !meta) setTool(nextTool);
-  }, [fitFrame, fitSelection, runDocumentDialog, save, zoomIn, zoomOut, zoomReset]);
+  }, [home, fitFrame, fitSelection, runDocumentDialog, save, zoomIn, zoomOut, zoomReset]);
 
   useEffect(() => {
     const up = (event: KeyboardEvent) => {
@@ -1017,6 +1072,7 @@ export function App() {
     const point = pointFromEvent(event);
     if (!point) return;
     if (spaceDown || event.button === 1) {
+      fitted.current = null;
       beginInteraction({ type: "pan", start: { x: event.clientX, y: event.clientY }, pan }, { type: "pan" });
       return;
     }
@@ -1189,6 +1245,14 @@ export function App() {
         if (axis === "y") dx = 0;
       }
       current.axis = axis;
+      current.guides = [];
+      if (frame && snapping && !event.altKey) {
+        current.snap ??= snapTargets(current.base, frame, current.ids);
+        const snapped = snapMove(current.snap, dx, dy, zoom, axis);
+        current.guides = snapped.guides;
+        dx = snapped.dx;
+        dy = snapped.dy;
+      }
       setDoc(moveByFrameDelta(current.base, current.ids, dx, dy));
       return;
     }
@@ -1296,6 +1360,7 @@ export function App() {
   };
 
   const onWheel = useCallback((event: WheelEvent) => {
+    fitted.current = null;
     // Alt+wheel zooms too (仮), for a mouse without pinch; a plain wheel pans.
     if (event.ctrlKey || event.metaKey || event.altKey) {
       event.preventDefault();
@@ -1338,6 +1403,17 @@ export function App() {
     setTool("select");
   };
 
+  const locate = (id: string, frameId = frame?.id) => {
+    if (!doc) return;
+    const location = findNodeLocation(doc, id);
+    if (!location) return;
+    if (frameId) setSelectedFrameId(frameId);
+    setSelectedIds([id]);
+    const bounds = selectionBounds([location]);
+    if (bounds) fitBox(bounds);
+  };
+  const change = changes[changeIndex];
+  const measurement = draftBox ?? (activeInteraction && selectedItems.length ? selectionBounds(selectedItems) : null);
   const templatePicker = templatePickerOpen ? (
     <TemplatePicker
       onChoose={(template) => {
@@ -1348,10 +1424,13 @@ export function App() {
     />
   ) : null;
 
-  if (!filePath || (error && !doc)) {
+  if (home || !filePath || (error && !doc)) {
     return (
       <>
         <StartScreen
+          current={doc ? filePath : null}
+          onTemplate={template => void runDocumentDialog({ template })}
+          onResume={() => setHome(false)}
           recent={recent}
           error={error}
           onNew={() => setTemplatePickerOpen(true)}
@@ -1378,6 +1457,7 @@ export function App() {
       <div className={`app ${preview ? "preview" : ""}`}>
         {preview ? null : (
           <Toolbar
+            onHome={() => setHome(true)}
             tool={tool}
             filePath={filePath}
             recent={recent}
@@ -1393,10 +1473,12 @@ export function App() {
             onOpen={() => void runDocumentDialog("open")}
             onOpenRecent={(path) => void runDocumentDialog({ recent: path })}
             onUndo={() => {
+              setChanges([]);
               setDoc(cloneDocument(history.undo()));
               setDirty(true);
             }}
             onRedo={() => {
+              setChanges([]);
               setDoc(cloneDocument(history.redo()));
               setDirty(true);
             }}
@@ -1427,11 +1509,15 @@ export function App() {
                 setSelectedFrameId(id);
                 setSelectedIds([]);
               }}
-              onSelect={(id, click) => {
+              key={filePath}
+              changed={changedIds}
+              onLocate={locate}
+              onBatch={patch => commitOrReport(() => updateNodes(doc, selectedIds.map(id => ({ id, patch }))))}
+              onSelect={(id, click, rows) => {
                 const prev = selectedRef.current;
                 // The anchor is the last row clicked, unless the selection changed elsewhere since (then its last node).
                 const anchor = layerAnchor.current.selection === prev ? layerAnchor.current.id : (prev.at(-1) ?? null);
-                const next = layerClickSelection(layerRows(frame.children), prev, anchor, id, click);
+                const next = layerClickSelection(rows, prev, anchor, id, click);
                 layerAnchor.current = { id: next.anchor, selection: next.selected };
                 // A name's focus and the row's click come before the next render: the second must see the first.
                 selectedRef.current = next.selected;
@@ -1476,6 +1562,7 @@ export function App() {
             />
           )}
           <Canvas
+            guides={interaction.current?.type === "move" ? interaction.current.guides ?? [] : []}
             frame={frame}
             documentPath={filePath}
             selected={preview ? [] : selectedItems}
@@ -1569,7 +1656,7 @@ export function App() {
                     skipWatch.current = true;
                     try {
                       if (dirty) {
-                        await putDocument(filePath, doc);
+                        diskStamp.current = (await putDocument(filePath, doc, diskStamp.current)).stamp;
                         lastWritten.current = fingerprint(doc);
                       }
                       const result = await vectorizeViaApi({ path: filePath, id: node.id, ...options });
@@ -1578,6 +1665,7 @@ export function App() {
                       if (currentHistory) currentHistory.commit(next.document);
                       setDoc(next.document);
                       setDirty(true);
+                      diskStamp.current = next.stamp;
                       lastWritten.current = fingerprint(next.document);
                       setSelectedIds(result.ids[0] ? [result.ids[0].id] : []);
                       setVectorizePreviewing(false);
@@ -1588,9 +1676,7 @@ export function App() {
                       setError(err instanceof Error ? err.message : COPY.vectorizeFailed);
                     } finally {
                       setVectorizing(false);
-                      setTimeout(() => {
-                        skipWatch.current = false;
-                      }, DEFAULTS.watchDebounceMs + 50);
+                      skipWatch.current = false;
                     }
                   })();
                 }}
@@ -1643,6 +1729,30 @@ export function App() {
                 ) : null}
               </span>
             ) : null}
+            {!connected && <span role="status">Connecting…</span>}
+            {change && !conflict && !error && (
+              <div className="change-review" data-testid="change-review">
+                <button disabled={change.kind === "Removed"} title="Locate changed layer" data-testid="locate-change"
+                  onClick={() => locate(change.id, change.frameId)}>
+                  {change.kind} <span data-doc-content>{change.name}</span>
+                </button>
+                {changes.length > 1 && <button aria-label="Next change" onClick={() => setChangeIndex((changeIndex + 1) % changes.length)}>
+                  {changeIndex + 1}/{changes.length} ›
+                </button>}
+                <button aria-label="Dismiss changes" onClick={() => setChanges([])}>×</button>
+              </div>
+            )}
+            <div className="status-tools">
+              {measurement && <span className="measure" data-testid="measurement">
+                {"minX" in measurement
+                  ? `X ${Math.round(measurement.minX)}  Y ${Math.round(measurement.minY)}   ${Math.round(measurement.maxX - measurement.minX)} × ${Math.round(measurement.maxY - measurement.minY)}`
+                  : `${Math.round(measurement.width)} × ${Math.round(measurement.height)}`}
+              </span>}
+              <ShareSelection key={filePath} path={filePath} frameId={frame.id} ids={selectedIds}
+                unsaved={unsaved || conflict || !!activeInteraction} />
+              <button data-testid="snap-toggle" aria-pressed={snapping} onClick={() => setSnapping(!snapping)}
+                title="Align edges and centers while moving. Hold Alt or Option to bypass.">Snap</button>
+            </div>
           </footer>
         )}
         {exportOpen && frame ? (
@@ -1685,65 +1795,6 @@ export function App() {
         ) : null}
       </div>
     </ReportContext.Provider>
-  );
-}
-
-function StartScreen({
-  recent,
-  error,
-  onNew,
-  onOpen,
-  onOpenRecent,
-}: {
-  recent: RecentFile[];
-  error: string | null;
-  onNew: () => void;
-  onOpen: () => void;
-  onOpenRecent: (path: string) => void;
-}) {
-  return (
-    <div className="start">
-      <div className="start-card">
-        <h1>{COPY.brand}</h1>
-        <p>{COPY.startHint}</p>
-        <div className="start-actions">
-          <button type="button" className="primary" data-testid="new-button" onClick={onNew}>
-            {COPY.new}
-          </button>
-          <button type="button" data-testid="open-button" onClick={onOpen}>
-            {COPY.open}
-          </button>
-        </div>
-        <div className="start-recent">
-          <h2>{COPY.recent}</h2>
-          {recent.length === 0 ? (
-            <p className="recent-empty">{COPY.noRecent}</p>
-          ) : (
-            <ul data-testid="recent-list">
-              {recent.map((item) => (
-                <li key={item.path}>
-                  <button
-                    type="button"
-                    data-testid="recent-item"
-                    data-recent-path={item.path}
-                    data-doc-content
-                    title={item.path}
-                    onClick={() => onOpenRecent(item.path)}
-                  >
-                    {item.name}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        {error ? (
-          <p className="error" data-testid="error-text">
-            {error}
-          </p>
-        ) : null}
-      </div>
-    </div>
   );
 }
 
