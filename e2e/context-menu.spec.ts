@@ -230,6 +230,10 @@ test("Vectorize from the menu reopens the vectorize preview for an image", async
   await expect(page.getByTestId("vectorize-preview")).toHaveCount(0);
 
   await page.locator(`[data-testid="frame-surface"] [data-node-id="${image.id}"]`).click({ button: "right" });
+  await expect(page.getByTestId("context-menu")).toBeVisible();
+  // Deliver a late inspector scroll deterministically, including on hosts with overlay scrollbars.
+  await page.getByTestId("property-panel").dispatchEvent("scroll");
+  await expect(page.getByTestId("context-menu")).toBeVisible();
   await page.getByRole("menuitem", { name: "Vectorize" }).click();
   await expect(page.getByTestId("vectorize-preview")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("prop-vectorize-colors")).toBeFocused();

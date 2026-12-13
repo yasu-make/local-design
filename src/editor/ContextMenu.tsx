@@ -69,6 +69,12 @@ export function ContextMenu({ x, y, items, onClose, onAction }: Props) {
 
   useEffect(() => {
     const close = () => onClose();
+    const onScroll = (event: Event) => {
+      // The property inspector can finish scrolling after a preview collapses.
+      // Its layout does not move a menu anchored to the canvas or layer list.
+      if (event.target instanceof Element && event.target.closest(".panel.right")) return;
+      close();
+    };
     const onPointerDown = (event: PointerEvent) => {
       const el = menuRef.current;
       if (el && event.target instanceof Node && el.contains(event.target)) return;
@@ -105,14 +111,14 @@ export function ContextMenu({ x, y, items, onClose, onAction }: Props) {
     };
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("scroll", close, true);
+    window.addEventListener("scroll", onScroll, true);
     window.addEventListener("wheel", close, true);
     window.addEventListener("blur", close);
     window.addEventListener("resize", close);
     return () => {
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("wheel", close, true);
       window.removeEventListener("blur", close);
       window.removeEventListener("resize", close);

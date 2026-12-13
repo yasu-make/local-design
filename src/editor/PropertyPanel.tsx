@@ -148,6 +148,117 @@ export function PropertyPanel({
               </Field>
             </div>
           </Section>
+          {node.type === "text" ? (
+            <Section title={COPY.text}>
+              <div className="prop-stack">
+                <Field label={COPY.font} htmlFor="prop-font" wide>
+                  <TextField
+                    id="prop-font"
+                    data-testid="prop-font"
+                    required
+                    autoComplete="off"
+                    options={fontOptions}
+                    value={node.fontFamily}
+                    onCommit={(fontFamily) => onChange(node.id, { fontFamily })}
+                  />
+                </Field>
+                <div className="prop-grid">
+                  <Field label={COPY.size} htmlFor="prop-fs">
+                    <NumberField
+                      id="prop-fs"
+                      data-testid="prop-font-size"
+                      label={COPY.size}
+                      value={node.fontSize}
+                      min={DEFAULTS.textFontSizeRange.min}
+                      max={DEFAULTS.textFontSizeRange.max}
+                      onChange={(fontSize) => onChange(node.id, { fontSize })}
+                    />
+                  </Field>
+                  <Field label={COPY.weight} htmlFor="prop-fw">
+                    <NumberField
+                      id="prop-fw"
+                      data-testid="prop-font-weight"
+                      min={1}
+                      max={1000}
+                      label={COPY.weight}
+                      value={node.fontWeight}
+                      onChange={(fontWeight) => onChange(node.id, { fontWeight })}
+                    />
+                  </Field>
+                </div>
+                <div className="prop-grid">
+                  <Field label={COPY.letterSpacing} htmlFor="prop-ls">
+                    <NumberField
+                      id="prop-ls"
+                      data-testid="prop-letter-spacing"
+                      label={COPY.letterSpacing}
+                      value={node.letterSpacing ?? 0}
+                      onChange={(letterSpacing) => onChange(node.id, { letterSpacing })}
+                    />
+                  </Field>
+                  <Field label={COPY.lineHeight} htmlFor="prop-lh">
+                    <NumberField
+                      id="prop-lh"
+                      data-testid="prop-line-height"
+                      label={COPY.lineHeight}
+                      step={0.05}
+                      min={0.5}
+                      value={node.lineHeight ?? 1.2}
+                      onChange={(lineHeight) => onChange(node.id, { lineHeight })}
+                    />
+                  </Field>
+                </div>
+                <Field label={COPY.textResize} htmlFor="prop-text-resize" wide>
+                  <div className="segmented" id="prop-text-resize" role="group" aria-label={COPY.textResize}>
+                    {(
+                      [
+                        ["auto-width", COPY.autoWidth],
+                        ["fixed-width", COPY.fixedWidth],
+                      ] as const
+                    ).map(([mode, label]) => {
+                      const active = (node.textAutoResize ?? "auto-width") === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          data-testid={`prop-${mode}`}
+                          className={active ? "active" : undefined}
+                          aria-pressed={active}
+                          onClick={() => {
+                            if (!active) onChange(node.id, { textAutoResize: mode });
+                          }}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Field>
+                <Field label={COPY.textAlign} htmlFor="prop-ta" wide>
+                  <select
+                    id="prop-ta"
+                    data-testid="prop-text-align"
+                    value={node.textAlign ?? "left"}
+                    onChange={(event) => onChange(node.id, { textAlign: event.target.value })}
+                  >
+                    <option value="left">{COPY.textAlignLeft}</option>
+                    <option value="center">{COPY.textAlignCenter}</option>
+                    <option value="right">{COPY.textAlignRight}</option>
+                  </select>
+                </Field>
+                <Field label={COPY.content} htmlFor="prop-content" wide>
+                  <textarea
+                    id="prop-content"
+                    data-testid="prop-content"
+                    data-doc-content
+                    rows={Math.min(6, Math.max(1, node.content.split("\n").length))}
+                    value={node.content}
+                    onChange={(event) => onChange(node.id, { content: event.target.value })}
+                  />
+                </Field>
+              </div>
+            </Section>
+          ) : null}
           <Section title={COPY.appearance}>
             <div className="prop-grid">
               <Field label="%" htmlFor="prop-op" wide>
@@ -475,117 +586,6 @@ export function PropertyPanel({
                     label={COPY.radius}
                     value={node.cornerRadius}
                     onChange={(cornerRadius) => onChange(node.id, { cornerRadius })}
-                  />
-                </Field>
-              </div>
-            </Section>
-          ) : null}
-          {node.type === "text" ? (
-            <Section title={COPY.text}>
-              <div className="prop-stack">
-                <Field label={COPY.font} htmlFor="prop-font" wide>
-                  <TextField
-                    id="prop-font"
-                    data-testid="prop-font"
-                    required
-                    autoComplete="off"
-                    options={fontOptions}
-                    value={node.fontFamily}
-                    onCommit={(fontFamily) => onChange(node.id, { fontFamily })}
-                  />
-                </Field>
-                <div className="prop-grid">
-                  <Field label={COPY.size} htmlFor="prop-fs">
-                    <NumberField
-                      id="prop-fs"
-                      data-testid="prop-font-size"
-                      label={COPY.size}
-                      value={node.fontSize}
-                      min={DEFAULTS.textFontSizeRange.min}
-                      max={DEFAULTS.textFontSizeRange.max}
-                      onChange={(fontSize) => onChange(node.id, { fontSize })}
-                    />
-                  </Field>
-                  <Field label={COPY.weight} htmlFor="prop-fw">
-                    <NumberField
-                      id="prop-fw"
-                      data-testid="prop-font-weight"
-                      min={1}
-                      max={1000}
-                      label={COPY.weight}
-                      value={node.fontWeight}
-                      onChange={(fontWeight) => onChange(node.id, { fontWeight })}
-                    />
-                  </Field>
-                </div>
-                <div className="prop-grid">
-                  <Field label={COPY.letterSpacing} htmlFor="prop-ls">
-                    <NumberField
-                      id="prop-ls"
-                      data-testid="prop-letter-spacing"
-                      label={COPY.letterSpacing}
-                      value={node.letterSpacing ?? 0}
-                      onChange={(letterSpacing) => onChange(node.id, { letterSpacing })}
-                    />
-                  </Field>
-                  <Field label={COPY.lineHeight} htmlFor="prop-lh">
-                    <NumberField
-                      id="prop-lh"
-                      data-testid="prop-line-height"
-                      label={COPY.lineHeight}
-                      step={0.05}
-                      min={0.5}
-                      value={node.lineHeight ?? 1.2}
-                      onChange={(lineHeight) => onChange(node.id, { lineHeight })}
-                    />
-                  </Field>
-                </div>
-                <Field label={COPY.textResize} htmlFor="prop-text-resize" wide>
-                  <div className="segmented" id="prop-text-resize" role="group" aria-label={COPY.textResize}>
-                    {(
-                      [
-                        ["auto-width", COPY.autoWidth],
-                        ["fixed-width", COPY.fixedWidth],
-                      ] as const
-                    ).map(([mode, label]) => {
-                      const active = (node.textAutoResize ?? "auto-width") === mode;
-                      return (
-                        <button
-                          key={mode}
-                          type="button"
-                          data-testid={`prop-${mode}`}
-                          className={active ? "active" : undefined}
-                          aria-pressed={active}
-                          onClick={() => {
-                            if (!active) onChange(node.id, { textAutoResize: mode });
-                          }}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </Field>
-                <Field label={COPY.textAlign} htmlFor="prop-ta" wide>
-                  <select
-                    id="prop-ta"
-                    data-testid="prop-text-align"
-                    value={node.textAlign ?? "left"}
-                    onChange={(event) => onChange(node.id, { textAlign: event.target.value })}
-                  >
-                    <option value="left">{COPY.textAlignLeft}</option>
-                    <option value="center">{COPY.textAlignCenter}</option>
-                    <option value="right">{COPY.textAlignRight}</option>
-                  </select>
-                </Field>
-                <Field label={COPY.content} htmlFor="prop-content" wide>
-                  <textarea
-                    id="prop-content"
-                    data-testid="prop-content"
-                    data-doc-content
-                    rows={Math.min(6, Math.max(1, node.content.split("\n").length))}
-                    value={node.content}
-                    onChange={(event) => onChange(node.id, { content: event.target.value })}
                   />
                 </Field>
               </div>
