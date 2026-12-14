@@ -224,7 +224,7 @@ Each `.design.json` file holds one document. The JSON is close to SVG. `create`,
   - a linear gradient: `{ "type": "linear", "angle": 90, "stops": [...] }`. An angle of 0 runs left to right; 90 runs top to bottom.
   - a radial gradient: `{ "type": "radial", "cx", "cy", "r", "stops": [...] }`
 - For a hard-edged highlight, put two stops at the same `offset`, for example white at `0.4` and then transparent at `0.4`.
-- `image.src` is a data URL or a **local path inside the document folder**. `file:` URLs are rejected. Remote `http(s)` images may display in the editor, but export does not fetch them.
+- `image.src` is a data URL or a **local path inside the document folder**. `file:` URLs are rejected. External images are blocked by default. Use **Properties → External images** to preview an individual HTTPS image (requires CORS, up to 10 MiB). Previews are temporary and never embedded on save. Export requires a local file or data URL.
 
 Coordinates:
 

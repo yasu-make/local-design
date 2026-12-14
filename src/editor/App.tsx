@@ -83,6 +83,7 @@ import {
 } from "./cursor";
 import { ExportDialog } from "./ExportDialog";
 import { ReportContext, ScrubContext } from "./fields";
+import { RemoteImages } from "./RemoteImages";
 import { FrameWarnings } from "./FrameWarnings";
 import {
   boxFromPoints,
@@ -224,6 +225,8 @@ type Interaction =
 
 export function App() {
   const preview = new URLSearchParams(window.location.search).get("preview") === "1";
+  const [previews, setPreviews] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [previewSession, setPreviewSession] = useState(0);
   const [filePath, setFilePath] = useState<string | null>(fileFromLocation());
   const [history, setHistory] = useState<DocumentHistory | null>(null);
   const [doc, setDoc] = useState<DesignDocument | null>(null);
@@ -394,6 +397,8 @@ export function App() {
     setHome(false);
     skipLoad.current = result.path;
     setDoc(result.document);
+    setPreviewSession(value => value + 1);
+    setPreviews(new Map());
     setFilePath(result.path);
     setFileInLocation(result.path);
     setSelectedIds([]);
@@ -1562,6 +1567,7 @@ export function App() {
             />
           )}
           <Canvas
+            previews={previews}
             guides={interaction.current?.type === "move" ? interaction.current.guides ?? [] : []}
             frame={frame}
             documentPath={filePath}
@@ -1623,7 +1629,10 @@ export function App() {
                 onChange={(id, patch) => commitOrReport(() => updateNodes(docRef.current ?? doc, [{ id, patch }]))}
                 onDetachInstance={(id) => commitOrReport(() => detachInstance(doc, id))}
                 warnings={
-                  <FrameWarnings frame={frame} warnings={warnings} onSelect={(id) => setSelectedIds([id])} testId="panel-warnings" />
+                  <>
+                    <RemoteImages key={previewSession} frame={frame} update={setPreviews} />
+                    <FrameWarnings frame={frame} warnings={warnings} onSelect={(id) => setSelectedIds([id])} testId="panel-warnings" />
+                  </>
                 }
                 instanceMasterName={
                   (() => {

@@ -8,7 +8,8 @@ local-design is a **local** editor and export tool. It is not a multi-user netwo
 
 - **Host** must be `127.0.0.1`, `localhost`, or `[::1]`, with the configured port. Other hosts return 403 (DNS rebinding).
 - **Origin**, when present, must be the matching `http://` loopback origin. Other origins return 403 (CSRF).
-- A **per-process random token** is injected into the served editor page and required on every `/api` call (`X-Local-Design-Token` header, or `token` query on GET routes that cannot set headers). Missing token: 401. Wrong token: 403.
+- A **per-process random token** is supplied as HTML metadata and required on every `/api` call. Use the `X-Local-Design-Token` header. Only `GET /api/asset` and `GET /api/events` accept the `token` query parameter for SVG images and EventSource. Missing token: 401. Wrong token: 403.
+- The production editor’s Content Security Policy restricts scripts and connections to its own origin. Inline styles remain available for canvas geometry. Development also permits the Vite refresh module via a nonce and loopback WebSocket connections for hot reload.
 - Write requests require `Content-Type: application/json`.
 - `GET /api/document` is read-only: a missing file is 404 and is never created.
 - Document paths must end with `.design.json`.
@@ -33,7 +34,8 @@ The editor compares a content digest before writing to catch stale saves. This i
 - Paths are compared with **realpaths**, so symlinks cannot escape.
 - Only PNG, JPEG, GIF, WebP, and SVG bytes are served by `/api/asset` or embedded on export.
 - `file:` URLs are rejected.
-- Remote `http(s)` images may display in the editor (the browser loads them). Export **does not** fetch remote images; use a local file or a data URL.
+- External images are blocked on open. Under Properties → External images, a user can preview a specific HTTPS URL for the current document view. Approval is never written to the design file. The host can see the request and client IP.
+- A dedicated browser worker fetches the selected image with credentials omitted, no referrer, no redirects, a 15-second timeout and a 10 MiB limit. Its separate policy allows HTTPS connections only. The host must allow cross-origin reads. No server-side proxy is used. Export still requires local files or data URLs.
 
 ## Reporting
 

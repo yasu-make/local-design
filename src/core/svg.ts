@@ -4,7 +4,7 @@ import { exportCanvasBox, selectedSubtree } from "./export-bounds.js";
 import { effectPad, effectsFilterXml } from "./effects.js";
 import { adjustFilterXml, hasAdjust, vignetteXml } from "./adjust.js";
 import { firstChildIsMask } from "./group-mask.js";
-import { browserImageHref, isDataUrl, isFileUrl, isRemoteUrl } from "./image-href.js";
+import { browserImageHref, isFileUrl } from "./image-href.js";
 import { clipElementForNode, clipPathShape, pathDBounds } from "./path-shape.js";
 import { hasPaint, isGradient, isNoisePaint, isPatternPaint, linearGradientCoords, normalizeStops } from "./paint.js";
 import { noiseXml, patternXml } from "./pattern-paint.js";
@@ -43,6 +43,8 @@ export interface SvgRenderOptions {
   transparent?: boolean;
   selectionOnly?: string[];
   documentPath?: string;
+  /** Ephemeral blob URLs provided by the editor after explicit approval. */
+  previews?: ReadonlyMap<string, string>;
   /** Rewrite relative image src for the editor (HTTP asset URLs). */
   imageHrefMode?: "embed" | "browser" | "file";
 }
@@ -109,12 +111,11 @@ class SvgRenderContext {
   }
 
   imageHref(src: string): string {
-    if (isFileUrl(src)) return "";
-    if (isDataUrl(src) || isRemoteUrl(src)) return src;
     if (this.options.imageHrefMode === "browser") {
-      return browserImageHref(src, this.options.documentPath);
+      const key = src.trim();
+      return this.options.previews?.get(key) ?? browserImageHref(key, this.options.documentPath);
     }
-    return src;
+    return isFileUrl(src) ? "" : src;
   }
 }
 
@@ -368,7 +369,9 @@ function renderImage(ctx: SvgRenderContext, node: ImageNode): string {
   const aspect = IMAGE_ASPECT[node.fit ?? "fill"];
   const radius = Math.min(node.cornerRadius ?? 0, node.width / 2, node.height / 2);
   const box = `x="0" y="0" width="${node.width}" height="${node.height}"`;
-  let image = `<image href="${escapeXml(href)}" ${box} preserveAspectRatio="${aspect}"/>`;
+  let image = href
+    ? `<image href="${escapeXml(href)}" ${box} preserveAspectRatio="${aspect}"/>`
+    : `<rect ${box} fill="#88888822" stroke="#888888" stroke-dasharray="4 4"/>`;
   if (radius > 0 || node.fit === "cover") {
     // cover overflows the box before clipping; the clip also rounds the corners.
     const clipId = ctx.uid("imgclip");

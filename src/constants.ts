@@ -106,8 +106,8 @@ export const TOOL_VERSION = "0.2.0";
 export const API_TOKEN_HEADER = "x-local-design-token";
 /** Query fallback for GET requests that cannot set headers (EventSource, <image>). */
 export const API_TOKEN_QUERY = "token";
-/** Injected onto window in the served editor HTML. */
-export const API_TOKEN_GLOBAL = "__LOCAL_DESIGN_TOKEN__";
+/** Non-executable metadata in the served editor HTML. */
+export const API_TOKEN_META = "local-design-token";
 
 export const OUTSIDE_WORKSPACE_ERROR = "Path is outside the server workspace";
 

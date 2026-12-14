@@ -111,7 +111,7 @@ export function createLocalApp(config: LocalServerConfig): express.Express {
   config.workspaceRoot = resolveRealPath(config.workspaceRoot);
   const app = express();
   app.disable("x-powered-by");
-  app.use(securityHeaders());
+  app.use(securityHeaders(config));
   app.use(hostOriginGuard(config));
   app.use("/api", createApiRouter(config));
   // The bundled Inter faces, for the editor's @font-face (the same files export draws with).

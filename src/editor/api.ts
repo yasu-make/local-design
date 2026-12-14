@@ -1,16 +1,11 @@
-import { API_TOKEN_GLOBAL, API_TOKEN_HEADER, API_TOKEN_QUERY, OUTSIDE_WORKSPACE_ERROR } from "../constants";
+import { API_TOKEN_HEADER, API_TOKEN_QUERY, OUTSIDE_WORKSPACE_ERROR } from "../constants";
 import type { MeasuredText } from "../core/document";
 import type { DesignDocument, DesignWarning } from "../core/types";
+import { editorToken } from "../core/image-href";
 import { COPY } from "./copy";
 
-declare global {
-  interface Window {
-    __LOCAL_DESIGN_TOKEN__?: string;
-  }
-}
-
 function apiToken(): string {
-  const token = window[API_TOKEN_GLOBAL as "__LOCAL_DESIGN_TOKEN__"];
+  const token = editorToken();
   if (!token) throw new Error("Missing local-design API token");
   return token;
 }

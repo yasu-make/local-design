@@ -26,6 +26,7 @@ interface Props {
   guides: Guide[];
   frame: Frame;
   documentPath?: string;
+  previews: ReadonlyMap<string, string>;
   selected: SelectedItem[];
   zoom: number;
   pan: Point;
@@ -57,6 +58,7 @@ export function Canvas({
   guides,
   frame,
   documentPath,
+  previews,
   selected,
   zoom,
   pan,
@@ -94,8 +96,8 @@ export function Canvas({
 
   // Pan, zoom, hover, and cursor changes rerender this component; only a new frame needs new SVG.
   const frameSvg = useMemo(
-    () => ({ __html: frameInnerSvg(frame, { interactive: true, documentPath, imageHrefMode: "browser" }) }),
-    [frame, documentPath],
+    () => ({ __html: frameInnerSvg(frame, { interactive: true, documentPath, previews, imageHrefMode: "browser" }) }),
+    [frame, documentPath, previews],
   );
 
   const editingItem = editingText ? selected.find((item) => item.node.id === editingText.id) : undefined;

@@ -369,3 +369,41 @@ describe("API error responses", () => {
     }
   });
 });
+
+describe("editor security policy", () => {
+  it("only accepts query authentication for asset and event reads", async () => {
+    const dir = await tempDir("ld-sec-auth-");
+    const file = await writeDoc(dir);
+    await writeFile(path.join(dir, "red.png"), TINY_RED_PNG_BYTES);
+    const api = await listenApi(dir);
+    try {
+      const params = new URLSearchParams({ file, token: api.token });
+      const endpoint = (route: string) => `${api.url}/api/${route}?${params}`;
+      expect((await fetch(endpoint("document"))).status).toBe(401);
+      expect((await fetch(endpoint("document"), { method: "PUT" })).status).toBe(401);
+      expect((await fetch(endpoint("export/preview"), { method: "POST" })).status).toBe(401);
+      expect((await fetch(endpoint("asset"), { method: "POST" })).status).toBe(401);
+      expect((await fetch(endpoint("asset") + "&src=red.png")).status).toBe(200);
+      const events = await fetch(endpoint("events"));
+      expect(events.status).toBe(200);
+      await events.body?.cancel();
+      expect((await apiFetch(endpoint("document"), api.token)).status).toBe(200);
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("keeps production scripts, images and connections local", async () => {
+    const api = await listenApi(await tempDir("ld-sec-csp-"));
+    try {
+      const response = await apiFetch(api.url + "/api/health", api.token);
+      const rules = response.headers.get("content-security-policy")?.split("; ");
+      expect(rules).toEqual(expect.arrayContaining([
+        "default-src 'none'", "script-src 'self'", "connect-src 'self'",
+        "img-src 'self' data: blob:", "base-uri 'none'", "form-action 'none'",
+      ]));
+    } finally {
+      await api.close();
+    }
+  });
+});
