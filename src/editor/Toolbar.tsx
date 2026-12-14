@@ -1,6 +1,5 @@
 import {
   Circle,
-  House,
   Copy,
   Download,
   FilePlus,
@@ -24,6 +23,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Tool } from "./App";
 import type { RecentFile } from "./api";
 import { modShortcut, platformModKey } from "./contextMenuItems";
+import { AppIcon } from "./AppIcon";
 import { COPY } from "./copy";
 import { IconButton } from "./IconButton";
 
@@ -98,7 +98,7 @@ export function Toolbar({
   return (
     <header className="toolbar">
       <IconButton label={COPY.home} data-testid="home-button" onClick={onHome}>
-        <House size={16} aria-hidden />
+        <AppIcon size={26} />
       </IconButton>
       <div className="group">
         <IconButton label={COPY.new} data-testid="new-button" onClick={onNew}>

@@ -1,4 +1,32 @@
-export const COPY = {
+import { ja } from "./copy-ja";
+
+const en = {
+  changes: { Added: "Added", Updated: "Updated", Removed: "Removed" },
+  template: (_id: string, label: string) => label,
+  vectorStats: (paths: number, chars: number) => `${paths} paths · ${chars} chars`,
+  findLayers: "Find layers",
+  layerQuery: "Name or type",
+  closeSearch: "Close search",
+  noLayers: "No matching layers",
+  drawLayer: "Draw on the canvas to add a layer.",
+  collapseGroup: "Collapse group",
+  expandGroup: "Expand group",
+  connecting: "Connecting…",
+  locate: "Locate changed layer",
+  nextChange: "Next change",
+  dismiss: "Dismiss changes",
+  snap: "Snap",
+  snapHint: "Align edges and centers while moving. Hold Alt or Option to bypass.",
+  shareHint: "Share the current frame, selection IDs and save state with local MCP clients for this document",
+  shareFailed: "Sharing interrupted",
+  sharing: "Sharing with MCP",
+  share: "Share with MCP",
+  normal: "normal",
+  multiply: "multiply",
+  screen: "screen",
+  overlay: "overlay",
+  darken: "darken",
+  lighten: "lighten",
   brand: "local-design",
   ready: "Ready",
   loaded: "Loaded",
@@ -26,6 +54,10 @@ export const COPY = {
   exportFailed: "Export failed.",
   warnings: {
     title: "Warnings",
+    layout: "Layout suggestions",
+    content: "Frame content",
+    top: "top",
+    bottom: "bottom",
     review: "Small sizes",
     reviewFailed: "Review preview unavailable",
     right: "right",
@@ -273,4 +305,10 @@ export const COPY = {
   clipHelp: "First child masks the rest",
   scaleX: "SX",
   scaleY: "SY",
-} as const;
+};
+
+export type EditorCopy = Omit<typeof en, "shortcuts">;
+const language = typeof window === "undefined" ? "en" :
+  new URLSearchParams(window.location.search).get("lang") || navigator.language;
+export const japanese = /^ja(?:-|$)/i.test(language);
+export const COPY = japanese ? { ...ja, shortcuts: en.shortcuts } : en;

@@ -23,6 +23,9 @@ test("property panel lists near_edge; clicking it selects the node; warnings ref
   await page.goto(`/?file=${encodeURIComponent(file)}`);
   const panel = page.getByTestId("panel-warnings");
   const nearEdge = panel.locator("[data-testid='warning-item'][data-code='near_edge']");
+  await expect(panel.locator("summary")).toHaveText("Layout suggestions (2)");
+  await expect(nearEdge).toBeHidden();
+  await panel.locator("summary").click();
   await expect(nearEdge).toHaveText(/Too close to edge — move \d+px right/);
 
   await page.getByTestId(`layer-${middle.id}`).click();
@@ -52,4 +55,49 @@ test("export dialog shows the small-size review and warnings; clicking a warning
   await dialog.locator("[data-testid='export-warnings'] [data-code='near_edge']").click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId(`layer-${edge.id}`)).toHaveClass(/selected/);
+});
+
+test.describe("Japanese editor", () => {
+  test.use({ locale: "ja-JP" });
+
+  test("keeps optional suggestions compact and selectable", async ({ page }) => {
+    const { file, edge } = await edgeDoc();
+    await page.goto(`/?file=${encodeURIComponent(file)}`);
+    await expect(page.locator("html")).toHaveAttribute("lang", "ja");
+    await expect(page.getByRole("heading", { name: "プロパティ" })).toBeVisible();
+    const panel = page.getByTestId("panel-warnings");
+    await panel.getByText("配置のヒント (2)").click();
+    const item = panel.locator("[data-code='near_edge']");
+    await expect(item).toContainText(/右に\d+px/);
+    await item.click();
+    await expect(page.getByTestId(`layer-${edge.id}`)).toHaveClass(/selected/);
+    await expect(panel.locator("summary")).toBeVisible();
+    await panel.locator("summary").click();
+    await expect(item).toBeHidden();
+    await expect(page.getByTestId("prop-x")).toBeInViewport();
+    await page.getByTestId("export-button").click();
+    await expect(page.getByTestId("export-warnings").locator("[data-code='near_edge']")).toBeVisible();
+  });
+});
+
+test("many layout hints leave room for properties and Japanese input", async ({ page }) => {
+  const { file } = await edgeDoc();
+  const { document } = addNodes(createEmptyDocument({ frame: { width: 400, height: 600 } }),
+    Array.from({ length: 25 }, (_, i) => ({
+      type: "rect" as const, name: `部品${i}`, x: 178, y: 40 + i * 20, width: 20, height: 10,
+    })),
+  );
+  await saveDocumentFile(file, document);
+  await page.goto(`/?lang=ja&file=${encodeURIComponent(file)}`);
+  const panel = page.getByTestId("panel-warnings");
+  await expect(panel.locator("summary")).toHaveText("配置のヒント (25)");
+  await panel.locator("summary").click();
+  await expect(panel.getByTestId("warning-item").last()).toContainText("部品24");
+  const name = page.getByTestId("frame-name");
+  await expect(name).toBeInViewport();
+  await name.fill("変換中");
+  await name.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  await expect(name).toHaveAttribute("data-draft", "true");
+  await name.press("Enter");
+  await expect(name).toHaveAttribute("data-draft", "false");
 });

@@ -53,7 +53,7 @@ try {
   await page.keyboard.press("ControlOrMeta+z");
   await page.getByTestId("save-button").click();
   await expect(page.getByTestId("redo-button")).toBeEnabled();
-  await expect(page.getByTestId("status-text")).toHaveText("Saved");
+  await expect(page.getByTestId("status-text")).toHaveText(/^(Saved|保存済み)$/);
   await expect(page).not.toHaveTitle(/^•/);
   const created = path.join(dir, "new.design.json");
   await application.evaluate(({ dialog }, target) => {

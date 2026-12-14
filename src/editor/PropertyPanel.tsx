@@ -279,12 +279,12 @@ export function PropertyPanel({
                 value={node.blendMode ?? "normal"}
                 onChange={(event) => onChange(node.id, { blendMode: event.target.value })}
               >
-                <option value="normal">normal</option>
-                <option value="multiply">multiply</option>
-                <option value="screen">screen</option>
-                <option value="overlay">overlay</option>
-                <option value="darken">darken</option>
-                <option value="lighten">lighten</option>
+                <option value="normal">{COPY.normal}</option>
+                <option value="multiply">{COPY.multiply}</option>
+                <option value="screen">{COPY.screen}</option>
+                <option value="overlay">{COPY.overlay}</option>
+                <option value="darken">{COPY.darken}</option>
+                <option value="lighten">{COPY.lighten}</option>
               </select>
             </label>
             <label className="check-row">
@@ -519,7 +519,7 @@ export function PropertyPanel({
                   data-paths={vectorizeStats.paths}
                   data-chars={vectorizeStats.chars}
                 >
-                  {vectorizeStats.paths} paths · {vectorizeStats.chars} chars
+                  {COPY.vectorStats(vectorizeStats.paths, vectorizeStats.chars)}
                 </p>
               ) : (
                 <p className="hint" data-testid="vectorize-preview-stats">

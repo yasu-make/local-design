@@ -2,7 +2,10 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BUNDLED_INTER_FACES } from "../constants";
 import { App } from "./App";
+import { japanese } from "./copy";
 import "./styles.css";
+
+document.documentElement.lang = japanese ? "ja" : "en";
 
 // The Inter faces export draws with, served by the local server from fonts/ (not bundled again).
 for (const face of BUNDLED_INTER_FACES) {

@@ -97,6 +97,7 @@ export function TextField({
         type(text);
       }}
       onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
         if (event.key === "Enter") finish();
         if (event.key === "Escape") drop();
         onKeyDown?.(event);

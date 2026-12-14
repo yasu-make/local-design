@@ -741,6 +741,20 @@ html[data-editor-cursor] * {
   grid-template-columns: 52px minmax(0, 1fr);
 }
 
+html:lang(ja) .field.compact {
+  grid-template-columns: 26px minmax(0, 1fr);
+}
+
+html:lang(ja) .field.labeled > label {
+  white-space: normal;
+}
+
+/* Leave enough room for Japanese option names in half-width controls. */
+html:lang(ja) .prop-grid > .field:not(.wide):has(select) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+
 .field.wide {
   grid-column: 1 / -1;
 }
@@ -1372,12 +1386,6 @@ body.layer-dragging * {
   margin: 0 auto 0 0;
   font-size: 20px;
   letter-spacing: -0.035em;
-}
-.library h1 svg {
-  padding: 6px;
-  border-radius: 10px;
-  background: #74c6ff;
-  color: #102033;
 }
 .library header button, .library label {
   border-radius: 8px;

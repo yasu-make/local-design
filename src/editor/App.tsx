@@ -1623,7 +1623,7 @@ export function App() {
                 onChange={(id, patch) => commitOrReport(() => updateNodes(docRef.current ?? doc, [{ id, patch }]))}
                 onDetachInstance={(id) => commitOrReport(() => detachInstance(doc, id))}
                 warnings={
-                  <FrameWarnings warnings={warnings} onSelect={(id) => setSelectedIds([id])} testId="panel-warnings" />
+                  <FrameWarnings frame={frame} warnings={warnings} onSelect={(id) => setSelectedIds([id])} testId="panel-warnings" />
                 }
                 instanceMasterName={
                   (() => {
@@ -1729,17 +1729,17 @@ export function App() {
                 ) : null}
               </span>
             ) : null}
-            {!connected && <span role="status">Connecting…</span>}
+            {!connected && <span role="status">{COPY.connecting}</span>}
             {change && !conflict && !error && (
               <div className="change-review" data-testid="change-review">
-                <button disabled={change.kind === "Removed"} title="Locate changed layer" data-testid="locate-change"
+                <button disabled={change.kind === "Removed"} title={COPY.locate} data-testid="locate-change"
                   onClick={() => locate(change.id, change.frameId)}>
-                  {change.kind} <span data-doc-content>{change.name}</span>
+                  {COPY.changes[change.kind]} <span data-doc-content>{change.name}</span>
                 </button>
-                {changes.length > 1 && <button aria-label="Next change" onClick={() => setChangeIndex((changeIndex + 1) % changes.length)}>
+                {changes.length > 1 && <button aria-label={COPY.nextChange} onClick={() => setChangeIndex((changeIndex + 1) % changes.length)}>
                   {changeIndex + 1}/{changes.length} ›
                 </button>}
-                <button aria-label="Dismiss changes" onClick={() => setChanges([])}>×</button>
+                <button aria-label={COPY.dismiss} onClick={() => setChanges([])}>×</button>
               </div>
             )}
             <div className="status-tools">
@@ -1751,7 +1751,7 @@ export function App() {
               <ShareSelection key={filePath} path={filePath} frameId={frame.id} ids={selectedIds}
                 unsaved={unsaved || conflict || !!activeInteraction} />
               <button data-testid="snap-toggle" aria-pressed={snapping} onClick={() => setSnapping(!snapping)}
-                title="Align edges and centers while moving. Hold Alt or Option to bypass.">Snap</button>
+                title={COPY.snapHint}>{COPY.snap}</button>
             </div>
           </footer>
         )}

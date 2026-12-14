@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, FilePlus, FolderOpen, PenTool, Search, Shapes, Square, Gamepad2, AppWindow } from "lucide-react";
+import { ArrowLeft, FilePlus, FolderOpen, Search, Shapes, Square, Gamepad2, AppWindow } from "lucide-react";
 import { DOCUMENT_TEMPLATES } from "../core/templates";
 import { previewExport, type RecentFile } from "./api";
 import { modShortcut, platformModKey } from "./contextMenuItems";
+import { AppIcon } from "./AppIcon";
 import { COPY } from "./copy";
 
 interface Props {
@@ -57,7 +58,7 @@ export function StartScreen({ recent, error, current, onResume, onNew, onOpen, o
     <main className="start library">
       <div className="library-body">
         <header>
-          <h1><PenTool size={32} />{COPY.brand}</h1>
+          <h1><AppIcon size={42} />{COPY.brand}</h1>
           {current && <button onClick={onResume} title={current}><ArrowLeft size={16} />{COPY.resume}<kbd>Esc</kbd></button>}
           <button data-testid="open-button" onClick={onOpen}>
             <FolderOpen size={16} />{COPY.open}<kbd aria-hidden>{modShortcut(mod, "O")}</kbd>
@@ -73,7 +74,7 @@ export function StartScreen({ recent, error, current, onResume, onNew, onOpen, o
             return (
               <button key={template.id} data-testid={`quick-${template.id}`} onClick={() => onTemplate(template.id)}>
                 <Icon size={26} />
-                <span>{template.label}<small>{template.width} × {template.height}</small></span>
+                <span>{COPY.template(template.id, template.label)}<small>{template.width} × {template.height}</small></span>
               </button>
             );
           })}

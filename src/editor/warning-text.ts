@@ -1,6 +1,6 @@
 import { parseHexColor } from "../core/color";
 import type { DesignWarning } from "../core/types";
-import { COPY } from "./copy";
+import { COPY, japanese } from "./copy";
 
 const W = COPY.warnings;
 
@@ -11,6 +11,11 @@ function px(value: number): number {
 /** "12px right, 3px up" for a move of (dx, dy); zero axes are left out. */
 function moves(dx: number, dy: number): string {
   const parts: string[] = [];
+  if (japanese) {
+    if (Math.abs(dx) >= 0.05) parts.push(`${dx > 0 ? W.right : W.left}に${px(dx)}px`);
+    if (Math.abs(dy) >= 0.05) parts.push(`${dy > 0 ? W.down : W.up}に${px(dy)}px`);
+    return parts.join("、");
+  }
   if (Math.abs(dx) >= 0.05) parts.push(`${px(dx)}px ${dx > 0 ? W.right : W.left}`);
   if (Math.abs(dy) >= 0.05) parts.push(`${px(dy)}px ${dy > 0 ? W.down : W.up}`);
   return parts.join(", ");
@@ -35,7 +40,7 @@ export function warningText(warning: DesignWarning): string {
     case "text_overflow": {
       const sides = (["left", "top", "right", "bottom"] as const).filter((side) => warning.overflow[side] > 0);
       const most = Math.max(...sides.map((side) => warning.overflow[side]), 0);
-      return W.textOverflow(px(most), sides.join(", "));
+      return W.textOverflow(px(most), sides.map(side => W[side]).join(japanese ? "・" : ", "));
     }
     case "low_contrast":
       return W.lowContrast(Math.round(warning.ratio * 10) / 10, isDark(warning.background));
@@ -46,8 +51,9 @@ export function warningText(warning: DesignWarning): string {
     case "seam_no_effect":
       return W.seamNoEffect;
     case "font_missing":
+      return japanese ? `「${warning.fontFamily}」が見つからないため、Inter で表示します` : warning.message;
     case "font_variable":
-      return warning.message;
+      return japanese ? `可変フォント「${warning.fontFamily}」は既定の太さ（${warning.weight}）で書き出されます` : warning.message;
   }
 }
 

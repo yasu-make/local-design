@@ -248,11 +248,11 @@ export function LayerPanel({
       />
       <div className="panel-heading">
         <h2>{COPY.layers} <span>{term ? matches.length : rows.length}</span></h2>
-        <IconButton label="Find layers" shortcut="⌘/Ctrl F" active={searching} data-testid="find-layers"
+        <IconButton label={COPY.findLayers} shortcut="⌘/Ctrl F" active={searching} data-testid="find-layers"
           onClick={() => searching ? closeSearch() : setSearching(true)}><Search size={14} /></IconButton>
       </div>
       {searching && <div className="layer-search">
-        <input autoFocus ref={search} aria-label="Find layers" placeholder="Name or type" data-testid="layer-search"
+        <input autoFocus ref={search} aria-label={COPY.findLayers} placeholder={COPY.layerQuery} data-testid="layer-search"
           value={query} onChange={event => setQuery(event.target.value)}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing) return;
@@ -262,7 +262,7 @@ export function LayerPanel({
               closeSearch();
             }
           }} />
-        <button aria-label="Close search" onClick={closeSearch}><X size={13} /></button>
+        <button aria-label={COPY.closeSearch} onClick={closeSearch}><X size={13} /></button>
       </div>}
       {picked.length > 1 && <div className="layer-batch">
         <span>{picked.length} selected</span>
@@ -270,7 +270,7 @@ export function LayerPanel({
         <button data-testid="batch-lock" onClick={() => onBatch({ locked: lock })}>{lock ? COPY.lock : COPY.unlock}</button>
       </div>}
       <div ref={tree} className="layer-tree">
-        {!rows.length && <p>{term ? "No matching layers" : "Draw on the canvas to add a layer."}</p>}
+        {!rows.length && <p>{term ? COPY.noLayers : COPY.drawLayer}</p>}
         <LayerList
           visible={visible}
           rows={rows}
@@ -518,7 +518,7 @@ function LayerList(
             >
               {node.type === "group" && (
                 <button className="icon disclosure" data-testid={`fold-${node.id}`} aria-expanded={expanded}
-                  aria-label={expanded ? "Collapse group" : "Expand group"} disabled={props.filtering}
+                  aria-label={expanded ? COPY.collapseGroup : COPY.expandGroup} disabled={props.filtering}
                   onClick={event => { event.stopPropagation(); props.toggle(node.id); }}>
                   <ChevronDown size={13} />
                 </button>

@@ -397,7 +397,7 @@ export function ExportDialog({
           </div>
         </div>
         <ReviewPreview filePath={filePath} frame={frame} />
-        <FrameWarnings warnings={warnings} onSelect={onSelectWarning} testId="export-warnings" />
+        <FrameWarnings frame={frame} expandLayout warnings={warnings} onSelect={onSelectWarning} testId="export-warnings" />
         <div className="export-footer">
           {support && !dialogOk ? (
             <p className="export-inline-error" data-testid="export-need-dialog">

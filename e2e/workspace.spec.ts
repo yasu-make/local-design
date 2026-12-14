@@ -103,3 +103,15 @@ test("a stale save cannot overwrite a change even before the file watcher fires"
   await expect(page.getByTestId("conflict-reload")).toBeVisible();
   expect((await loadDocumentFile(file)).name).toBe("From disk");
 });
+
+test("home button and library use the same loaded app icon as the browser tab", async ({ page }) => {
+  await open(page);
+  const favicon = await page.locator('link[rel="icon"]').evaluate((link: HTMLLinkElement) => link.href);
+  const home = page.getByTestId("home-button");
+  await expect(home.locator("img")).toHaveJSProperty("src", favicon);
+  await expect(home.locator("img")).toHaveJSProperty("naturalWidth", 1024);
+  await home.click();
+  const logo = page.getByRole("heading", { name: "local-design" }).locator("img");
+  await expect(logo).toHaveJSProperty("src", favicon);
+  await expect(logo).toHaveJSProperty("naturalWidth", 1024);
+});

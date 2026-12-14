@@ -9,6 +9,7 @@ import { serveClient } from "../dist/server/client.js";
 
 const pending = [];
 let ready = false;
+let japanese = false;
 app.on("open-file", (event, file) => {
   event.preventDefault();
   if (!file.endsWith(".design.json")) return;
@@ -69,6 +70,7 @@ async function openWindow(file) {
     await once(server, "listening");
     config.port = server.address().port;
     const url = new URL(`http://${config.host}:${config.port}/`);
+    url.searchParams.set("lang", japanese ? "ja" : "en");
     if (file) url.searchParams.set("file", file);
     isolated.webRequest.onBeforeSendHeaders((details, done) => {
       if (new URL(details.url).origin === url.origin) details.requestHeaders["X-Desktop-Session"] = secret;
@@ -78,8 +80,10 @@ async function openWindow(file) {
     win.webContents.on("will-navigate", event => event.preventDefault());
     win.webContents.on("will-prevent-unload", event => {
       const choice = dialog.showMessageBoxSync(win, {
-        type: "warning", message: "Close without saving?", detail: "Unsaved changes will be lost.",
-        buttons: ["Keep editing", "Discard changes"], defaultId: 0, cancelId: 0,
+        type: "warning",
+        message: japanese ? "保存せずに閉じますか？" : "Close without saving?",
+        detail: japanese ? "未保存の変更は失われます。" : "Unsaved changes will be lost.",
+        buttons: japanese ? ["編集を続ける", "変更を破棄"] : ["Keep editing", "Discard changes"], defaultId: 0, cancelId: 0,
       });
       if (choice === 1) event.preventDefault();
     });
@@ -99,10 +103,11 @@ function launch(file) {
 }
 
 app.whenReady().then(() => {
+  japanese = app.getPreferredSystemLanguages()[0]?.startsWith("ja") ?? false;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === "darwin" ? [{ role: "appMenu" }] : []),
-    { label: "File", submenu: [
-      { label: "New Window", accelerator: "CmdOrCtrl+Shift+N", click: () => launch() },
+    { label: japanese ? "ファイル" : "File", submenu: [
+      { label: japanese ? "新規ウインドウ" : "New Window", accelerator: "CmdOrCtrl+Shift+N", click: () => launch() },
       { role: "close" }, ...(process.platform === "darwin" ? [] : [{ role: "quit" }]),
     ] },
     { role: "editMenu" }, { role: "windowMenu" },
