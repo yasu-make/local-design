@@ -1,16 +1,11 @@
-import { API_TOKEN_GLOBAL, API_TOKEN_HEADER, API_TOKEN_QUERY, OUTSIDE_WORKSPACE_ERROR } from "../constants";
+import { API_TOKEN_HEADER, API_TOKEN_QUERY, OUTSIDE_WORKSPACE_ERROR } from "../constants";
 import type { MeasuredText } from "../core/document";
 import type { DesignDocument, DesignWarning } from "../core/types";
+import { editorToken } from "../core/image-href";
 import { COPY } from "./copy";
 
-declare global {
-  interface Window {
-    __LOCAL_DESIGN_TOKEN__?: string;
-  }
-}
-
 function apiToken(): string {
-  const token = window[API_TOKEN_GLOBAL as "__LOCAL_DESIGN_TOKEN__"];
+  const token = editorToken();
   if (!token) throw new Error("Missing local-design API token");
   return token;
 }
@@ -88,6 +83,23 @@ export async function documentDialog(
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(action === "new" ? (body.error ?? COPY.loadFailed) : openError(res.status, body.error));
   return body as DocumentDialogResult;
+}
+
+declare global {
+  interface Window {
+    openDroppedDesign?: (file: File) => Promise<OpenedDocument>;
+  }
+}
+
+export async function openDroppedDocument(file: File): Promise<OpenedDocument> {
+  if (window.openDroppedDesign) return window.openDroppedDesign(file);
+  const res = await fetch("/api/document/import", {
+    method: "POST",
+    headers: apiHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ document: JSON.parse(await file.text()) }),
+  });
+  if (!res.ok) throw new Error(COPY.loadFailed);
+  return res.json();
 }
 
 export class DiskConflict extends Error {}
@@ -277,8 +289,9 @@ export function setFileInLocation(file: string): void {
   window.history.replaceState({}, "", url);
 }
 
-export async function fetchFrameWarnings(payload: { path: string; frameId: string }): Promise<DesignWarning[]> {
+export async function fetchFrameWarnings(payload: { path: string; frameId: string }, signal: AbortSignal): Promise<DesignWarning[]> {
   const res = await fetch("/api/warnings", {
+    signal,
     method: "POST",
     headers: apiHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),

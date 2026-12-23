@@ -1,8 +1,9 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { addNodes, createEmptyDocument } from "../src/core/document.js";
+import { frameWarningsOp } from "../src/core/frame-warnings.js";
 import { saveDocumentFile } from "../src/core/io.js";
-import { apiFetch, listenApi, readPngSize, tempDir } from "./helpers.js";
+import { apiFetch, listenApi, readPngSize, rgbaPng, tempDir } from "./helpers.js";
 
 async function post(api: { url: string; token: string }, route: string, body: unknown): Promise<Response> {
   return apiFetch(`${api.url}${route}`, api.token, {
@@ -39,6 +40,26 @@ describe("editor warnings and review routes", () => {
       const missing = await post(api, "/api/warnings", { path: file, frameId: "nope" });
       expect(missing.status).toBe(400);
       expect(((await missing.json()) as { error: string }).error).toMatch(/Frame not found/);
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("returns the same contrast warnings over an image as the core check", async () => {
+    const dir = await tempDir("ld-image-warnings-");
+    const file = path.join(dir, "image.design.json");
+    const png = rgbaPng(8, 8, () => [22, 22, 22, 255]);
+    const { document } = addNodes(createEmptyDocument(), [
+      { type: "image", x: 0, y: 0, width: 500, height: 200, src: "data:image/png;base64," + png.toString("base64") },
+      { type: "text", x: 40, y: 40, content: "Dark", fontSize: 36, fill: "#222222" },
+    ]);
+    await saveDocumentFile(file, document);
+    const expected = await frameWarningsOp(file);
+    expect(expected.warnings.some(warning => warning.code === "low_contrast")).toBe(true);
+    const api = await listenApi(dir);
+    try {
+      const response = await post(api, "/api/warnings", { path: file });
+      expect(await response.json()).toEqual(expected);
     } finally {
       await api.close();
     }

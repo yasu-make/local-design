@@ -9,6 +9,8 @@ The editor UI is in English. The CLI and browser editor require Node.js 20.19+ o
 The packaged app includes Electron and its Node runtime. Open **Local Design.app** on macOS, **Local Design.exe** on Windows or **Local Design** on Linux. Keep the Windows and Linux folders intact. These are local development builds without publisher signing or notarization.
 
 - Pick a template to go straight to the save dialog, or use Open to choose a `*.design.json` file. You can also pass a document path on the command line.
+- Drop a `*.design.json` file to open it. Desktop edits the original. The browser saves an independent copy under [imports](SECURITY.md#local-http-server), without adjacent images or fonts. Use Open for documents with relative assets.
+- Drop PNG, JPEG, GIF, WebP or SVG files on the canvas to embed them together.
 - Home shows thumbnails of the first frame of up to eight recent files. Search by file or folder and press Enter to open the first match. Resume returns to the active canvas with its history.
 - Cmd/Ctrl+Shift+N opens another window. Each window starts a private loopback server on a free port and closes it on exit. The app uses native dialogs on all three platforms.
 
@@ -224,7 +226,7 @@ Each `.design.json` file holds one document. The JSON is close to SVG. `create`,
   - a linear gradient: `{ "type": "linear", "angle": 90, "stops": [...] }`. An angle of 0 runs left to right; 90 runs top to bottom.
   - a radial gradient: `{ "type": "radial", "cx", "cy", "r", "stops": [...] }`
 - For a hard-edged highlight, put two stops at the same `offset`, for example white at `0.4` and then transparent at `0.4`.
-- `image.src` is a data URL or a **local path inside the document folder**. `file:` URLs are rejected. Remote `http(s)` images may display in the editor, but export does not fetch them.
+- `image.src` is a data URL or a **local path inside the document folder**. `file:` URLs are rejected. External images are blocked by default. Use **Properties → External images** to preview an individual HTTPS image (requires CORS, up to 10 MiB). Previews are temporary and never embedded on save. Export requires a local file or data URL.
 
 Coordinates:
 

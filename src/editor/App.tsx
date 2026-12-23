@@ -2,8 +2,10 @@ import { changedLayers, type Change } from "./changes";
 import { ShareSelection } from "./ShareSelection";
 import { snapMove, snapTargets, type Guide } from "./guides";
 import { StartScreen } from "./StartScreen";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DEFAULTS } from "../constants";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { mimeForImageKind, sniffImageKind } from "../core/image-kind";
+import { DEFAULTS, FILE_EXTENSION } from "../constants";
 import { alignNodes, distributeNodes, type AlignTo } from "../core/align";
 import {
   addFrame,
@@ -53,6 +55,7 @@ import {
   DiskConflict,
   documentDialog,
   fetchDocument,
+  openDroppedDocument,
   fetchRecentFiles,
   fileFromLocation,
   previewVectorizeViaApi,
@@ -83,6 +86,7 @@ import {
 } from "./cursor";
 import { ExportDialog } from "./ExportDialog";
 import { ReportContext, ScrubContext } from "./fields";
+import { RemoteImages } from "./RemoteImages";
 import { FrameWarnings } from "./FrameWarnings";
 import {
   boxFromPoints,
@@ -224,6 +228,8 @@ type Interaction =
 
 export function App() {
   const preview = new URLSearchParams(window.location.search).get("preview") === "1";
+  const [previews, setPreviews] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [previewSession, setPreviewSession] = useState(0);
   const [filePath, setFilePath] = useState<string | null>(fileFromLocation());
   const [history, setHistory] = useState<DocumentHistory | null>(null);
   const [doc, setDoc] = useState<DesignDocument | null>(null);
@@ -394,6 +400,8 @@ export function App() {
     setHome(false);
     skipLoad.current = result.path;
     setDoc(result.document);
+    setPreviewSession(value => value + 1);
+    setPreviews(new Map());
     setFilePath(result.path);
     setFileInLocation(result.path);
     setSelectedIds([]);
@@ -1383,25 +1391,75 @@ export function App() {
   const marquee =
     interaction.current?.type === "marquee" ? boxFromPoints(interaction.current.start, interaction.current.current) : null;
 
-  const onImageChosen = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file || !doc) return;
-    let src: string;
-    try {
-      src = await fileToDataUrl(file);
-    } catch {
-      setError(COPY.imageLoadFailed);
-      return;
-    }
-    const point = pendingImagePoint.current ?? { x: 40, y: 40 };
-    const { document, nodes } = addNodes(doc, [
-      { type: "image", x: point.x, y: point.y, width: 160, height: 120, src },
-    ], frame?.id);
+  const insertImages = async (files: File[], point: Point) => {
+    if (!frame || !doc) return;
+    const results = await Promise.allSettled(files.map(fileToDataUrl));
+    const sources = results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
+    if (results.length !== sources.length) setError(COPY.imageLoadFailed);
+    if (!sources.length || historyRef.current !== history || selectedFrameIdRef.current !== frame.id) return;
+    const current = docRef.current;
+    if (!current) return;
+    const { document, nodes } = addNodes(current, sources.map((src, index) => ({
+      type: "image", x: point.x + index * PASTE_OFFSET, y: point.y + index * PASTE_OFFSET,
+      width: 160, height: 120, src,
+    })), frame.id);
     commit(document);
-    setSelectedIds(nodes.map((node) => node.id));
+    setSelectedIds(nodes.map(node => node.id));
     setTool("select");
   };
+
+  const onImageChosen = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (file) void insertImages([file], pendingImagePoint.current ?? { x: 40, y: 40 });
+  };
+
+  const dropFiles = useEffectEvent(async (files: File[], event: DragEvent) => {
+    if (preview || document.querySelector(".modal-backdrop")) return;
+    setError(null);
+    if (files.length === 1 && files[0].name.endsWith(FILE_EXTENSION)) {
+      if (skipWatch.current) return setError(COPY.dropRetry);
+      const previous = history?.document;
+      if (!(await flushPending())) return;
+      try {
+        const result = await openDroppedDocument(files[0]);
+        if (historyRef.current !== history || history?.document !== previous || interaction.current ||
+            scrubBase.current || editingTextRef.current || document.querySelector("[data-draft=true]")) {
+          setError(COPY.dropRetry);
+          return;
+        }
+        applyOpened(result);
+        if (!window.openDroppedDesign) setStatus(COPY.openedCopy);
+      } catch {
+        setError(COPY.loadFailed);
+      }
+      return;
+    }
+    const point = event.target instanceof Element && event.target.closest(".viewport") ? pointFromEvent(event) : null;
+    const images = files.filter(file => /\.(png|jpe?g|gif|webp|svg)$/i.test(file.name));
+    if (!point || !images.length) return setError(COPY.unsupportedFile);
+    if (images.length !== files.length) setError(COPY.unsupportedFile);
+    await insertImages(images, point);
+  });
+
+  useEffect(() => {
+    function handle(event: DragEvent) {
+      if (!event.dataTransfer?.types.includes("Files")) return;
+      event.preventDefault();
+      if (event.type !== "drop") return;
+      // Finish a focused field before deciding whether the current file needs saving.
+      flushSync(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      });
+      void dropFiles(Array.from(event.dataTransfer.files), event);
+    }
+    window.addEventListener("dragover", handle);
+    window.addEventListener("drop", handle);
+    return () => {
+      window.removeEventListener("dragover", handle);
+      window.removeEventListener("drop", handle);
+    };
+  }, []);
 
   const locate = (id: string, frameId = frame?.id) => {
     if (!doc) return;
@@ -1562,6 +1620,7 @@ export function App() {
             />
           )}
           <Canvas
+            previews={previews}
             guides={interaction.current?.type === "move" ? interaction.current.guides ?? [] : []}
             frame={frame}
             documentPath={filePath}
@@ -1623,7 +1682,10 @@ export function App() {
                 onChange={(id, patch) => commitOrReport(() => updateNodes(docRef.current ?? doc, [{ id, patch }]))}
                 onDetachInstance={(id) => commitOrReport(() => detachInstance(doc, id))}
                 warnings={
-                  <FrameWarnings frame={frame} warnings={warnings} onSelect={(id) => setSelectedIds([id])} testId="panel-warnings" />
+                  <>
+                    <RemoteImages key={previewSession} frame={frame} update={setPreviews} />
+                    <FrameWarnings frame={frame} warnings={warnings} onSelect={(id) => setSelectedIds([id])} testId="panel-warnings" />
+                  </>
                 }
                 instanceMasterName={
                   (() => {
@@ -1836,11 +1898,13 @@ function buildPath(current: DesignDocument, vertices: PathVertex[], parentId?: s
 
 /** Rejects when the file cannot be read or is not an image the browser can decode. */
 async function fileToDataUrl(file: File): Promise<string> {
+  const kind = sniffImageKind(new Uint8Array(await file.slice(0, 1024).arrayBuffer()));
+  if (!kind && file.type !== "image/svg+xml") throw new Error(COPY.imageLoadFailed);
   const src = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(file.slice(0, file.size, mimeForImageKind(kind ?? "svg")));
   });
   const image = new Image();
   image.src = src;

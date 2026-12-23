@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import path from "node:path";
 import {
-  API_TOKEN_GLOBAL,
+  API_TOKEN_META,
   API_TOKEN_HEADER,
   API_TOKEN_QUERY,
   FILE_EXTENSION,
@@ -15,6 +15,8 @@ import type { RecentFilesStore } from "./recent-files.js";
 
 export interface LocalServerConfig {
   token: string;
+  /** Vite injects a React refresh module during development only. */
+  devNonce?: string;
   workspaceRoot: string;
   host: string;
   port: number;
@@ -37,11 +39,11 @@ export function resolveWorkspaceRoot(file?: string, workspace?: string): string 
 }
 
 export function injectHtmlToken(html: string, token: string): string {
-  const script = `<script>window.${API_TOKEN_GLOBAL}=${JSON.stringify(token)};</script>`;
+  const meta = `<meta name="${API_TOKEN_META}" content="${token}">`;
   if (html.includes("</head>")) {
-    return html.replace("</head>", `${script}</head>`);
+    return html.replace("</head>", `${meta}</head>`);
   }
-  return `${script}${html}`;
+  return `${meta}${html}`;
 }
 
 function allowedHosts(port: number): Set<string> {
@@ -59,6 +61,8 @@ function allowedOrigins(port: number): Set<string> {
 function requestToken(req: Request): string | undefined {
   const header = req.header(API_TOKEN_HEADER);
   if (typeof header === "string" && header) return header;
+  // Only SVG images and EventSource cannot supply the authentication header.
+  if (req.method !== "GET" || (req.path !== "/asset" && req.path !== "/events")) return undefined;
   const query = req.query[API_TOKEN_QUERY];
   if (typeof query === "string" && query) return query;
   return undefined;
@@ -70,15 +74,27 @@ function tokenMatches(given: string, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/**
- * Headers for every response. The editor page holds the API token, so it must not be
- * framed by another site (clickjacking), and remote images in an untrusted document
- * must not learn the editor URL (which carries the local file path) via Referer.
- */
-export function securityHeaders() {
-  return (_req: Request, res: Response, next: NextFunction): void => {
+export function securityHeaders(config: LocalServerConfig) {
+  const { devNonce, port } = config;
+  const policy = [
+    "default-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+    "script-src 'self'" + (devNonce ? ` 'nonce-${devNonce}'` : ""),
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' blob: data:",
+    "worker-src 'self'",
+    "connect-src 'self'" + (devNonce ? ` ws://127.0.0.1:${port} ws://localhost:${port} ws://[::1]:${port}` : ""),
+  ].join("; ");
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (req.path.startsWith("/api/")) res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Frame-Options", "DENY");
-    res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
+    // Only the dedicated preview worker can fetch HTTPS images. The page stays local.
+    res.setHeader("Content-Security-Policy", req.path === "/image-preview-worker.js"
+      ? "default-src 'none'; connect-src https:; frame-ancestors 'none'"
+      : policy);
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("X-Content-Type-Options", "nosniff");
     next();

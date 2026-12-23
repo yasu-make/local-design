@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { _electron as electron, expect } from "@playwright/test";
 import { mkdtemp, copyFile, rm, readFile } from "node:fs/promises";
 import os from "node:os";
@@ -63,6 +64,27 @@ try {
   await page.getByTestId("quick-game-icon-512").click();
   await expect(page.getByTestId("file-name")).toContainText("new.design.json");
   expect(JSON.parse(await readFile(created, "utf8")).pages[0].frames[0]).toMatchObject({ width: 512, height: 512 });
+  // Use a disk-backed File. A File constructed by page JS has no native path.
+  const dropped = path.join(dir, "drop.design.json");
+  await copyFile(file, dropped);
+  await page.locator("body").evaluate(body => {
+    const input = body.ownerDocument.createElement("input");
+    input.type = "file";
+    input.id = "disk-file";
+    body.append(input);
+  });
+  await page.locator("#disk-file").setInputFiles(dropped);
+  const checked = page.waitForResponse(response => response.url().endsWith("/api/warnings") &&
+    response.request().postDataJSON().path === realpathSync.native(dropped));
+  await page.locator("#disk-file").evaluate(input => {
+    const { DataTransfer, DragEvent } = input.ownerDocument.defaultView;
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(input.files[0]);
+    input.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer }));
+  });
+  await expect(page.getByTestId("file-name")).toContainText("drop.design.json");
+  expect(new URL(page.url()).searchParams.get("file")).toBe(realpathSync.native(dropped));
+  expect((await checked).status()).toBe(200);
   console.log("Desktop smoke passed");
 } finally {
   // No native confirmation dialog should block cleanup after a failed assertion.

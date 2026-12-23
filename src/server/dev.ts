@@ -15,6 +15,7 @@ import { openBrowser } from "./open-browser.js";
 const args = parseServerArgs();
 const config = {
   token: createServerToken(),
+  devNonce: createServerToken(),
   workspaceRoot: resolveWorkspaceRoot(args.file, args.workspace),
   host: args.host,
   port: args.port,
@@ -36,6 +37,7 @@ function injectTokenPlugin(token: string): Plugin {
 const vite = await createViteServer({
   root,
   plugins: [injectTokenPlugin(config.token)],
+  html: { cspNonce: config.devNonce },
   server: {
     middlewareMode: true,
     hmr: { server: httpServer },

@@ -7,7 +7,9 @@ import { injectHtmlToken, type LocalServerConfig } from "./app.js";
 export function serveClient(app: express.Express, config: LocalServerConfig) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   const clientDir = path.join(root, "dist/client");
-  app.use(express.static(clientDir, { index: false }));
+  const assets = express.static(clientDir, { index: false });
+  // Both the root and direct index URL need the session metadata.
+  app.use((req, res, next) => req.path === "/index.html" ? next() : assets(req, res, next));
   app.use((req, res, next) => {
     if (req.method !== "GET" || req.path.startsWith("/api")) {
       next();
@@ -19,6 +21,7 @@ export function serveClient(app: express.Express, config: LocalServerConfig) {
       return;
     }
     const html = fs.readFileSync(index, "utf8");
+    res.setHeader("Cache-Control", "no-store");
     res.type("html").send(injectHtmlToken(html, config.token));
   });
 }

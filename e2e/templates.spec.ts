@@ -19,7 +19,7 @@ async function previewSize(page: Page, filePath: string, size: string) {
     async ({ filePath, size }) => {
       const res = await fetch("/api/export/preview", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-local-design-token": window.__LOCAL_DESIGN_TOKEN__ ?? "" },
+        headers: { "Content-Type": "application/json", "x-local-design-token": document.head.querySelector<HTMLMetaElement>('meta[name="local-design-token"]')?.content ?? "" },
         body: JSON.stringify({ path: filePath, size }),
       });
       return {

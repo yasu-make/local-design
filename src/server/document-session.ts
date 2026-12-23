@@ -1,4 +1,5 @@
 import { documentStamp } from "./document-stamp.js";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { lstatSync } from "node:fs";
 import path from "node:path";
 import { DEFAULTS, FILE_EXTENSION } from "../constants.js";
@@ -60,7 +61,15 @@ export class DocumentSessionStore {
       extension: FILE_EXTENSION,
     });
     if (result.status !== "ok") return result;
-    const filePath = resolveRealPath(result.path);
+    return this.openPicked(result.path);
+  }
+
+  /** Only native file pickers and the sandboxed desktop drop bridge supply paths. */
+  async openPicked(picked: string): Promise<DocumentSessionOpen> {
+    if (typeof picked !== "string" || !path.isAbsolute(picked) || !isDesignDocumentPath(picked)) {
+      throw new RequestPathError(400, `Document path must end with ${FILE_EXTENSION}`);
+    }
+    const filePath = resolveRealPath(picked);
     if (!isDesignDocumentPath(filePath)) {
       throw new RequestPathError(400, `Document path must end with ${FILE_EXTENSION}`);
     }
@@ -68,6 +77,14 @@ export class DocumentSessionStore {
       throw new RequestPathError(404, `File not found: ${path.basename(filePath)}`);
     }
     return this.admit(filePath, await loadDocumentFile(filePath));
+  }
+
+  async importCopy(document: DesignDocument, directory: string): Promise<DocumentSessionOpen> {
+    await mkdir(directory, { recursive: true });
+    const folder = await mkdtemp(path.join(directory, "design-"));
+    const filePath = resolveRealPath(path.join(folder, "imported" + FILE_EXTENSION));
+    await saveDocumentFile(filePath, document);
+    return this.admit(filePath, document);
   }
 
   async openRecent(filePath: string): Promise<DocumentSessionOpen> {

@@ -8,7 +8,8 @@ export default tseslint.config(
     ignores: ["artifacts/**", "dist/**", "node_modules/**", "playwright-report/**", "test-results/**"],
   },
   js.configs.recommended,
-  { files: ["desktop/*.mjs"], languageOptions: { globals: globals.node } },
+  { files: ["public/*-worker.js"], languageOptions: { globals: globals.worker } },
+  { files: ["desktop/*.mjs", "desktop/*.cjs"], languageOptions: { globals: globals.node } },
   ...tseslint.configs.recommended,
   {
     files: ["src/**/*.{ts,tsx}", "tests/**/*.ts", "e2e/**/*.ts", "scripts/**/*.ts"],

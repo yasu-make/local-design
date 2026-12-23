@@ -6,7 +6,7 @@ const WARNINGS_DEBOUNCE_MS = 400;
 
 /**
  * Warnings for one frame, read from the saved file. Refetches (debounced) when `version` changes
- * while nothing is unsaved, so edits are checked after autosave. Older responses are dropped and
+ * while nothing is unsaved, so edits are checked after autosave. Superseded checks are cancelled and
  * a failed request shows no warnings.
  */
 export function useFrameWarnings(
@@ -20,20 +20,19 @@ export function useFrameWarnings(
 
   useEffect(() => {
     if (!filePath || !frameId || dirty) return;
-    const requestKey = `${filePath}\n${frameId}`;
-    let stale = false;
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void fetchFrameWarnings({ path: filePath, frameId })
+      void fetchFrameWarnings({ path: filePath, frameId }, controller.signal)
         .catch((): DesignWarning[] => [])
         .then((warnings) => {
-          if (!stale) setState({ key: requestKey, warnings });
+          if (!controller.signal.aborted) setState({ key, warnings });
         });
     }, WARNINGS_DEBOUNCE_MS);
     return () => {
-      stale = true;
+      controller.abort();
       window.clearTimeout(timer);
     };
-  }, [filePath, frameId, version, dirty]);
+  }, [filePath, frameId, version, dirty, key]);
 
   return state.key === key ? state.warnings : [];
 }

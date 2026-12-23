@@ -167,7 +167,7 @@ test("sidebar export crops a selected icon and reports its size", async ({ page 
   await expect(page.getByTestId("export-sidebar-dims")).toContainText("100 x 80 px");
 
   const preview = await page.evaluate(async ({ filePath, id }) => {
-    const token = window.__LOCAL_DESIGN_TOKEN__;
+    const token = document.head.querySelector<HTMLMetaElement>('meta[name="local-design-token"]')?.content;
     const res = await fetch("/api/export/preview", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-local-design-token": token ?? "" },

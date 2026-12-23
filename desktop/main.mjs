@@ -45,7 +45,7 @@ async function openWindow(file) {
     title: "Local Design", backgroundColor: "#111113", show: false,
     autoHideMenuBar: true,
     icon: app.isPackaged && process.platform === "linux" ? path.join(app.getAppPath(), "desktop/icon.png") : undefined,
-    webPreferences: { session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: { session: isolated, preload: path.join(import.meta.dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   const config = {
     token: createServerToken(), host: "127.0.0.1", port: 0, workspaceRoot,
@@ -75,6 +75,12 @@ async function openWindow(file) {
     isolated.webRequest.onBeforeSendHeaders((details, done) => {
       if (new URL(details.url).origin === url.origin) details.requestHeaders["X-Desktop-Session"] = secret;
       done({ requestHeaders: details.requestHeaders });
+    });
+    win.webContents.ipc.handle("open-dropped-design", (event, picked) => {
+      if (event.senderFrame !== win.webContents.mainFrame || new URL(event.senderFrame.url).origin !== url.origin) {
+        throw new Error("Invalid sender");
+      }
+      return config.documents.openPicked(picked);
     });
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", event => event.preventDefault());
