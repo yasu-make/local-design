@@ -74,6 +74,8 @@ try {
     body.append(input);
   });
   await page.locator("#disk-file").setInputFiles(dropped);
+  const checked = page.waitForResponse(response => response.url().endsWith("/api/warnings") &&
+    response.request().postDataJSON().path === realpathSync.native(dropped));
   await page.locator("#disk-file").evaluate(input => {
     const { DataTransfer, DragEvent } = input.ownerDocument.defaultView;
     const dataTransfer = new DataTransfer();
@@ -82,6 +84,7 @@ try {
   });
   await expect(page.getByTestId("file-name")).toContainText("drop.design.json");
   expect(new URL(page.url()).searchParams.get("file")).toBe(realpathSync.native(dropped));
+  expect((await checked).status()).toBe(200);
   console.log("Desktop smoke passed");
 } finally {
   // No native confirmation dialog should block cleanup after a failed assertion.

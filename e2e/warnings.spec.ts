@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { mkdir } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { addNodes, createEmptyDocument } from "../src/core/document.js";
+import { addFrame, addNodes, createEmptyDocument } from "../src/core/document.js";
 import { saveDocumentFile } from "../src/core/io.js";
 
 async function edgeDoc() {
@@ -100,4 +100,24 @@ test("many layout hints leave room for properties and Japanese input", async ({ 
   await expect(name).toHaveAttribute("data-draft", "true");
   await name.press("Enter");
   await expect(name).toHaveAttribute("data-draft", "false");
+});
+
+test("switching frames cancels the previous warning request and checks the new frame", async ({ page }) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "ld-switch-"));
+  const file = path.join(dir, "switch.design.json");
+  const second = addFrame(createEmptyDocument(), "Next");
+  const { document } = addNodes(second.document, [
+    { type: "rect", x: 2, y: 60, width: 80, height: 80, fill: "#1971c2" },
+  ], second.frame.id);
+  await saveDocumentFile(file, document);
+  // Hold the first request so the switch always occurs during a pending check.
+  const pending = page.waitForRequest("**/api/warnings");
+  await page.route("**/api/warnings", () => {}, { times: 1 });
+  await page.goto("/?file=" + encodeURIComponent(file));
+  const first = await pending;
+  const cancelled = page.waitForEvent("requestfailed", request => request === first);
+  await page.getByTestId("frame-switcher").click();
+  await page.getByTestId("frame-tab-" + second.frame.id).click();
+  await cancelled;
+  await expect(page.getByTestId("panel-warnings").locator('[data-code="near_edge"]')).toHaveCount(1);
 });

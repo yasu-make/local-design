@@ -289,8 +289,9 @@ export function setFileInLocation(file: string): void {
   window.history.replaceState({}, "", url);
 }
 
-export async function fetchFrameWarnings(payload: { path: string; frameId: string }): Promise<DesignWarning[]> {
+export async function fetchFrameWarnings(payload: { path: string; frameId: string }, signal: AbortSignal): Promise<DesignWarning[]> {
   const res = await fetch("/api/warnings", {
+    signal,
     method: "POST",
     headers: apiHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),

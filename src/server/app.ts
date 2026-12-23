@@ -5,7 +5,6 @@ import express from "express";
 import path from "node:path";
 import { DEFAULTS, TOOL_VERSION } from "../constants.js";
 import { ExportPatternError } from "../core/export-batch.js";
-import { frameWarningsOp } from "../core/frame-warnings.js";
 import { ExportSelectionError } from "../core/export-bounds.js";
 import { ExportSizeError } from "../core/export-size.js";
 import { ExportCollisionError, ExportExistsError, ExportTargetError } from "../core/export-write.js";
@@ -28,6 +27,7 @@ import {
 } from "../core/ops.js";
 import { DocumentValidationError, parseDocument } from "../core/schema.js";
 import { syncStyle } from "../core/style.js";
+import { editorWarnings } from "./editor-warnings.js";
 import { DocumentSessionStore } from "./document-session.js";
 import {
   ExportDestinationStore,
@@ -291,13 +291,20 @@ function createApiRouter(config: LocalServerConfig): express.Router {
     }
   });
 
-  router.post("/warnings", async (req, res) => {
-    try {
-      const filePath = requireDocumentPath(req.body?.path, config);
-      res.json(await frameWarningsOp(filePath, optionalString(req.body.frameId)));
-    } catch (error) {
-      sendError(res, error);
-    }
+  // Bound concurrent memory use even when multiple tabs request checks.
+  let pendingWarnings = Promise.resolve();
+  router.post("/warnings", (req, res) => {
+    pendingWarnings = pendingWarnings.then(async () => {
+      if (res.destroyed) return;
+      const controller = new AbortController();
+      res.once("close", () => controller.abort());
+      try {
+        const file = requireDocumentPath(req.body?.path, config);
+        res.json(await editorWarnings(file, optionalString(req.body.frameId), controller.signal));
+      } catch (error) {
+        if (!controller.signal.aborted) sendError(res, error);
+      }
+    });
   });
 
   router.post("/export/png", async (req, res) => {
