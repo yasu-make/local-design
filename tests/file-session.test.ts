@@ -1,3 +1,4 @@
+import { DocumentSessionStore } from "../src/server/document-session.js";
 import { existsSync } from "node:fs";
 import { readFile, symlink, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -290,6 +291,41 @@ describe("recent files", () => {
       expect(((await opened.json()) as { path: string }).path).toBe(recentReal);
     } finally {
       await api.close();
+    }
+  });
+});
+
+describe("dropped documents", () => {
+  it("imports only validated contents and never writes to a supplied path", async () => {
+    const workspace = await tempDir("ld-import-");
+    const original = path.join(workspace, "original.design.json");
+    await saveDocumentFile(original, emptyDoc("Original"));
+    const api = await listenApi(workspace);
+    const send = (document: unknown) => apiFetch(api.url + "/api/document/import", api.token, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: original, document }),
+    });
+    try {
+      expect((await send({})).status).toBe(400);
+      const { path: copy } = await (await send(emptyDoc("Copy"))).json();
+      expect((await loadDocumentFile(copy)).name).toBe("Copy");
+      expect((await loadDocumentFile(original)).name).toBe("Original");
+      expect(path.dirname(copy)).not.toBe(resolveRealPath(workspace));
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("requires a valid existing design file before admitting a native drop", async () => {
+    const dir = await tempDir("ld-picked-");
+    const store = new DocumentSessionStore(stubDialog({ status: "cancel" }), new RecentFilesStore(path.join(dir, "recent.json")));
+    const wrong = path.join(dir, "wrong.json");
+    const invalid = path.join(dir, "broken.design.json");
+    await saveDocumentFile(wrong, emptyDoc());
+    await writeFile(invalid, "{}");
+    for (const file of [wrong, invalid, path.join(dir, "missing.design.json"), "relative.design.json"]) {
+      await expect(store.openPicked(file)).rejects.toThrow();
+      expect(store.isAllowed(file)).toBe(false);
     }
   });
 });

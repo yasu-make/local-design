@@ -79,6 +79,8 @@ const en = {
   remoteShown: "Preview loaded",
   remoteUnsupported: "Only HTTPS images without credentials can be previewed.",
   remoteFailed: "Preview unavailable. Use a local image instead.",
+  unsupportedFile: "Unsupported file",
+  openedCopy: "Opened a copy",
   imageLoadFailed: "Failed to load image",
   vectorize: "Vectorize",
   vectorizing: "Vectorizing…",

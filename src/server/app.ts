@@ -152,6 +152,15 @@ function createApiRouter(config: LocalServerConfig): express.Router {
     }
   });
 
+  router.post("/document/import", async (req, res) => {
+    try {
+      const directory = path.join(path.dirname(config.recentPath ?? defaultRecentPath()), "imports");
+      res.json(await documents.importCopy(parseDocument(req.body?.document), directory));
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
   router.post("/document/open", async (req, res) => {
     try {
       res.json(await documents.chooseOpen({ defaultDirectory: dialogDirectory(req.body?.path, config) }));

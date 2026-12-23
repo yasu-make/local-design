@@ -9,7 +9,7 @@ export default tseslint.config(
   },
   js.configs.recommended,
   { files: ["public/*-worker.js"], languageOptions: { globals: globals.worker } },
-  { files: ["desktop/*.mjs"], languageOptions: { globals: globals.node } },
+  { files: ["desktop/*.mjs", "desktop/*.cjs"], languageOptions: { globals: globals.node } },
   ...tseslint.configs.recommended,
   {
     files: ["src/**/*.{ts,tsx}", "tests/**/*.ts", "e2e/**/*.ts", "scripts/**/*.ts"],

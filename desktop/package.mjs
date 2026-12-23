@@ -12,7 +12,7 @@ const electronVersion = JSON.parse(await readFile("node_modules/electron/package
 for (const [platform, arch] of targets) {
   const dir = await mkdtemp(path.join(os.tmpdir(), "local-design-package-"));
   try {
-    for (const source of ["dist", "desktop/main.mjs", "fonts", "package.json", "package-lock.json", "LICENSE", "THIRD_PARTY_NOTICES.md"]) {
+    for (const source of ["dist", "desktop/main.mjs", "desktop/preload.cjs", "fonts", "package.json", "package-lock.json", "LICENSE", "THIRD_PARTY_NOTICES.md"]) {
       await cp(source, path.join(dir, source), { recursive: true });
     }
     // Install native resvg for the target, never copy the host's development dependencies.

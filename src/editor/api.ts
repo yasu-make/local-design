@@ -85,6 +85,23 @@ export async function documentDialog(
   return body as DocumentDialogResult;
 }
 
+declare global {
+  interface Window {
+    openDroppedDesign?: (file: File) => Promise<OpenedDocument>;
+  }
+}
+
+export async function openDroppedDocument(file: File): Promise<OpenedDocument> {
+  if (window.openDroppedDesign) return window.openDroppedDesign(file);
+  const res = await fetch("/api/document/import", {
+    method: "POST",
+    headers: apiHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ document: JSON.parse(await file.text()) }),
+  });
+  if (!res.ok) throw new Error(COPY.loadFailed);
+  return res.json();
+}
+
 export class DiskConflict extends Error {}
 
 export async function putDocument(file: string, document: DesignDocument, baseStamp?: string) {

@@ -532,12 +532,6 @@ html[data-editor-cursor] * {
   font-weight: 600;
 }
 
-.layer-list {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
 .layer {
   display: flex;
   align-items: center;
@@ -1451,7 +1445,7 @@ body.layer-dragging * {
 .layers-panel .panel-heading h2 span { color: var(--text-faint); font-variant-numeric: tabular-nums; margin-left: 4px; }
 .layer-tree { min-height: 0; overflow: auto; margin-inline: -8px; scrollbar-width: thin; }
 .layer-tree p { color: var(--text-muted); margin: var(--space-2); }
-.layer { min-height: 28px; }
+.layer { height: 28px; } /* Row pitch for useLayerWindow */
 .layer button.icon { flex: none; order: 1; }
 .layer button.disclosure { order: 0; }
 .layer button.disclosure[aria-expanded="false"] svg { transform: rotate(-90deg); }
