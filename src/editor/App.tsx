@@ -1418,11 +1418,16 @@ export function App() {
     if (preview || document.querySelector(".modal-backdrop")) return;
     setError(null);
     if (files.length === 1 && files[0].name.endsWith(FILE_EXTENSION)) {
+      if (skipWatch.current) return setError(COPY.dropRetry);
+      const previous = history?.document;
       if (!(await flushPending())) return;
       try {
-        const previous = docRef.current;
         const result = await openDroppedDocument(files[0]);
-        if (previous !== docRef.current || editingTextRef.current) return;
+        if (historyRef.current !== history || history?.document !== previous || interaction.current ||
+            scrubBase.current || editingTextRef.current || document.querySelector("[data-draft=true]")) {
+          setError(COPY.dropRetry);
+          return;
+        }
         applyOpened(result);
         if (!window.openDroppedDesign) setStatus(COPY.openedCopy);
       } catch {
@@ -1430,12 +1435,10 @@ export function App() {
       }
       return;
     }
-    const point = pointFromEvent(event);
+    const point = event.target instanceof Element && event.target.closest(".viewport") ? pointFromEvent(event) : null;
     const images = files.filter(file => /\.(png|jpe?g|gif|webp|svg)$/i.test(file.name));
-    if (!images.length || images.length !== files.length || !point || !(event.target instanceof Element && event.target.closest(".viewport"))) {
-      setError(COPY.unsupportedFile);
-      if (!point || !(event.target instanceof Element && event.target.closest(".viewport"))) return;
-    }
+    if (!point || !images.length) return setError(COPY.unsupportedFile);
+    if (images.length !== files.length) setError(COPY.unsupportedFile);
     await insertImages(images, point);
   });
 
@@ -1896,12 +1899,12 @@ function buildPath(current: DesignDocument, vertices: PathVertex[], parentId?: s
 /** Rejects when the file cannot be read or is not an image the browser can decode. */
 async function fileToDataUrl(file: File): Promise<string> {
   const kind = sniffImageKind(new Uint8Array(await file.slice(0, 1024).arrayBuffer()));
-  if (!kind) throw new Error(COPY.imageLoadFailed);
+  if (!kind && file.type !== "image/svg+xml") throw new Error(COPY.imageLoadFailed);
   const src = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file.slice(0, file.size, mimeForImageKind(kind)));
+    reader.readAsDataURL(file.slice(0, file.size, mimeForImageKind(kind ?? "svg")));
   });
   const image = new Image();
   image.src = src;

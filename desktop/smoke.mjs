@@ -67,17 +67,18 @@ try {
   // Use a disk-backed File. A File constructed by page JS has no native path.
   const dropped = path.join(dir, "drop.design.json");
   await copyFile(file, dropped);
-  await page.evaluate(() => {
-    const input = document.createElement("input");
+  await page.locator("body").evaluate(body => {
+    const input = body.ownerDocument.createElement("input");
     input.type = "file";
     input.id = "disk-file";
-    document.body.append(input);
+    body.append(input);
   });
   await page.locator("#disk-file").setInputFiles(dropped);
   await page.locator("#disk-file").evaluate(input => {
+    const { DataTransfer, DragEvent } = input.ownerDocument.defaultView;
     const dataTransfer = new DataTransfer();
     dataTransfer.items.add(input.files[0]);
-    document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer }));
+    input.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer }));
   });
   await expect(page.getByTestId("file-name")).toContainText("drop.design.json");
   expect(new URL(page.url()).searchParams.get("file")).toBe(realpathSync.native(dropped));

@@ -76,6 +76,7 @@ export const ja: EditorCopy = {
   remoteShown: "プレビュー表示中",
   remoteUnsupported: "認証情報を含まない HTTPS 画像のみ表示できます。",
   remoteFailed: "表示できません。ローカル画像を使ってください。",
+  dropRetry: "文書を開けませんでした。もう一度ドロップしてください。",
   unsupportedFile: "このファイルには対応していません",
   openedCopy: "コピーを開きました",
   imageLoadFailed: "画像を読み込めませんでした",

@@ -196,6 +196,8 @@ export function LayerPanel({
   }, [frame.children, collapsed, selectedIds, term]);
   const visible = new Set(rows);
   const mounted = useLayerWindow(tree, rows);
+  const [focused, setFocused] = useState<string>();
+  if (focused) mounted.add(focused);
   const hide = picked.some(node => node.visible);
   const lock = picked.some(node => !node.locked);
   function closeSearch() { setQuery(""); setSearching(false); }
@@ -270,7 +272,10 @@ export function LayerPanel({
         <button data-testid="batch-visible" onClick={() => onBatch({ visible: !hide })}>{hide ? COPY.hide : COPY.show}</button>
         <button data-testid="batch-lock" onClick={() => onBatch({ locked: lock })}>{lock ? COPY.lock : COPY.unlock}</button>
       </div>}
-      <div ref={tree} className="layer-tree">
+      <div ref={tree} className="layer-tree"
+        onFocus={event => setFocused(event.target.closest<HTMLElement>("[data-layer-id]")?.dataset.layerId)}
+        onBlur={() => setFocused(undefined)}
+      >
         {!rows.length && <p>{term ? COPY.noLayers : COPY.drawLayer}</p>}
         <LayerList
           visible={visible}
@@ -483,7 +488,6 @@ function FrameSwitcher({
 // controls only near the viewport, retaining the focused field during a rename.
 function useLayerWindow(tree: React.RefObject<HTMLDivElement | null>, rows: string[]) {
   const [range, setRange] = useState({ start: 0, end: 32 });
-  const [focused, setFocused] = useState<string>();
   useEffect(() => {
     const el = tree.current!;
     const update = () => {
@@ -491,23 +495,15 @@ function useLayerWindow(tree: React.RefObject<HTMLDivElement | null>, rows: stri
       const end = Math.ceil((el.scrollTop + el.clientHeight) / 28) + 5;
       setRange(old => old.start === start && old.end === end ? old : { start, end });
     };
-    const focus = (event: FocusEvent) => setFocused((event.target as Element).closest<HTMLElement>("[data-layer-id]")?.dataset.layerId);
-    const blur = () => setFocused(undefined);
     const observer = new ResizeObserver(update);
     observer.observe(el);
     el.addEventListener("scroll", update);
-    el.addEventListener("focusin", focus);
-    el.addEventListener("focusout", blur);
     return () => {
       observer.disconnect();
       el.removeEventListener("scroll", update);
-      el.removeEventListener("focusin", focus);
-      el.removeEventListener("focusout", blur);
     };
   }, [tree]);
-  const mounted = new Set(rows.slice(range.start, range.end));
-  if (focused) mounted.add(focused);
-  return mounted;
+  return new Set(rows.slice(range.start, range.end));
 }
 
 function LayerList(
@@ -551,90 +547,90 @@ function LayerList(
               onPointerDown={(event) => !props.filtering && props.onRowPointerDown(event, node, props.siblings)}
             >
               {props.mounted.has(node.id) && <>
-              {node.type === "group" && (
-                <button className="icon disclosure" data-testid={`fold-${node.id}`} aria-expanded={expanded}
-                  aria-label={expanded ? COPY.collapseGroup : COPY.expandGroup} disabled={props.filtering}
-                  onClick={event => { event.stopPropagation(); props.toggle(node.id); }}>
-                  <ChevronDown size={13} />
+                {node.type === "group" && (
+                  <button className="icon disclosure" data-testid={`fold-${node.id}`} aria-expanded={expanded}
+                    aria-label={expanded ? COPY.collapseGroup : COPY.expandGroup} disabled={props.filtering}
+                    onClick={event => { event.stopPropagation(); props.toggle(node.id); }}>
+                    <ChevronDown size={13} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="icon"
+                  data-testid={`layer-hide-${node.id}`}
+                  aria-label={node.visible ? COPY.hide : COPY.show}
+                  title={node.visible ? COPY.hide : COPY.show}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    props.onToggleVisible(node.id);
+                  }}
+                >
+                  {node.visible ? (
+                    <Eye size={13} strokeWidth={1.75} aria-hidden />
+                  ) : (
+                    <EyeOff size={13} strokeWidth={1.75} aria-hidden />
+                  )}
                 </button>
-              )}
-              <button
-                type="button"
-                className="icon"
-                data-testid={`layer-hide-${node.id}`}
-                aria-label={node.visible ? COPY.hide : COPY.show}
-                title={node.visible ? COPY.hide : COPY.show}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  props.onToggleVisible(node.id);
-                }}
-              >
-                {node.visible ? (
-                  <Eye size={13} strokeWidth={1.75} aria-hidden />
-                ) : (
-                  <EyeOff size={13} strokeWidth={1.75} aria-hidden />
-                )}
-              </button>
-              <button
-                type="button"
-                className="icon"
-                data-testid={`layer-lock-${node.id}`}
-                aria-label={node.locked ? COPY.unlock : COPY.lock}
-                title={node.locked ? COPY.unlock : COPY.lock}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  props.onToggleLocked(node.id);
-                }}
-              >
-                {node.locked ? (
-                  <Lock size={13} strokeWidth={1.75} aria-hidden />
-                ) : (
-                  <LockOpen size={13} strokeWidth={1.75} aria-hidden />
-                )}
-              </button>
-              <TypeIcon className="layer-type" size={13} strokeWidth={1.75} aria-hidden />
-              <TextField
-                type="text"
-                title={node.name}
-                value={node.name}
-                data-testid={`layer-name-${node.id}`}
-                data-doc-content
-                required
-                aria-label={COPY.layerName}
-                onCommit={(name) => props.onRename(node.id, name)}
-                // Focus from the keyboard selects the row; a click selects through the row's onClick.
-                onFocus={() => props.onSelect(node.id, "replace", props.rows)}
-                // A modified click selects like the rest of the row, so it must not focus (and rename) the name.
-                onMouseDown={(event) => {
-                  if (layerClick(event) !== "replace") event.preventDefault();
-                }}
-              />
-              <button
-                type="button"
-                className="icon"
-                data-testid={`layer-up-${node.id}`}
-                aria-label={COPY.bringForward}
-                title={COPY.bringForward}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  props.onReorder(node.id, "up");
-                }}
-              >
-                <ChevronUp size={13} strokeWidth={1.75} aria-hidden />
-              </button>
-              <button
-                type="button"
-                className="icon"
-                data-testid={`layer-down-${node.id}`}
-                aria-label={COPY.sendBackward}
-                title={COPY.sendBackward}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  props.onReorder(node.id, "down");
-                }}
-              >
-                <ChevronDown size={13} strokeWidth={1.75} aria-hidden />
-              </button>
+                <button
+                  type="button"
+                  className="icon"
+                  data-testid={`layer-lock-${node.id}`}
+                  aria-label={node.locked ? COPY.unlock : COPY.lock}
+                  title={node.locked ? COPY.unlock : COPY.lock}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    props.onToggleLocked(node.id);
+                  }}
+                >
+                  {node.locked ? (
+                    <Lock size={13} strokeWidth={1.75} aria-hidden />
+                  ) : (
+                    <LockOpen size={13} strokeWidth={1.75} aria-hidden />
+                  )}
+                </button>
+                <TypeIcon className="layer-type" size={13} strokeWidth={1.75} aria-hidden />
+                <TextField
+                  type="text"
+                  title={node.name}
+                  value={node.name}
+                  data-testid={`layer-name-${node.id}`}
+                  data-doc-content
+                  required
+                  aria-label={COPY.layerName}
+                  onCommit={(name) => props.onRename(node.id, name)}
+                  // Focus from the keyboard selects the row; a click selects through the row's onClick.
+                  onFocus={() => props.onSelect(node.id, "replace", props.rows)}
+                  // A modified click selects like the rest of the row, so it must not focus (and rename) the name.
+                  onMouseDown={(event) => {
+                    if (layerClick(event) !== "replace") event.preventDefault();
+                  }}
+                />
+                <button
+                  type="button"
+                  className="icon"
+                  data-testid={`layer-up-${node.id}`}
+                  aria-label={COPY.bringForward}
+                  title={COPY.bringForward}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    props.onReorder(node.id, "up");
+                  }}
+                >
+                  <ChevronUp size={13} strokeWidth={1.75} aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  className="icon"
+                  data-testid={`layer-down-${node.id}`}
+                  aria-label={COPY.sendBackward}
+                  title={COPY.sendBackward}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    props.onReorder(node.id, "down");
+                  }}
+                >
+                  <ChevronDown size={13} strokeWidth={1.75} aria-hidden />
+                </button>
               </>}
             </div>
             {node.type === "group" && expanded ? (

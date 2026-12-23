@@ -79,6 +79,7 @@ const en = {
   remoteShown: "Preview loaded",
   remoteUnsupported: "Only HTTPS images without credentials can be previewed.",
   remoteFailed: "Preview unavailable. Use a local image instead.",
+  dropRetry: "Could not open the document. Drop it again.",
   unsupportedFile: "Unsupported file",
   openedCopy: "Opened a copy",
   imageLoadFailed: "Failed to load image",

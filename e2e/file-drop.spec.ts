@@ -58,9 +58,11 @@ test("browser opens independent copies from home and canvas", async ({ page }) =
   await drop(page, [{ ...file, content: "{}" }]);
   await expect(page.getByTestId("error-text")).toBeVisible();
   expect(new URL(page.url()).searchParams.get("file")).toBe(copy);
+  await drop(page, [{ name: "one.png" }]);
+  await expect(page.locator(".frame-surface image")).toHaveCount(1);
   await drop(page, [{ ...file, content: JSON.stringify(createEmptyDocument("Two")) }]);
   await expect.poll(() => new URL(page.url()).searchParams.get("file")).not.toBe(copy);
-  expect((await loadDocumentFile(copy)).name).toBe("One");
+  expect(firstFrame(await loadDocumentFile(copy)).children).toMatchObject([{ type: "image" }]);
 });
 
 test("large frame mounts nearby controls and scrolls to a search result", async ({ page }) => {
