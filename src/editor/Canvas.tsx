@@ -5,7 +5,7 @@ import { lineHeightPx, textLayoutLines, textMetricsOrEstimate, wrapsText } from 
 import { apply, applyLinear, nodeFrameMatrix } from "../core/transform";
 import { SAFE_AREA_INSET } from "../core/safe-area";
 import type { DesignNode, Frame, TextNode } from "../core/types";
-import { useFrameSvg } from "./useFrameSvg";
+import { useFrameSvg, type NodeDraft } from "./useFrameSvg";
 import { pathVerticesToD, type PathVertex, type Point } from "./geometry";
 import type { EditingText } from "./App";
 import { RESIZE_HANDLE_IDS, type ResizeHandleId } from "./cursor";
@@ -24,7 +24,8 @@ export interface SelectedItem {
 
 interface Props {
   guides: Guide[];
-  movingNodes: ReadonlyMap<string, DesignNode> | null;
+  framePreview: Frame;
+  draftNodes: ReadonlyMap<string, NodeDraft> | null;
   frame: Frame;
   documentPath?: string;
   previews: ReadonlyMap<string, string>;
@@ -57,8 +58,9 @@ interface Props {
 
 export function Canvas({
   guides,
-  movingNodes,
-  frame,
+  draftNodes,
+  frame: committed,
+  framePreview: frame,
   documentPath,
   previews,
   selected,
@@ -96,7 +98,7 @@ export function Canvas({
     return () => viewport.removeEventListener("wheel", handleWheel);
   }, []);
 
-  const frameSvg = useFrameSvg(frame, documentPath, previews, movingNodes);
+  const frameSvg = useFrameSvg(committed, documentPath, previews, draftNodes, frame);
   const editingItem = editingText ? selected.find((item) => item.node.id === editingText.id) : undefined;
   return (
     <div

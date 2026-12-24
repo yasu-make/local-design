@@ -1,3 +1,5 @@
+import type { NodeDraft } from "./useFrameSvg";
+import { copyDesignData } from "../core/copy";
 import { changedLayers, type Change } from "./changes";
 import { ShareSelection } from "./ShareSelection";
 import { snapMove, snapTargets, type Guide } from "./guides";
@@ -12,7 +14,8 @@ import {
   addNodes,
   booleanNodes,
   applyMeasuredText,
-  cloneDocument,
+  applyPatch,
+  commitNodeEdits,
   detachInstance,
   deleteFrame,
   deleteNodes,
@@ -33,11 +36,7 @@ import {
   pasteNodes,
   renameNode,
   reorderNode,
-  resizeFromHandle,
-  isTextCorner,
-  isTextSide,
-  resizeTextWidth,
-  scaleTextFromCorner,
+  resizedNode,
   reorderNodes,
   ungroupNode,
   uniqueFrameName,
@@ -90,7 +89,6 @@ import { RemoteImages } from "./RemoteImages";
 import { FrameWarnings } from "./FrameWarnings";
 import {
   boxFromPoints,
-  hashString,
   PATH_CURVE_THRESHOLD,
   pathVerticesToD,
   type PathVertex,
@@ -214,7 +212,7 @@ type Interaction =
       handle: string;
       start: Point;
       id: string;
-      base: DesignDocument;
+      draft?: DesignNode;
     }
   | {
       type: "rotate";
@@ -222,9 +220,15 @@ type Interaction =
       center: Point;
       startAngle: number;
       startRotation: number;
-      base: DesignDocument;
+      draft?: DesignNode;
     }
   | { type: "path-drag"; index: number };
+
+interface PropertyDraft {
+  nodes?: Map<string, DesignNode>;
+  frame?: Partial<Frame>;
+  redraw?: NodeDraft["redraw"];
+}
 
 export function App() {
   const preview = new URLSearchParams(window.location.search).get("preview") === "1";
@@ -268,7 +272,7 @@ export function App() {
     editingTextRef.current = next;
     setEditingTextState(next);
   }, []);
-  const [conflict, setConflict] = useState(false);
+  const [conflict, setConflict] = useState<string | null>(null);
   const conflictRef = useRef(conflict);
   conflictRef.current = conflict;
   const [snapping, setSnapping] = useState(true);
@@ -285,8 +289,7 @@ export function App() {
   const interaction = useRef<Interaction | null>(null);
   const fitted = useRef<{ minX: number; minY: number; maxX: number; maxY: number } | null>(null);
   const frameEl = useRef<HTMLDivElement | null>(null);
-  const lastWritten = useRef<string>("");
-  const diskStamp = useRef<string | undefined>(undefined);
+  const diskStamp = useRef("");
   const skipWatch = useRef(false);
   const [connected, setConnected] = useState(false);
   const [changes, setChanges] = useState<Change[]>([]);
@@ -301,12 +304,10 @@ export function App() {
   const pathRef = useRef<PathVertex[]>([]);
   /** Cmd+C copies, kept in the app (not the system clipboard); `pastes` adds up the paste offset. */
   const clipboard = useRef<{ nodes: DesignNode[]; pastes: number } | null>(null);
-  const skipLoad = useRef<string | null>(null);
   const [, setTick] = useState(0);
   docRef.current = doc;
   historyRef.current = history;
-  /** The document when a number label drag began; edits until it ends are a preview. */
-  const scrubBase = useRef<DesignDocument | null>(null);
+  const scrubbing = useRef<PropertyDraft | null>(null);
   selectedRef.current = selectedIds;
   /** The layer panel's Shift+click range starts here (see layerClickSelection). */
   const layerAnchor = useRef<{ id: string | null; selection: string[] | null }>({ id: null, selection: null });
@@ -336,19 +337,41 @@ export function App() {
     });
   }, [doc, selectedIds]);
 
-  const move = interaction.current?.type === "move" ? interaction.current : null;
+  const drag = interaction.current;
+  const move = drag?.type === "move" ? drag : null;
+  const draft = drag?.type === "resize" || drag?.type === "rotate" ? drag.draft : undefined;
+  const scrubDraft = scrubbing.current;
+  const framePreview = frame && scrubDraft?.frame ? { ...frame, ...scrubDraft.frame } : frame;
+  const usage = useMemo(() => doc ? styleUsage(doc) : null, [doc]);
   const delta = move?.delta;
-  const movingNodes = useMemo(() => {
-    if (!delta) return null;
-    const nodes = new Map<string, DesignNode>();
-    for (const { node, ancestors } of selection) {
-      if (!node.locked) nodes.set(node.id, { ...node, ...movedPosition(node, ancestors, delta.x, delta.y) });
+  const draftNodes = useMemo(() => {
+    if (!draft && !delta && !scrubDraft?.nodes) return null;
+    const nodes = new Map<string, NodeDraft>();
+    if (draft) {
+      nodes.set(draft.id, { node: draft, redraw: drag?.type === "resize" ? "size" : undefined });
+    } else if (delta) {
+      for (const { node, ancestors } of selection) {
+        if (!node.locked) nodes.set(node.id, { node: { ...node, ...movedPosition(node, ancestors, delta.x, delta.y) } });
+      }
+    } else if (scrubDraft?.nodes) {
+      for (const [id, node] of scrubDraft.nodes) nodes.set(id, { node, redraw: scrubDraft.redraw });
+    }
+    // Implicit group pivots depend on child bounds. Include transformed ancestors
+    // in the preview without writing them to history.
+    for (const { ancestors } of selection) {
+      for (let i = ancestors.length - 1; i >= 0; i--) {
+        const previous = nodes.get(ancestors[i].id);
+        const parent = previous?.node ?? ancestors[i];
+        if (parent.type !== "group") continue;
+        const children = parent.children.map(child => nodes.get(child.id)?.node ?? child);
+        nodes.set(parent.id, { ...previous, node: { ...parent, children } });
+      }
     }
     return nodes;
-  }, [delta, selection]);
-  const selectedItems = movingNodes ? selection.map(({ node, ancestors }) => ({
-    node: movingNodes.get(node.id) ?? node,
-    ancestors: ancestors.map(parent => movingNodes.get(parent.id) ?? parent),
+  }, [draft, drag?.type, delta, selection, scrubDraft?.nodes, scrubDraft?.redraw]);
+  const selectedItems = draftNodes ? selection.map(({ node, ancestors }) => ({
+    node: draftNodes.get(node.id)?.node ?? node,
+    ancestors: ancestors.map(parent => draftNodes.get(parent.id)?.node ?? parent),
   })) : selection;
 
   const onVectorizeOptions = useCallback((options: VectorizePanelOptions) => {
@@ -363,7 +386,8 @@ export function App() {
     [selection],
   );
 
-  const image = single?.node.type === "image" ? single.node : null;
+  const source = selection.length === 1 ? selection[0].node : null;
+  const image = source?.type === "image" ? source : null;
   const vectorizeTarget = image ? single : null;
   const vectorizeTargetRef = useRef(vectorizeTarget);
   vectorizeTargetRef.current = vectorizeTarget;
@@ -396,14 +420,13 @@ export function App() {
     };
   }, [filePath, image?.id, image?.src, image?.width, image?.height, vectorizeOpts, vectorizePreviewing]);
 
-  const fingerprint = (value: DesignDocument) => hashString(JSON.stringify(value));
-
-  const applyOpened = useCallback((result: OpenedDocument, resetHistory = true) => {
+  const applyOpened = useCallback((result: OpenedDocument) => {
+    interaction.current = null;
+    setActiveInteraction(null);
+    scrubbing.current = null;
     diskStamp.current = result.stamp;
     setChanges([]);
-    lastWritten.current = fingerprint(result.document);
     setHome(false);
-    skipLoad.current = result.path;
     setDoc(result.document);
     setPreviewSession(value => value + 1);
     setPreviews(new Map());
@@ -414,9 +437,9 @@ export function App() {
     setEditingText(null);
     setContextMenu(null);
     setSelectedFrameId(listFrames(result.document)[0]?.frame.id ?? null);
-    if (resetHistory) setHistory(new DocumentHistory(result.document));
+    setHistory(new DocumentHistory(result.document));
     setDirty(false);
-    setConflict(false);
+    setConflict(null);
     setError(null);
     setStatus(COPY.loaded);
     fitted.current = null;
@@ -424,10 +447,16 @@ export function App() {
     if (result.recent) setRecent(result.recent);
   }, [setEditingText]);
 
-  const load = useCallback(async (path: string, resetHistory = true) => {
-    const result = await fetchDocument(path);
-    applyOpened(result, resetHistory);
-  }, [applyOpened]);
+  // File dialogs, drops and reloads may finish after a new edit or another open.
+  const canReplaceDocument = useCallback((before: DesignDocument | null) =>
+    docRef.current === before && !skipWatch.current && !interaction.current && !scrubbing.current &&
+    !editingTextRef.current && !document.querySelector("[data-draft=true]"), []);
+
+  const reload = async (path: string) => {
+    const before = docRef.current;
+    const result = await fetchDocument(path, true);
+    if (canReplaceDocument(before)) applyOpened(result);
+  };
 
   useEffect(() => {
     void fetchRecentFiles()
@@ -436,27 +465,25 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!filePath) return;
-    if (skipLoad.current === filePath) {
-      skipLoad.current = null;
-      return;
-    }
-    void load(filePath).catch((err: Error) => {
-      setError(err.message);
-      setDoc(null);
-      setHistory(null);
+    if (!filePath || history) return;
+    let cancelled = false;
+    void fetchDocument(filePath).then(result => {
+      if (!cancelled) applyOpened(result);
+    }).catch((err: Error) => {
+      if (!cancelled) setError(err.message);
     });
-  }, [filePath, load]);
+    return () => { cancelled = true; };
+  }, [filePath, history, applyOpened]);
 
   useEffect(() => {
-    if (!filePath) return;
+    if (!filePath || !history) return;
     setConnected(false);
     let version = 0;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const refresh = async () => {
       const token = ++version;
       clearTimeout(retry);
-      const busy = () => skipWatch.current || interaction.current || scrubBase.current;
+      const busy = () => skipWatch.current || interaction.current || scrubbing.current;
       if (busy()) {
         retry = setTimeout(refresh, 120);
         return;
@@ -470,17 +497,17 @@ export function App() {
           return;
         }
         const current = docRef.current;
-        if (!current || (result.stamp ? result.stamp === previous : fingerprint(result.document) === lastWritten.current)) return;
+        if (!current || result.stamp === previous) return;
+        if (conflictRef.current) return;
         if (dirtyRef.current || editingTextRef.current || document.querySelector("[data-draft=true]")) {
-          conflictRef.current = true;
-          setConflict(true);
+          conflictRef.current = result.stamp;
+          setConflict(result.stamp);
           return;
         }
         diskStamp.current = result.stamp;
-        lastWritten.current = fingerprint(result.document);
         setChanges(changedLayers(current, result.document));
         setChangeIndex(0);
-        historyRef.current?.commit(result.document);
+        history.commit(result.document);
         setDoc(result.document);
         setSelectedIds(ids => {
           const kept = ids.filter(id => findNode(result.document, id));
@@ -494,7 +521,7 @@ export function App() {
     };
     const close = watchDocument(filePath, refresh, setConnected);
     return () => { version++; clearTimeout(retry); close(); };
-  }, [filePath]);
+  }, [filePath, history]);
 
   /** `overwrite`: write over a file that changed on disk ("Keep mine"); otherwise a conflict blocks the save. */
   const save = useCallback(
@@ -508,21 +535,26 @@ export function App() {
       setSaving(true);
       try {
         skipWatch.current = true;
-        const { measured, stamp } = await putDocument(filePath, next, overwrite ? undefined : diskStamp.current);
+        const session = historyRef.current;
+        const { measured, stamp } = await putDocument(filePath, next, conflictRef.current ?? diskStamp.current);
+        if (historyRef.current !== session) return false;
         diskStamp.current = stamp;
-        const withSizes = applyMeasuredText(next, measured);
-        lastWritten.current = fingerprint(withSizes);
-        if (withSizes !== next) {
-          // Same edit, now with resvg's text box: update in place so undo history is unchanged.
-          setDoc((current) => (current ? applyMeasuredText(current, measured) : current));
+        const unchanged = docRef.current === next;
+        if (unchanged && !interaction.current && !scrubbing.current) {
+          const sized = applyMeasuredText(next, measured);
+          if (sized !== next) {
+            docRef.current = sized;
+            session?.replace(sized);
+            setDoc(sized);
+          }
         }
-        if (docRef.current === next) setDirty(false);
-        if (overwrite) setConflict(false);
+        if (unchanged) setDirty(false);
+        if (overwrite) setConflict(null);
         setStatus(COPY.saved);
         setError(null);
-        return true;
+        return unchanged;
       } catch (err) {
-        if (err instanceof DiskConflict) setConflict(true);
+        if (err instanceof DiskConflict) setConflict(err.stamp);
         setError(err instanceof Error ? err.message : COPY.saveFailed);
         return false;
       } finally {
@@ -535,8 +567,8 @@ export function App() {
 
   /** Before leaving this file: save what is pending, or during a conflict ask before dropping it. */
   const flushPending = useCallback(async (): Promise<boolean> => {
+    if (skipWatch.current || interaction.current || scrubbing.current) return false;
     if (conflict) return window.confirm(COPY.conflictLeaveConfirm);
-    if (skipWatch.current) return false;
     if (!filePath || !doc || !dirty) return true;
     return save(doc);
   }, [conflict, dirty, doc, filePath, save]);
@@ -546,6 +578,7 @@ export function App() {
   const runDocumentDialog = useCallback(
     async (action: "open" | { template: string } | { recent: string }) => {
       if (!(await flushPending())) return;
+      const previous = docRef.current;
       try {
         const result =
           action === "open"
@@ -558,12 +591,13 @@ export function App() {
           setError(COPY.needFileDialog);
           return;
         }
+        if (!canReplaceDocument(previous)) return setError(COPY.loadFailed);
         applyOpened(result);
       } catch (err) {
         setError(err instanceof Error ? err.message : COPY.loadFailed);
       }
     },
-    [applyOpened, filePath, flushPending],
+    [applyOpened, canReplaceDocument, filePath, flushPending],
   );
 
   useEffect(() => {
@@ -572,7 +606,7 @@ export function App() {
     const tick = () => {
       const active = document.activeElement;
       // A drag on the canvas or a number label shows a preview that is not an edit yet.
-      const dragging = interaction.current !== null || scrubBase.current !== null;
+      const dragging = interaction.current !== null || scrubbing.current !== null;
       if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || dragging) {
         timer = setTimeout(tick, DEFAULTS.autosaveMs);
         return;
@@ -584,7 +618,7 @@ export function App() {
   }, [dirty, doc, save, conflict, saving]);
 
   // Autosave waits while a field has focus, and a closed tab loses what it has not saved.
-  const unsaved = dirty || editingText !== null || saving;
+  const unsaved = dirty || editingText !== null || !!scrubDraft || saving;
   useEffect(() => {
     const name = filePath?.split(/[/\\]/).pop();
     document.title = name && !home ? `${unsaved ? "• " : ""}${name} — Local Design` : "Local Design";
@@ -599,44 +633,71 @@ export function App() {
   const commit = (next: DesignDocument) => {
     // Handlers that run after a commit in the same event (pointerdown after a text commit) read the new document.
     docRef.current = next;
-    const currentHistory = historyRef.current;
-    // A label drag previews each value; it reaches the history once, when it ends.
-    if (!currentHistory || scrubBase.current) {
-      setDoc(next);
-      return;
-    }
-    currentHistory.commit(next);
+    historyRef.current?.commit(next);
     setDoc(next);
     setDirty(true);
   };
 
-  /** Number label drags: edits between begin and end are a preview, kept as one undo step (or put back). */
-  const scrub = {
-    begin() {
-      scrubBase.current = docRef.current;
-    },
-    end(keep: boolean) {
-      const base = scrubBase.current;
-      scrubBase.current = null;
-      const current = docRef.current;
-      if (!base || !current || current === base) return;
-      if (keep) commit(current);
-      else {
-        docRef.current = base;
-        setDoc(base);
-      }
-    },
+  const beginScrub = () => {
+    const pending: PropertyDraft = {};
+    const base = docRef.current;
+    scrubbing.current = pending;
+    return (keep: boolean) => {
+      if (scrubbing.current !== pending) return;
+      scrubbing.current = null;
+      setTick(value => value + 1);
+      if (!keep || !base || base !== docRef.current) return;
+      const { nodes, frame: patch } = pending;
+      if (nodes?.size) commitOrReport(() => commitNodeEdits(base, nodes));
+      else if (patch && frame) commitOrReport(() => updateFrame(base, frame.id, patch));
+    };
   };
 
-  /** Move the selection so its bounds start at `value` on one axis (the multi-selection X and Y fields). */
+  const changeProperties = (ids: string[], patch: Record<string, unknown>) => {
+    // A select can change before the textarea receives blur. Finish the text as its own edit.
+    if (scrubbing.current && !Object.hasOwn(patch, "content") && document.activeElement instanceof HTMLTextAreaElement) {
+      document.activeElement.blur();
+    }
+    const current = docRef.current;
+    if (!current) return;
+    const pending = scrubbing.current;
+    if (!pending) return commitOrReport(() => updateNodes(current, ids.map(id => ({ id, patch }))));
+    const nodes = new Map<string, DesignNode>();
+    for (const id of ids) {
+      const node = findNode(current, id);
+      if (node) nodes.set(id, applyPatch(node, patch));
+    }
+    pending.nodes = nodes;
+    const keys = Object.keys(patch);
+    if (keys.some(key => !["x", "y", "rotation", "scaleX", "scaleY", "opacity"].includes(key))) {
+      pending.redraw = keys.every(key => ["width", "height", "cornerRadius"].includes(key)) ? "size" : "content";
+    }
+    setTick(value => value + 1);
+  };
+
+  const changeFrame = (patch: Partial<Frame>) => {
+    const current = docRef.current;
+    if (!current || !frame) return;
+    if (!scrubbing.current) return commitOrReport(() => updateFrame(current, frame.id, patch));
+    scrubbing.current.frame = patch;
+    setTick(value => value + 1);
+  };
+
   const moveSelectionTo = (axis: "x" | "y", value: number) => {
     const current = docRef.current;
     if (!current) return;
-    const ids = selectedRef.current;
-    const bounds = selectionBounds(ids.flatMap((id) => findNodeLocation(current, id) ?? []));
-    const delta = bounds ? value - (axis === "x" ? bounds.minX : bounds.minY) : 0;
-    if (!delta) return;
-    commitOrReport(() => moveByFrameDelta(current, ids, axis === "x" ? delta : 0, axis === "y" ? delta : 0));
+    const items = selectedRef.current.flatMap(id => findNodeLocation(current, id) ?? []);
+    const bounds = selectionBounds(items);
+    if (!bounds) return;
+    const dx = axis === "x" ? value - bounds.minX : 0;
+    const dy = axis === "y" ? value - bounds.minY : 0;
+    if (scrubbing.current) {
+      scrubbing.current.nodes = new Map(items.map(({ node, ancestors }) =>
+        [node.id, { ...node, ...movedPosition(node, ancestors, dx, dy) }]));
+      setTick(value => value + 1);
+    } else if (dx || dy) {
+      commitOrReport(() => moveByFrameDelta(current, selectedRef.current, dx, dy));
+    }
   };
 
   /** Commit an edit that can be rejected (a value the schema refuses, a bad token name) and show why. */
@@ -714,7 +775,7 @@ export function App() {
     switch (id) {
       case "undo":
       case "redo":
-        setDoc(cloneDocument(id === "undo" ? currentHistory.undo() : currentHistory.redo()));
+        setDoc(id === "undo" ? currentHistory.undo() : currentHistory.redo());
         setDirty(true);
         return;
       case "duplicate": {
@@ -848,12 +909,6 @@ export function App() {
     setActiveInteraction(null);
   }, []);
 
-  const cancelInteraction = useCallback(() => {
-    const current = interaction.current;
-    endInteraction();
-    if (current && "base" in current) setDoc(current.base);
-  }, [endInteraction]);
-
   useEffect(() => {
     if (!activeInteraction) return;
     lockDocumentCursor(cursor);
@@ -909,6 +964,11 @@ export function App() {
 
   const applyToolShortcut = useCallback((event: KeyboardEvent) => {
     if (document.querySelector(".modal-backdrop") || isEditableField(event.target)) return;
+    if (scrubbing.current || interaction.current) {
+      if (event.key === "Escape" && interaction.current) endInteraction();
+      if (event.metaKey || event.ctrlKey) event.preventDefault();
+      return;
+    }
     const meta = event.metaKey || event.ctrlKey;
     const current = docRef.current;
     const currentHistory = historyRef.current;
@@ -954,7 +1014,7 @@ export function App() {
       if (!currentHistory) return;
       setChanges([]);
       const next = event.shiftKey || event.key.toLowerCase() === "y" ? currentHistory.redo() : currentHistory.undo();
-      setDoc(cloneDocument(next));
+      setDoc(next);
       setDirty(true);
       return;
     }
@@ -1003,7 +1063,7 @@ export function App() {
         const location = findNodeLocation(current, id);
         // A node inside another selected node comes along with it.
         if (!location || location.ancestors.some((ancestor) => selected.includes(ancestor.id))) return [];
-        return [structuredClone(nodeOnFrame(location.node, location.ancestors))];
+        return [copyDesignData(nodeOnFrame(location.node, location.ancestors))];
       });
       clipboard.current = { nodes, pastes: 0 };
       return;
@@ -1039,11 +1099,6 @@ export function App() {
       setTool("select");
     }
     if (event.key === "Escape") {
-      // A drag in progress is dropped first, as if it never started.
-      if (interaction.current) {
-        cancelInteraction();
-        return;
-      }
       // Escape ends a path or a text edit first, then leaves the group the selection is in, then clears it.
       if (points.length === 0 && !editingTextRef.current) {
         const parent = current ? sharedParentGroup(current, selected) : null;
@@ -1056,7 +1111,7 @@ export function App() {
     const map: Record<string, Tool> = { v: "select", r: "rect", o: "ellipse", l: "line", p: "path", t: "text" };
     const nextTool = map[event.key.toLowerCase()];
     if (nextTool && !meta) setTool(nextTool);
-  }, [cancelInteraction, home, fitFrame, fitSelection, runDocumentDialog, save, zoomIn, zoomOut, zoomReset]);
+  }, [endInteraction, home, fitFrame, fitSelection, runDocumentDialog, save, zoomIn, zoomOut, zoomReset]);
 
   useEffect(() => {
     const up = (event: KeyboardEvent) => {
@@ -1077,7 +1132,9 @@ export function App() {
   };
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.button === 2 || !frame) return;
+    if (event.button === 2 || !frame || !event.isPrimary || interaction.current) return;
+    if (document.activeElement instanceof HTMLTextAreaElement) document.activeElement.blur();
+    if (scrubbing.current) return;
     commitTextEdit();
     const doc = docRef.current;
     if (!doc) return;
@@ -1107,7 +1164,6 @@ export function App() {
             center,
             startAngle: Math.atan2(point.y - center.y, point.x - center.x),
             startRotation: node.rotation,
-            base: doc,
           },
           { type: "rotate", rotation: placed.rotation },
         );
@@ -1120,7 +1176,6 @@ export function App() {
           handle: handleId,
           start: point,
           id,
-          base: doc,
         },
         { type: "resize", handle: handleId, rotation: placed.rotation },
       );
@@ -1207,7 +1262,7 @@ export function App() {
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!doc) return;
+    if (!doc || !event.isPrimary) return;
     const current = interaction.current;
     if (!current) {
       syncHover(event.target);
@@ -1271,43 +1326,25 @@ export function App() {
       setTick(value => value + 1);
       return;
     }
+    const location = findNodeLocation(doc, current.id);
+    if (!location) return;
+    const { node, ancestors } = location;
     if (current.type === "resize") {
-      const location = findNodeLocation(current.base, current.id);
-      const local = frameDeltaToLocal(
-        point.x - current.start.x,
-        point.y - current.start.y,
-        location?.ancestors ?? [],
-        location?.node,
-      );
-      const dx = local.x;
-      const dy = local.y;
-      // Modifier keys are read on every move, so they can be pressed or let go during the drag.
-      if (location?.node.type === "text") {
-        if (isTextCorner(current.handle)) {
-          setDoc(scaleTextFromCorner(current.base, current.id, current.handle, dx, dy, event.altKey));
-        } else if (isTextSide(current.handle)) {
-          setDoc(resizeTextWidth(current.base, current.id, current.handle, dx, event.altKey));
-        }
-        return;
-      }
-      setDoc(
-        resizeFromHandle(current.base, current.id, current.handle, dx, dy, {
-          keepRatio: event.shiftKey,
-          fromCenter: event.altKey,
-        }),
-      );
-      return;
-    }
-    if (current.type === "rotate") {
+      const local = frameDeltaToLocal(point.x - current.start.x, point.y - current.start.y, ancestors, node);
+      current.draft = resizedNode(node, current.handle, local.x, local.y, {
+        keepRatio: event.shiftKey, fromCenter: event.altKey,
+      });
+    } else {
       const angle = Math.atan2(point.y - current.center.y, point.x - current.center.x);
       const free = current.startRotation + ((angle - current.startAngle) * 180) / Math.PI;
-      // + 0 turns -0 into 0.
       const rotation = event.shiftKey ? Math.round(free / ROTATION_SNAP) * ROTATION_SNAP + 0 : free;
-      setDoc(updateNodes(current.base, [{ id: current.id, patch: { rotation } }]));
+      current.draft = { ...node, rotation };
     }
+    setTick(value => value + 1);
   };
 
   const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!event.isPrimary) return;
     const current = interaction.current;
     endInteraction();
     syncHover(event.target);
@@ -1361,11 +1398,11 @@ export function App() {
       return;
     }
     if (current.type === "resize" || current.type === "rotate") {
-      const before = findNode(current.base, current.id);
-      const after = findNode(doc, current.id);
-      const changed = DRAG_FIELDS.some((key) => before?.[key as keyof DesignNode] !== after?.[key as keyof DesignNode]);
-      if (changed) commit(doc);
-      else setDoc(current.base);
+      const before = findNode(doc, current.id);
+      const after = current.draft;
+      if (before && after && DRAG_FIELDS.some(key => before[key as keyof DesignNode] !== after[key as keyof DesignNode])) {
+        commitOrReport(() => commitNodeEdits(doc, new Map([[current.id, after]])));
+      }
     }
   };
 
@@ -1421,12 +1458,11 @@ export function App() {
     setError(null);
     if (files.length === 1 && files[0].name.endsWith(FILE_EXTENSION)) {
       if (skipWatch.current) return setError(COPY.dropRetry);
-      const previous = history?.document;
       if (!(await flushPending())) return;
+      const previous = docRef.current;
       try {
         const result = await openDroppedDocument(files[0]);
-        if (historyRef.current !== history || history?.document !== previous || interaction.current ||
-            scrubBase.current || editingTextRef.current || document.querySelector("[data-draft=true]")) {
+        if (!canReplaceDocument(previous)) {
           setError(COPY.dropRetry);
           return;
         }
@@ -1502,11 +1538,11 @@ export function App() {
     );
   }
 
-  if (!doc || !history) {
+  if (!doc || !history || !usage) {
     return <div className="start">{COPY.loading}</div>;
   }
 
-  if (!frame) {
+  if (!frame || !framePreview) {
     return <div className="start">{COPY.noFrames}</div>;
   }
 
@@ -1534,12 +1570,12 @@ export function App() {
             onOpenRecent={(path) => void runDocumentDialog({ recent: path })}
             onUndo={() => {
               setChanges([]);
-              setDoc(cloneDocument(history.undo()));
+              setDoc(history.undo());
               setDirty(true);
             }}
             onRedo={() => {
               setChanges([]);
-              setDoc(cloneDocument(history.redo()));
+              setDoc(history.redo());
               setDirty(true);
             }}
             onSave={() => void save()}
@@ -1624,7 +1660,8 @@ export function App() {
           <Canvas
             previews={previews}
             guides={move?.guides ?? []}
-            movingNodes={movingNodes}
+            draftNodes={draftNodes}
+            framePreview={framePreview}
             frame={frame}
             documentPath={filePath}
             selected={preview ? [] : selectedItems}
@@ -1639,7 +1676,7 @@ export function App() {
             onViewportPointerDown={onPointerDown}
             onViewportPointerMove={onPointerMove}
             onViewportPointerUp={onPointerUp}
-            onViewportPointerCancel={cancelInteraction}
+            onViewportPointerCancel={endInteraction}
             onViewportDoubleClick={onDoubleClick}
             onViewportPointerLeave={() => {
               if (!interaction.current) setHover({ type: "empty" });
@@ -1653,26 +1690,22 @@ export function App() {
             }}
             onTextCommit={commitTextEdit}
             vectorizePreview={
-              vectorizePreviewing && vectorizePreview && vectorizeTarget?.node.id === vectorizePreview.node.id
+              drag?.type !== "resize" && !scrubDraft && vectorizePreviewing && vectorizePreview && vectorizeTarget?.node.id === vectorizePreview.node.id
                 ? { ...vectorizePreview, node: vectorizeTarget.node, ancestors: vectorizeTarget.ancestors }
                 : null
             }
           />
           {preview ? null : (
-            <ScrubContext.Provider value={scrub}>
+            <ScrubContext.Provider key={previewSession} value={beginScrub}>
               <PropertyPanel
                 filePath={filePath}
-                frame={frame}
+                frame={framePreview}
                 node={single?.node ?? null}
                 multi={
                   selectedItems.length > 1 ? (
                     <MultiProperties
                       items={selectedItems}
-                      onChange={(patch) =>
-                        commitOrReport(() =>
-                          updateNodes(docRef.current ?? doc, selectedIds.map((id) => ({ id, patch }))),
-                        )
-                      }
+                      onChange={patch => changeProperties(selectedIds, patch)}
                       onMove={moveSelectionTo}
                     />
                   ) : null
@@ -1682,11 +1715,11 @@ export function App() {
                 vectorizing={vectorizing}
                 vectorizeStats={vectorizeStats}
                 // The latest document: a draft committed on blur and the next field's edit can land in one task.
-                onChange={(id, patch) => commitOrReport(() => updateNodes(docRef.current ?? doc, [{ id, patch }]))}
+                onChange={(id, patch) => changeProperties([id], patch)}
                 onDetachInstance={(id) => commitOrReport(() => detachInstance(doc, id))}
                 warnings={
                   <>
-                    <RemoteImages key={previewSession} frame={frame} update={setPreviews} />
+                    <RemoteImages frame={frame} update={setPreviews} />
                     <FrameWarnings frame={frame} warnings={warnings} onSelect={(id) => setSelectedIds([id])} testId="panel-warnings" />
                   </>
                 }
@@ -1698,7 +1731,7 @@ export function App() {
                       : null;
                   })()
                 }
-                onFrameChange={(patch) => commitOrReport(() => updateFrame(docRef.current ?? doc, frame.id, patch))}
+                onFrameChange={changeFrame}
                 onExported={(outPath) => setStatus(COPY.exported(outPath))}
                 onError={setError}
                 onVectorizeOptions={onVectorizeOptions}
@@ -1709,7 +1742,7 @@ export function App() {
                 onVectorize={(options) => {
                   void (async () => {
                     const node = selectedItems[0]?.node;
-                    if (!filePath || !doc || node?.type !== "image") return;
+                    if (!filePath || !doc || node?.type !== "image" || skipWatch.current) return;
                     // Vectorizing writes the file, which would overwrite the change on disk.
                     if (conflict) {
                       setError(COPY.conflictSaveBlocked);
@@ -1722,22 +1755,23 @@ export function App() {
                     try {
                       if (dirty) {
                         diskStamp.current = (await putDocument(filePath, doc, diskStamp.current)).stamp;
-                        lastWritten.current = fingerprint(doc);
                       }
-                      const result = await vectorizeViaApi({ path: filePath, id: node.id, ...options });
-                      const next = await fetchDocument(filePath);
-                      const currentHistory = historyRef.current;
-                      if (currentHistory) currentHistory.commit(next.document);
+                      const result = await vectorizeViaApi({ path: filePath, id: node.id, ...options, baseStamp: diskStamp.current });
+                      const next = await fetchDocument(filePath, true);
+                      if (historyRef.current !== history) return;
+                      if (docRef.current !== doc || interaction.current || scrubbing.current || editingTextRef.current ||
+                          document.querySelector("[data-draft=true]")) throw new DiskConflict(next.stamp);
+                      history.commit(next.document);
                       setDoc(next.document);
                       setDirty(true);
                       diskStamp.current = next.stamp;
-                      lastWritten.current = fingerprint(next.document);
                       setSelectedIds(result.ids[0] ? [result.ids[0].id] : []);
                       setVectorizePreviewing(false);
                       setVectorizePreview(null);
                       setVectorizeStats(null);
                       setStatus(COPY.vectorized);
                     } catch (err) {
+                      if (err instanceof DiskConflict) setConflict(err.stamp);
                       setError(err instanceof Error ? err.message : COPY.vectorizeFailed);
                     } finally {
                       setVectorizing(false);
@@ -1748,7 +1782,7 @@ export function App() {
               >
                 <StyleSection
                   style={doc.style}
-                  usage={styleUsage(doc)}
+                  usage={usage}
                   node={selectedItems[0]?.node ?? null}
                   onStyleChange={(patch) => commitOrReport(() => setStyle(doc, patch).document)}
                   onBind={(use) =>
@@ -1784,8 +1818,7 @@ export function App() {
                       data-testid="conflict-reload"
                       title={COPY.reloadHint}
                       onClick={() => {
-                        void load(filePath, true);
-                        setError(null);
+                        void reload(filePath).catch(() => setError(COPY.loadFailed));
                       }}
                     >
                       {COPY.reload}
@@ -1814,7 +1847,7 @@ export function App() {
                   : `${Math.round(measurement.width)} × ${Math.round(measurement.height)}`}
               </span>}
               <ShareSelection key={filePath} path={filePath} frameId={frame.id} ids={selectedIds}
-                unsaved={unsaved || conflict || !!activeInteraction} />
+                unsaved={unsaved || !!conflict || !!activeInteraction} />
               <button data-testid="snap-toggle" aria-pressed={snapping} onClick={() => setSnapping(!snapping)}
                 title={COPY.snapHint}>{COPY.snap}</button>
             </div>

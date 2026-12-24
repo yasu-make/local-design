@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, useEffect, useId, useRef, useState } from "react";
+import { createContext, memo, useContext, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { InputHTMLAttributes, KeyboardEvent, RefObject } from "react";
 import { COPY } from "./copy";
 import { SCRUB_THRESHOLD, clamp, decimalsOf, scrubDelta, scrubMove, scrubValue, type ScrubRange } from "./scrub";
@@ -6,14 +6,9 @@ import { SCRUB_THRESHOLD, clamp, decimalsOf, scrubDelta, scrubMove, scrubValue, 
 /** Where a field says why it did not take a value (the status bar). */
 export const ReportContext = createContext<(message: string) => void>(() => undefined);
 
-/**
- * A label drag: edits between begin and end are a live preview, and end(true) keeps them as one undo step;
- * end(false) puts the document back as it was at begin.
- */
-export const ScrubContext = createContext<{ begin(): void; end(keep: boolean): void }>({
-  begin: () => undefined,
-  end: () => undefined,
-});
+/** Each gesture owns its finish callback. Late cleanup cannot end another field's preview. */
+type FinishDraft = (keep: boolean) => void;
+export const ScrubContext = createContext<() => FinishDraft>(() => () => {});
 
 /**
  * Typing is a draft until Enter or blur, then commits once to the target it was typed for (the selection can
@@ -203,6 +198,80 @@ export function NumberField({
   );
 }
 
+/** Native color pickers emit input continuously and change when the choice is accepted. */
+export function ColorInput({ value, onCommit, ...rest }: InputProps & {
+  value: string;
+  onCommit: (value: string) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const commit = useEffectEvent(() => onCommit(input.current!.value));
+  useEffect(() => {
+    const el = input.current!;
+    const change = () => commit();
+    el.addEventListener("change", change);
+    return () => el.removeEventListener("change", change);
+  }, []);
+  useEffect(() => { input.current!.value = value; }, [value]);
+  return <input {...rest} ref={input} type="color" defaultValue={value} />;
+}
+
+function usePropertyDraft() {
+  const begin = useContext(ScrubContext);
+  const active = useRef<{ start: string; end: FinishDraft } | null>(null);
+  useEffect(() => () => { active.current?.end(false); }, []);
+  return {
+    begin(value: string) {
+      active.current ??= { start: value, end: begin() };
+    },
+    finish(value?: string) {
+      const draft = active.current;
+      active.current = null;
+      draft?.end(value !== undefined && value !== draft.start);
+    },
+  };
+}
+
+export function ContentField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const draft = usePropertyDraft();
+  return <textarea id="prop-content" data-testid="prop-content" data-doc-content
+    rows={Math.min(6, Math.max(1, value.split("\n").length))}
+    value={value}
+    onChange={event => {
+      draft.begin(value);
+      onChange(event.target.value);
+    }}
+    onBlur={event => draft.finish(event.currentTarget.value)}
+    onKeyDown={event => { if (event.key === "Escape" && !event.nativeEvent.isComposing) draft.finish(); }}
+  />;
+}
+
+export function AdjustmentSlider({ onChange, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  const draft = usePropertyDraft();
+  const cancelled = useRef(false);
+  return <input {...props} type="range"
+    onPointerDown={event => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      event.currentTarget.focus();
+      cancelled.current = false;
+      draft.begin(event.currentTarget.value);
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }}
+    onChange={event => { if (!cancelled.current) onChange?.(event); }}
+    onPointerUp={event => { if (event.isPrimary) draft.finish(event.currentTarget.value); }}
+    onPointerCancel={() => draft.finish()}
+    onLostPointerCapture={() => {
+      cancelled.current = false;
+      draft.finish();
+    }}
+    onKeyDown={event => {
+      if (event.key === "Escape" && event.currentTarget.matches(":active")) {
+        cancelled.current = true;
+        draft.finish();
+      }
+    }}
+  />;
+}
+
 type ScrubField = ScrubRange & { value: number; send: (value: number) => void };
 
 /**
@@ -229,6 +298,7 @@ function useLabelScrub(input: RefObject<HTMLInputElement | null>, enabled: boole
       state: "pressed" | "dragging" | "cancelled";
       /** The pointer lock was asked for; it may still be refused. */
       lockAsked: boolean;
+      end?: FinishDraft;
     };
     let drag: Drag | null = null;
     const hasLock = (d: Drag) => document.pointerLockElement === d.label;
@@ -249,8 +319,7 @@ function useLabelScrub(input: RefObject<HTMLInputElement | null>, enabled: boole
       window.removeEventListener("keydown", onKeyDown, true);
     };
     const revert = (d: Drag) => {
-      if (d.sent !== d.start) latest.current.send(d.start);
-      latest.current.scrub.end(false);
+      d.end?.(false);
       d.state = "cancelled";
       unlock(d);
       document.body.classList.remove("scrubbing");
@@ -266,7 +335,7 @@ function useLabelScrub(input: RefObject<HTMLInputElement | null>, enabled: boole
       }
     };
     const onDown = (event: PointerEvent) => {
-      if (event.button !== 0 || drag || input.current?.contains(event.target as Node)) return;
+      if (event.button !== 0 || !event.isPrimary || drag || input.current?.contains(event.target as Node)) return;
       const label = event.currentTarget as HTMLLabelElement;
       label.setPointerCapture(event.pointerId);
       drag = {
@@ -292,7 +361,7 @@ function useLabelScrub(input: RefObject<HTMLInputElement | null>, enabled: boole
         if (Math.abs(event.clientX - d.downX) < SCRUB_THRESHOLD) return;
         d.state = "dragging";
         d.start = d.raw = d.sent = latest.current.value;
-        latest.current.scrub.begin();
+        d.end = latest.current.scrub();
         document.body.classList.add("scrubbing");
         window.addEventListener("keydown", onKeyDown, true);
         lockPointer(d);
@@ -310,7 +379,7 @@ function useLabelScrub(input: RefObject<HTMLInputElement | null>, enabled: boole
       drag = null;
       release(d);
       if (d.state === "pressed") return;
-      if (d.state === "dragging") latest.current.scrub.end(d.sent !== d.start);
+      if (d.state === "dragging") d.end?.(d.sent !== d.start);
       // The click that follows a drag must not focus the input.
       d.label.addEventListener("click", swallowClick, { capture: true, once: true });
       setTimeout(() => d.label.removeEventListener("click", swallowClick, { capture: true }));

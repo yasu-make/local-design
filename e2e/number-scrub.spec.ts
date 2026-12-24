@@ -433,3 +433,61 @@ test.describe("pointer lock", () => {
     });
   }
 });
+
+test("frame size and adjustment slider preview without adding intermediate undo steps", async ({ page }) => {
+  const { ids: [id] } = await openWith(page, [BOX]);
+  const slider = page.getByTestId("prop-adjust-brightness");
+  await slider.scrollIntoViewIfNeeded();
+  const r = (await slider.boundingBox())!;
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(r.x + r.width * 0.8, r.y + r.height / 2, { steps: 10 });
+  await expect(page.locator(".frame-surface filter")).toHaveCount(1);
+  await expect(undoButton(page)).toBeDisabled();
+  await page.mouse.up();
+  await undoButton(page).click();
+  await expect(page.locator(".frame-surface filter")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  const shape = page.locator(`.frame-surface [data-node-id="${id}"]`);
+  const element = await shape.elementHandle();
+  const width = page.getByTestId("frame-width");
+  const before = Number(await width.inputValue());
+  await scrub(page, width, 30, { release: false });
+  await expect(width).toHaveValue(String(before + 30));
+  await expect(page.locator(".frame-surface > svg")).toHaveAttribute("width", String(before + 30));
+  expect(await element!.evaluate(el => el.isConnected)).toBe(true);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(width).toHaveValue(String(before));
+  await expect(undoButton(page)).toBeDisabled();
+});
+
+test("a cancelled adjustment cannot commit on release and a color choice commits once", async ({ page }) => {
+  await openWith(page, [BOX]);
+  const slider = page.getByTestId("prop-adjust-brightness");
+  await slider.scrollIntoViewIfNeeded();
+  const r = (await slider.boundingBox())!;
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(r.x + r.width * 0.7, r.y + r.height / 2, { steps: 6 });
+  await expect(page.locator(".frame-surface filter")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await page.mouse.move(r.x + r.width * 0.9, r.y + r.height / 2);
+  await page.mouse.up();
+  await expect(slider).toHaveValue("0");
+  await expect(undoButton(page)).toBeDisabled();
+  const fill = page.getByTestId("prop-fill");
+  const picker = fill.locator("..").locator('input[type="color"]');
+  await picker.evaluate((el: HTMLInputElement) => {
+    for (const value of ["#222222", "#444444"]) {
+      el.value = value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  });
+  await expect(undoButton(page)).toBeDisabled();
+  await picker.dispatchEvent("change");
+  await expect(fill).toHaveValue("#444444");
+  await undoButton(page).click();
+  await expect(fill).toHaveValue("#E03131");
+  await expect(undoButton(page)).toBeDisabled();
+});

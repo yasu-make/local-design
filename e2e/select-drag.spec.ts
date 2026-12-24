@@ -367,3 +367,37 @@ test("outside and crossing nodes stay editable through zoom, pan and marquee", a
   expect(node.height).toBeCloseTo(105, 1);
   expect(node.rotation).toBe(90);
 });
+
+test("a rotated group's child previews its final position and cancels cleanly", async ({ page }) => {
+  const seeded = addNodes(createEmptyDocument("Group"), [{
+    type: "group", x: 140, y: 100, width: 120, height: 80, rotation: 30,
+    children: [rect("Child", 0, 0, { rotation: 15 })],
+  }]);
+  const group = seeded.nodes[0];
+  if (group.type !== "group") throw new Error("Expected group");
+  const child = group.children[0];
+  await openDoc(page, seeded.document);
+  const shape = page.locator(`.frame-surface [data-node-id="${child.id}"] rect`);
+  await shape.click({ modifiers: ["ControlOrMeta"] });
+  const original = await shape.boundingBox();
+  for (const name of ["se", "rotate"]) {
+    const handle = page.locator(`[data-handle="${name}"][data-node-id="${child.id}"]`);
+    for (const cancel of [true, false]) {
+      const box = (await handle.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 42, box.y + 38, { steps: 8 });
+      const during = await shape.boundingBox();
+      expect(during).not.toEqual(original);
+      await expect(undoButton(page)).toBeDisabled();
+      if (cancel) await page.keyboard.press("Escape");
+      await page.mouse.up();
+      if (!cancel) {
+        expect(await shape.boundingBox()).toEqual(during);
+        await undoButton(page).click();
+      }
+      await expect(undoButton(page)).toBeDisabled();
+      expect(await shape.boundingBox()).toEqual(original);
+    }
+  }
+});

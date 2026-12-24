@@ -1,3 +1,4 @@
+import { documentStamp } from "../src/server/document-stamp.js";
 import { copyFile, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -436,11 +437,15 @@ describe("vectorize HTTP", () => {
       });
       expect(missing.status).toBe(401);
 
-      const ok = await apiFetch(`${api.url}/api/vectorize`, api.token, {
+      const trace = (baseStamp: string) => apiFetch(`${api.url}/api/vectorize`, api.token, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: file, id: added.ids[0].id, colors: 2, detail: 8 }),
+        body: JSON.stringify({ path: file, id: added.ids[0].id, colors: 2, detail: 8, baseStamp }),
       });
+      expect((await trace("0".repeat(64))).status).toBe(409);
+      const current = await openDocumentFile(file);
+      expect(firstFrame(current).children[0].type).toBe("image");
+      const ok = await trace(documentStamp(current));
       expect(ok.status).toBe(200);
       const body = (await ok.json()) as { ids: Array<{ id: string }> };
       expect(body.ids[0].id).toMatch(/^group_/);

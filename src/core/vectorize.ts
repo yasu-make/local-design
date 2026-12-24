@@ -179,16 +179,25 @@ export async function previewVectorizeOp(
   };
 }
 
+export async function prepareVectorize(
+  filePath: string,
+  nodeId: string,
+  options: VectorizeOptions = {},
+  returnMode: ReturnMode = "ids",
+) {
+  const { resolved, doc, location, raster, layers } = await traceImageNode(filePath, nodeId, options);
+  const { document, group } = vectorizeImageInDocument(doc, nodeId, layers, raster);
+  const result = summarizeEdit([group], parentIdOf(location.parent), [], returnMode);
+  return { resolved, document: parseDocument(document), result };
+}
+
 export async function vectorizeImageOp(
   filePath: string,
   nodeId: string,
   options: VectorizeOptions = {},
   returnMode: ReturnMode = "ids",
 ): Promise<EditResult> {
-  const { resolved, doc, location, raster, layers } = await traceImageNode(filePath, nodeId, options);
-  const { document, group } = vectorizeImageInDocument(doc, nodeId, layers, raster);
-  parseDocument(document);
+  const { resolved, document, result } = await prepareVectorize(filePath, nodeId, options, returnMode);
   await saveDocumentFile(resolved, document);
-  const parent = parentIdOf(location.parent);
-  return summarizeEdit([group], parent, [], returnMode);
+  return result;
 }

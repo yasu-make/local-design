@@ -83,7 +83,53 @@ test("large frame mounts nearby controls and scrolls to a search result", async 
   await expect(page.getByTestId("layer-name-" + nodes[0].id)).toBeInViewport();
 });
 
-test("large off-frame drop moves by transform only and releases its URL on deletion", async ({ page }) => {
+async function measureDrag(page: Page, operation: string) {
+  const probe = await page.getByTestId("frame-surface").evaluateHandle(el => {
+    const svg = el.querySelector("svg")!;
+    const image = svg.querySelector("image");
+    let replacements = 0;
+    let clones = 0;
+    const clone = window.structuredClone;
+    window.structuredClone = (value, options) => {
+      if (Array.isArray((value as { pages?: unknown })?.pages)) clones++;
+      return clone(value, options);
+    };
+    let start = 0;
+    const samples: number[] = [];
+    const begin = () => { start = performance.now(); };
+    window.addEventListener("pointermove", begin, true);
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        if (record.type === "childList" && record.target === svg) replacements++;
+        if (record.type === "attributes" && start) {
+          samples.push(performance.now() - start);
+          start = 0;
+        }
+      }
+    });
+    observer.observe(svg, { subtree: true, childList: true, attributes: true });
+    return () => {
+      window.removeEventListener("pointermove", begin, true);
+      observer.disconnect();
+      window.structuredClone = clone;
+      samples.sort((a, b) => a - b);
+      return {
+        replacements, clones, sameImage: image === el.querySelector("image"), updates: samples.length,
+        meanMs: samples.reduce((sum, n) => sum + n, 0) / samples.length,
+        p95Ms: samples[Math.floor(samples.length * 0.95)],
+      };
+    };
+  });
+  return async () => {
+    const stats = await probe.evaluate(stop => stop());
+    await probe.dispose();
+    console.log(operation, stats);
+    expect(stats).toMatchObject({ replacements: 0, clones: 0, sameImage: true });
+    expect(stats.updates).toBeGreaterThan(10);
+  };
+}
+
+test("large off-frame image edits preview without replacing the SVG or cloning the document", async ({ page }) => {
   const file = await tempFile("large-drop.design.json");
   await saveDocumentFile(file, createEmptyDocument({ frame: { width: 180, height: 200 } }));
   await page.goto("/?file=" + encodeURIComponent(file));
@@ -110,6 +156,7 @@ test("large off-frame drop moves by transform only and releases its URL on delet
     return png.size;
   });
   expect(bytes).toBeGreaterThan(1_000_000);
+  console.log("PNG bytes", bytes);
   const image = surface.locator("image");
   await expect(image).toHaveAttribute("href", /^blob:/);
   const url = (await image.getAttribute("href"))!;
@@ -120,44 +167,13 @@ test("large off-frame drop moves by transform only and releases its URL on delet
   const x = box.x + 60, y = box.y + 50;
   await page.mouse.move(x, y);
   await page.mouse.down();
-  const probe = await surface.evaluateHandle(el => {
-    const svg = el.querySelector("svg")!;
-    const image = svg.querySelector("image");
-    let replacements = 0;
-    let start = 0;
-    const samples: number[] = [];
-    const begin = () => { start = performance.now(); };
-    window.addEventListener("pointermove", begin, true);
-    const observer = new MutationObserver(records => {
-      for (const record of records) {
-        if (record.type === "childList" && record.target === svg) replacements++;
-        if (record.type === "attributes" && start) {
-          samples.push(performance.now() - start);
-          start = 0;
-        }
-      }
-    });
-    observer.observe(svg, { subtree: true, childList: true, attributeFilter: ["transform"] });
-    return () => {
-      window.removeEventListener("pointermove", begin, true);
-      observer.disconnect();
-      samples.sort((a, b) => a - b);
-      return {
-        replacements, sameImage: image === el.querySelector("image"), updates: samples.length,
-        meanMs: samples.reduce((sum, n) => sum + n, 0) / samples.length,
-        p95Ms: samples[Math.floor(samples.length * 0.95)],
-      };
-    };
-  });
+  const stopMove = await measureDrag(page, "move");
   for (const [dx, dy] of [[60, 30], [0, 60], [60, 90]]) {
     await page.mouse.move(x + dx, y + dy, { steps: 30 });
   }
   await expect(group).toHaveAttribute("transform", "translate(260 130)");
   await expect(page.getByTestId("prop-x")).toHaveValue("260");
-  const stats = await probe.evaluate(stop => stop());
-  console.log("Image drag", { bytes, ...stats });
-  expect(stats).toMatchObject({ replacements: 0, sameImage: true });
-  expect(stats.updates).toBeGreaterThan(0);
+  await stopMove();
   await page.mouse.up();
   await expect(image).toHaveAttribute("href", url);
   await page.getByTestId("save-button").click();
@@ -167,6 +183,62 @@ test("large off-frame drop moves by transform only and releases its URL on delet
   }).toEqual([260, 130, true, 22 + Math.ceil(bytes / 3) * 4]);
   await page.getByTestId("undo-button").click();
   await expect(group).toHaveAttribute("transform", "translate(200 40)");
+  await expect(image).toHaveAttribute("href", url);
+  const undo = page.getByTestId("undo-button");
+  for (const shift of [false, true]) {
+    const corner = (await page.locator('[data-handle="se"]').boundingBox())!;
+    const cx = corner.x + corner.width / 2, cy = corner.y + corner.height / 2;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    if (shift) await page.keyboard.down("Shift");
+    const stop = await measureDrag(page, shift ? "resize-shift" : "resize");
+    await page.mouse.move(cx + 64, cy + 24, { steps: 40 });
+    await expect(image).toHaveAttribute("width", "224");
+    await expect(image).toHaveAttribute("height", shift ? "168" : "144");
+    await stop();
+    await page.mouse.up();
+    if (shift) await page.keyboard.up("Shift");
+    await expect(page.getByTestId("prop-w")).toHaveValue("224");
+    await undo.click();
+    await expect(image).toHaveAttribute("width", "160");
+  }
+
+  const rotate = (await page.locator('[data-handle="rotate"]').boundingBox())!;
+  await page.mouse.move(rotate.x + rotate.width / 2, rotate.y + rotate.height / 2);
+  await page.mouse.down();
+  const stopRotate = await measureDrag(page, "rotate");
+  await page.mouse.move(box.x + 162, box.y + 60, { steps: 40 });
+  await expect(group).toHaveAttribute("transform", /rotate\(90 /);
+  await stopRotate();
+  await page.mouse.up();
+  await expect(page.getByTestId("prop-rotation")).toHaveValue("90");
+  await undo.click();
+  await expect(group).toHaveAttribute("transform", "translate(200 40)");
+
+  await page.evaluate(() => { Element.prototype.requestPointerLock = () => Promise.reject(); });
+  for (const [field, dx, expected] of [
+    ["x", 40, "240"], ["w", 40, "200"], ["opacity", -40, "60"], ["image-radius", 40, "40"],
+  ] as const) {
+    const input = page.getByTestId("prop-" + field);
+    await input.scrollIntoViewIfNeeded();
+    const pos = await input.evaluate((el: HTMLInputElement) => {
+      const r = el.labels![0].getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+    const original = await input.inputValue();
+    await page.mouse.move(pos.x, pos.y);
+    await page.mouse.down();
+    const stop = await measureDrag(page, "scrub-" + field);
+    await page.mouse.move(pos.x + dx, pos.y, { steps: 20 });
+    await expect(input).toHaveValue(expected);
+    if (field === "opacity") await expect(group).toHaveAttribute("opacity", "0.6");
+    if (field === "image-radius") await expect(group.locator("clipPath rect")).toHaveAttribute("rx", "40");
+    await stop();
+    await page.mouse.up();
+    await expect(input).toHaveValue(expected);
+    await undo.click();
+    await expect(input).toHaveValue(original);
+  }
   await expect(image).toHaveAttribute("href", url);
   await page.mouse.click(x, y);
   await page.keyboard.press("Delete");

@@ -52,11 +52,11 @@ export interface SvgRenderOptions {
 class SvgRenderContext {
   defs: string[] = [];
   private seq = 0;
-  constructor(readonly options: SvgRenderOptions) {}
+  constructor(readonly options: SvgRenderOptions, private readonly prefix = "") {}
 
   uid(prefix: string): string {
     this.seq += 1;
-    return `${prefix}_${this.seq}`;
+    return `${this.prefix}${prefix}_${this.seq}`;
   }
 
   paintUrl(paint: Paint, kind: string): string | null {
@@ -162,8 +162,8 @@ function nodeGroupOpen(node: DesignNode, interactive: boolean): string {
   const extra = interactive ? ` data-node-id="${escapeXml(node.id)}"` : "";
   const opacity = node.opacity !== 1 ? attr("opacity", node.opacity) : "";
   const blend =
-    node.blendMode && node.blendMode !== "normal" ? ` style="mix-blend-mode:${node.blendMode}"` : "";
-  return `<g overflow="visible"${extra}${attr("data-name", node.name)}${opacity}${blend} transform="${nodeTransformAttr(node)}">`;
+    node.blendMode && node.blendMode !== "normal" ? attr("style", `mix-blend-mode:${node.blendMode}`) : "";
+  return `<g overflow="visible"${extra}${attr("data-name", node.name)}${opacity}${blend} transform="${escapeXml(nodeTransformAttr(node))}">`;
 }
 
 function shapeGeometry(node: DesignNode): { tag: string; attrs: string; clip: string } | null {
@@ -372,13 +372,13 @@ function renderImage(ctx: SvgRenderContext, node: ImageNode): string {
   let image = href
     ? `<image href="${escapeXml(href)}" ${box} preserveAspectRatio="${aspect}"/>`
     : `<rect ${box} fill="#88888822" stroke="#888888" stroke-dasharray="4 4"/>`;
-  if (radius > 0 || node.fit === "cover") {
+  if (ctx.options.interactive || radius > 0 || node.fit === "cover") {
     // cover overflows the box before clipping; the clip also rounds the corners.
     const clipId = ctx.uid("imgclip");
-    ctx.defs.push(
-      `<clipPath id="${clipId}" clipPathUnits="userSpaceOnUse"><rect ${box}${radius > 0 ? attr("rx", radius) : ""}/></clipPath>`,
-    );
-    image = `<g clip-path="url(#${clipId})">${image}</g>`;
+    const clip = `<clipPath id="${clipId}" clipPathUnits="userSpaceOnUse"><rect ${box}${radius > 0 ? attr("rx", radius) : ""}/></clipPath>`;
+    // In the editor the clip and border resize in place alongside the same image.
+    if (!ctx.options.interactive) ctx.defs.push(clip);
+    image = `${ctx.options.interactive ? clip : ""}<g clip-path="url(#${clipId})">${image}</g>`;
   }
   if (!hasPaint(node.stroke) || !(node.strokeWidth > 0)) return image;
   const stroke = `${strokePaintAttr(ctx, node.stroke)}${attr("stroke-width", node.strokeWidth)}`;
@@ -443,7 +443,10 @@ function renderOuterStrokes(ctx: SvgRenderContext, node: DesignNode, silhouetteP
 
 function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolean): string {
   if (!node.visible) return "";
-  const open = nodeGroupOpen(node, interactive);
+  return `${nodeGroupOpen(node, interactive)}${renderNodeBody(ctx, node, interactive)}</g>`;
+}
+
+function renderNodeBody(ctx: SvgRenderContext, node: DesignNode, interactive: boolean): string {
   const ownOutlinePad = outlinePad(node);
   let body = "";
   switch (node.type) {
@@ -511,7 +514,7 @@ function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolea
     : effects;
   const rings = renderOuterStrokes(ctx, node, ownOutlinePad);
   const filtered = ctx.wrapFilters(`${rings}${body}`, restEffects, extent.width, extent.height);
-  return `${open}${ctx.wrapAdjust(`${outerXml}${filtered}`, node.adjust, adjustRegion(node, extent))}</g>`;
+  return ctx.wrapAdjust(`${outerXml}${filtered}`, node.adjust, adjustRegion(node, extent));
 }
 
 function adjustRegion(node: DesignNode, extent: { width: number; height: number }) {
@@ -561,6 +564,13 @@ function filterExtent(node: DesignNode): { width: number; height: number } {
     height = Math.max(height, pivot.y + rad);
   }
   return { width, height };
+}
+
+/** Local defs keep a draft isolated from the committed frame and other selected nodes. */
+export function nodePreviewSvg(node: DesignNode, index: number, options: SvgRenderOptions): string {
+  const ctx = new SvgRenderContext(options, `draft${index}_`);
+  const body = renderNodeBody(ctx, node, true);
+  return ctx.defs.length ? `<defs>${ctx.defs.join("")}</defs>${body}` : body;
 }
 
 export function frameInnerSvg(frame: Frame, options: SvgRenderOptions = {}): string {

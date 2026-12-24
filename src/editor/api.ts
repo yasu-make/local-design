@@ -1,5 +1,6 @@
 import { API_TOKEN_HEADER, API_TOKEN_QUERY, OUTSIDE_WORKSPACE_ERROR } from "../constants";
-import type { MeasuredText } from "../core/document";
+import { z } from "zod";
+import { documentSchema, documentStampSchema, textMetricsSchema } from "../core/schema";
 import type { DesignDocument, DesignWarning } from "../core/types";
 import { editorToken } from "../core/image-href";
 import { COPY } from "./copy";
@@ -36,18 +37,28 @@ export interface RecentFile {
   name: string;
 }
 
-export interface OpenedDocument {
-  stamp?: string;
-  path: string;
-  document: DesignDocument;
-  recent?: RecentFile[];
+const openedDocument = z.object({
+  stamp: documentStampSchema,
+  path: z.string().min(1),
+  document: documentSchema,
+  recent: z.array(z.object({ path: z.string(), name: z.string() })).optional(),
+});
+
+export type OpenedDocument = z.infer<typeof openedDocument>;
+
+function readDocument(body: unknown): OpenedDocument {
+  const result = openedDocument.safeParse(body);
+  if (!result.success) throw new Error(COPY.loadFailed);
+  return result.data;
 }
 
 export async function fetchDocument(file: string, watch = false): Promise<OpenedDocument> {
   const res = await fetch(`/api/document?file=${encodeURIComponent(file)}${watch ? "&watch=1" : ""}`, { headers: apiHeaders() });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(openError(res.status, body.error));
-  return body;
+  if (!res.ok) throw new Error(openError(res.status, body?.error));
+  const result = readDocument(body);
+  if (watch && result.path !== file) throw new Error(COPY.loadFailed);
+  return result;
 }
 
 /** Loading answers 400 for a wrong extension, broken JSON, or an invalid document; the editor shows one short line. */
@@ -82,7 +93,9 @@ export async function documentDialog(
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(action === "new" ? (body.error ?? COPY.loadFailed) : openError(res.status, body.error));
-  return body as DocumentDialogResult;
+  if (body?.status === "cancel" || body?.status === "unsupported") return { status: body.status };
+  if (body?.status !== "ok") throw new Error(COPY.loadFailed);
+  return { status: "ok", ...readDocument(body) };
 }
 
 declare global {
@@ -92,28 +105,50 @@ declare global {
 }
 
 export async function openDroppedDocument(file: File): Promise<OpenedDocument> {
-  if (window.openDroppedDesign) return window.openDroppedDesign(file);
+  if (window.openDroppedDesign) return readDocument(await window.openDroppedDesign(file));
   const res = await fetch("/api/document/import", {
     method: "POST",
     headers: apiHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ document: JSON.parse(await file.text()) }),
   });
   if (!res.ok) throw new Error(COPY.loadFailed);
-  return res.json();
+  return readDocument(await res.json());
 }
 
-export class DiskConflict extends Error {}
+export class DiskConflict extends Error {
+  constructor(readonly stamp: string) {
+    super(COPY.conflict);
+  }
+}
 
-export async function putDocument(file: string, document: DesignDocument, baseStamp?: string) {
+async function checkWrite(res: Response, fallback: string) {
+  if (res.ok) return;
+  const body = await res.json().catch(() => null);
+  if (res.status === 409 && documentStampSchema.safeParse(body?.stamp).success) throw new DiskConflict(body.stamp);
+  throw new Error(typeof body?.error === "string" ? body.error : fallback);
+}
+
+const savedDocument = z.object({
+  path: z.string(),
+  revision: z.number().int().nonnegative(),
+  stamp: documentStampSchema,
+  textMetrics: z.record(z.string(), z.object({
+    width: z.number().nonnegative(), height: z.number().nonnegative(), metrics: textMetricsSchema,
+  })),
+});
+
+export async function putDocument(file: string, document: DesignDocument, baseStamp: string) {
   const res = await fetch("/api/document", {
     method: "PUT",
     headers: apiHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ path: file, document, baseStamp }),
   });
-  const body = await res.json().catch(() => ({}));
-  if (res.status === 409) throw new DiskConflict(COPY.conflict);
-  if (!res.ok) throw new Error(body.error ?? COPY.saveFailed);
-  return { measured: (body.textMetrics ?? {}) as Record<string, MeasuredText>, stamp: body.stamp as string | undefined };
+  await checkWrite(res, COPY.saveFailed);
+  const result = savedDocument.safeParse(await res.json().catch(() => null));
+  if (!result.success || result.data.path !== file || result.data.revision !== document.revision) {
+    throw new Error(COPY.saveFailed);
+  }
+  return { measured: result.data.textMetrics, stamp: result.data.stamp };
 }
 
 export async function fetchExportDialogSupport(): Promise<{ saveFile: boolean; folder: boolean }> {
@@ -231,14 +266,14 @@ export type VectorizeApiOptions = {
 };
 
 export async function vectorizeViaApi(
-  payload: VectorizeApiOptions,
+  payload: VectorizeApiOptions & { baseStamp: string },
 ): Promise<{ ids: Array<{ id: string; parent: string }> }> {
   const res = await fetch("/api/vectorize", {
     method: "POST",
     headers: apiHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(await readError(res, COPY.vectorizeFailed));
+  await checkWrite(res, COPY.vectorizeFailed);
   return res.json();
 }
 

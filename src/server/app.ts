@@ -1,4 +1,5 @@
-import { documentStamp } from "./document-stamp.js";
+import { prepareVectorize } from "../core/vectorize.js";
+import { documentStamp, saveIfCurrent, StampConflict } from "./document-stamp.js";
 import { publication, publishSelection } from "./editor-selection.js";
 import { watch, type FSWatcher } from "chokidar";
 import express from "express";
@@ -9,7 +10,7 @@ import { ExportSelectionError } from "../core/export-bounds.js";
 import { ExportSizeError } from "../core/export-size.js";
 import { ExportCollisionError, ExportExistsError, ExportTargetError } from "../core/export-write.js";
 import { AssetPathError, readLocalImage, resolveDocumentAssetPath } from "../core/images.js";
-import { DocumentNotFoundError, loadDocumentFile, saveDocumentFile } from "../core/io.js";
+import { DocumentNotFoundError, loadDocumentFile } from "../core/io.js";
 import { facesInFiles } from "../core/font-catalog.js";
 import { BUNDLED_FONT_DIR } from "../core/fonts.js";
 import { exportFaces } from "../core/text-fonts.js";
@@ -22,7 +23,6 @@ import {
   exportSvgOp,
   previewPngOp,
   previewVectorizeOp,
-  vectorizeImageOp,
   VectorizeSizeError,
 } from "../core/ops.js";
 import { DocumentValidationError, parseDocument } from "../core/schema.js";
@@ -208,11 +208,7 @@ function createApiRouter(config: LocalServerConfig): express.Router {
       const filePath = requireDocumentPath(req.body?.path ?? req.query.file, config);
       const document = syncStyle(parseDocument(req.body.document));
       const measured = refreshDocumentTextMetrics(document, await documentFontFiles(filePath));
-      if (req.body.baseStamp && req.body.baseStamp !== documentStamp(syncStyle(await loadDocumentFile(filePath)))) {
-        res.status(409).json({ error: "File changed on disk." });
-        return;
-      }
-      await saveDocumentFile(filePath, document);
+      await saveIfCurrent(filePath, document, req.body.baseStamp);
       const textMetrics = Object.fromEntries(
         measured.map((node) => [node.id, { metrics: node.metrics, width: node.width, height: node.height }]),
       );
@@ -369,12 +365,13 @@ function createApiRouter(config: LocalServerConfig): express.Router {
         res.status(400).json({ error: "id is required" });
         return;
       }
-      const result = await vectorizeImageOp(filePath, nodeId, {
+      const { document, result } = await prepareVectorize(filePath, nodeId, {
         colors: optionalFiniteNumber(req.body.colors),
         detail: optionalFiniteNumber(req.body.detail),
         smooth: optionalFiniteNumber(req.body.smooth),
         removeBackground: Boolean(req.body.removeBackground),
       });
+      await saveIfCurrent(filePath, document, req.body.baseStamp);
       res.json(result);
     } catch (error) {
       sendError(res, error);
@@ -522,6 +519,10 @@ function optionalFiniteNumber(value: unknown): number | undefined {
 }
 
 function sendError(res: express.Response, error: unknown): void {
+  if (error instanceof StampConflict) {
+    res.status(409).json({ error: error.message, stamp: error.stamp });
+    return;
+  }
   if (error instanceof RequestPathError || error instanceof ExportHandleError) {
     res.status(error.status).json({ error: error.message });
     return;

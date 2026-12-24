@@ -1,3 +1,4 @@
+import { copyDesignData, copyNodeFields } from "./copy.js";
 import { assertPatchKeys } from "./keys.js";
 import { designNodeSchema } from "./schema.js";
 import { patchedUse, syncStyle } from "./style.js";
@@ -43,7 +44,7 @@ function applyOverride(node: DesignNode, patch: Record<string, unknown>, where: 
     const issue = checked.error.issues[0];
     throw new Error(`${where}: ${issue.path.join(".") || "(node)"}: ${issue.message}`);
   }
-  return next;
+  return checked.data;
 }
 
 function instanceChildren(master: GroupNode, instance: GroupNode): DesignNode[] {
@@ -51,10 +52,10 @@ function instanceChildren(master: GroupNode, instance: GroupNode): DesignNode[] 
   const used = new Set<string>();
   const copy = (node: DesignNode): DesignNode => {
     const key = Object.hasOwn(overrides, node.id) ? node.id : Object.hasOwn(overrides, node.name) ? node.name : null;
-    let next = structuredClone(node);
+    let next = copyNodeFields(node);
     if (key) {
       used.add(key);
-      next = applyOverride(next, overrides[key], `overrides.${key} on instance ${instance.id}`);
+      next = applyOverride(next, copyDesignData(overrides[key]), `overrides.${key} on instance ${instance.id}`);
     }
     next.id = `${instance.id}${INSTANCE_ID_SEP}${node.id}`;
     next.locked = true;

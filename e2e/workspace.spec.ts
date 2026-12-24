@@ -115,3 +115,63 @@ test("home button and library use the same loaded app icon as the browser tab", 
   await expect(logo).toHaveJSProperty("src", favicon);
   await expect(logo).toHaveJSProperty("naturalWidth", 1024);
 });
+
+test("an invalid save response keeps edits dirty and retries with the original stamp", async ({ page }) => {
+  const { file } = await open(page);
+  const stamps: string[] = [];
+  await page.route("**/api/document", async route => {
+    const { baseStamp, path, document } = route.request().postDataJSON();
+    stamps.push(baseStamp);
+    await route.fulfill({ json: { path, revision: document.revision, textMetrics: {}, stamp: "invalid" } });
+  });
+  const name = page.getByTestId("frame-name");
+  await name.fill("Still editing");
+  await name.press("Enter");
+  await page.getByTestId("save-button").click();
+  await expect(page.getByTestId("error-text")).toContainText("Save failed");
+  await expect(page.getByTestId("status-text")).toHaveText("Unsaved");
+  await page.getByTestId("save-button").click();
+  await expect.poll(() => stamps.length).toBeGreaterThanOrEqual(2);
+  expect(stamps[0]).toMatch(/^[a-f0-9]{64}$/);
+  expect(new Set(stamps).size).toBe(1);
+  expect((await loadDocumentFile(file)).pages[0].frames[0].name).not.toBe("Still editing");
+});
+
+test("a malformed watch response cannot replace the live document", async ({ page }) => {
+  const { file } = await open(page);
+  const name = page.getByTestId("frame-name");
+  const before = await name.inputValue();
+  await page.route("**/api/document?*watch=1", async route => {
+    await route.fulfill({ json: { path: file, document: await loadDocumentFile(file) } });
+  });
+  const disk = await loadDocumentFile(file);
+  disk.pages[0].frames[0].name = "Changed";
+  await saveDocumentFile(file, disk);
+  await expect(page.getByTestId("error-text")).toContainText("Failed to load", { timeout: 10_000 });
+  await expect(name).toHaveValue(before);
+  await page.getByTestId("save-button").click();
+  await expect(page.getByTestId("conflict-reload")).toBeVisible();
+});
+
+test("Keep mine needs a new decision after a second external edit", async ({ page }) => {
+  const { file } = await open(page);
+  const name = page.getByTestId("frame-name");
+  await name.fill("Mine");
+  await name.press("Enter");
+  const disk = await loadDocumentFile(file);
+  disk.name = "External";
+  await saveDocumentFile(file, disk);
+  const keep = page.getByTestId("conflict-keep");
+  await expect(keep).toBeVisible({ timeout: 10_000 });
+  disk.name = "External again";
+  await saveDocumentFile(file, disk);
+  const response = page.waitForResponse(res => res.request().method() === "PUT");
+  await keep.click();
+  expect((await response).status()).toBe(409);
+  await expect(page.getByTestId("status-text")).toHaveText("Unsaved");
+  await expect(keep).toBeVisible();
+  expect((await loadDocumentFile(file)).name).toBe("External again");
+  await keep.click();
+  await expect(keep).toHaveCount(0);
+  expect((await loadDocumentFile(file)).pages[0].frames[0].name).toBe("Mine");
+});

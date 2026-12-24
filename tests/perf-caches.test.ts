@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { exteriorRingPathData, unionCoverPathData, unionSilhouettePathData } from "../src/core/boolean.js";
-import { addNodes, createEmptyDocument, createNodeFromInput, firstFrame } from "../src/core/document.js";
+import { addNodes, createEmptyDocument, createNodeFromInput, firstFrame, updateNodes, cloneDocument } from "../src/core/document.js";
 import { DocumentHistory, HISTORY_LIMIT } from "../src/core/history.js";
 import { currentTextMetrics, textMetricsKey } from "../src/core/text-layout.js";
 import type { DesignNode, TextNode } from "../src/core/types.js";
@@ -50,6 +50,51 @@ describe("outline geometry caches", () => {
 });
 
 describe("DocumentHistory", () => {
+  it("isolates mutable containers across edits, snapshots and returned documents", () => {
+    const src = "data:image/png;base64," + "a".repeat(1_500_000);
+    const { document, nodes } = addNodes(createEmptyDocument("Image"), [
+      { type: "image", src, width: 100, height: 80 }, { type: "rect", width: 20, height: 20 },
+    ]);
+    const history = new DocumentHistory(document);
+    const next = updateNodes(document, [{ id: nodes[1].id, patch: { width: 48 } }]);
+    expect(firstFrame(next).children[0]).not.toBe(firstFrame(document).children[0]);
+    expect(firstFrame(document).children[1].width).toBe(20);
+    expect(() => updateNodes(next, [{ id: nodes[1].id, patch: { opacity: 2 } }])).toThrow();
+    history.commit(next);
+    firstFrame(next).children[0].x = 7;
+    expect(firstFrame(document).children[0].x).toBe(0);
+    firstFrame(history.document).children.length = 0;
+    const copy = cloneDocument(next);
+    firstFrame(copy).children[0].x = 42;
+    firstFrame(next).children[1].width = 12;
+    const previous = history.undo();
+    expect(firstFrame(previous).children[1].width).toBe(20);
+    const redo = history.redo();
+    firstFrame(previous).children.length = 0;
+    expect(firstFrame(redo).children[1].width).toBe(48);
+    firstFrame(redo).children[0].x = 99;
+    expect(firstFrame(history.undo()).children[1].width).toBe(20);
+    history.redo();
+    expect(firstFrame(history.document).children[0]).toMatchObject({ x: 0, src });
+  });
+
+  it("isolates frame arrays and applies parent and child edits in either order", () => {
+    const { document } = addNodes(createEmptyDocument("Nested"), [
+      { type: "group", children: [{ type: "rect", width: 42 }] },
+    ]);
+    const group = firstFrame(document).children[0];
+    if (group.type !== "group") throw new Error("Expected group");
+    document.pages[0].frames.push(firstFrame(createEmptyDocument("Other")));
+    const edits = [{ id: group.id, patch: { x: 13 } }, { id: group.children[0].id, patch: { width: 60 } }];
+    for (const order of [edits, [...edits].reverse()]) {
+      const next = updateNodes(document, order);
+      expect(firstFrame(next).children[0]).toMatchObject({ x: 13, children: [{ width: 60 }] });
+      next.pages[0].frames[1].children.push(group);
+      expect(document.pages[0].frames[1].children).toHaveLength(0);
+      expect(group.children[0].width).toBe(42);
+    }
+  });
+
   it("keeps at most HISTORY_LIMIT undo steps, dropping the oldest", () => {
     const history = new DocumentHistory(createEmptyDocument({ name: "r0" }));
     for (let i = 1; i <= HISTORY_LIMIT + 20; i++) history.commit(createEmptyDocument({ name: `r${i}` }));

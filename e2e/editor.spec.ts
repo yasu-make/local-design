@@ -1,8 +1,10 @@
+import { documentStamp } from "../src/server/document-stamp.js";
 import { expect, test } from "@playwright/test";
 import { mkdir, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createEmptyDocument } from "../src/core/document.js";
+import { resolveRealPath } from "../src/core/paths.js";
 import { saveDocumentFile } from "../src/core/io.js";
 
 async function newDoc(): Promise<string> {
@@ -10,7 +12,7 @@ async function newDoc(): Promise<string> {
   await mkdir(dir, { recursive: true });
   const file = path.join(dir, "editor.design.json");
   await saveDocumentFile(file, createEmptyDocument("E2E"));
-  return file;
+  return resolveRealPath(file);
 }
 
 test("draw a rect, move, change fill, undo, save, reload, export", async ({ page }) => {
@@ -103,6 +105,7 @@ test("start screen Open loads a document", async ({ page }) => {
         path: file,
         displayPath: file,
         document,
+        stamp: documentStamp(document),
         recent: [{ path: file, name: "editor.design.json" }],
       }),
     }),

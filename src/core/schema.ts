@@ -190,7 +190,7 @@ export const textPathSchema = z.object({
   startOffset: z.number().finite().min(0).max(1).optional(),
 });
 
-const textMetricsSchema = z.object({
+export const textMetricsSchema = z.object({
   key: z.string(),
   box: z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()]),
   lineX: z.array(z.number().finite()),
@@ -439,7 +439,9 @@ const pageSchema = z.object({
   frames: z.array(frameSchema),
 });
 
-const documentSchema: z.ZodType<DesignDocument> = z.object({
+export const documentStampSchema = z.string().regex(/^[a-f0-9]{64}$/);
+
+export const documentSchema: z.ZodType<DesignDocument> = z.object({
   version: z.literal(DEFAULTS.documentVersion),
   name: z.string().min(1),
   revision: z.number().int().nonnegative(),

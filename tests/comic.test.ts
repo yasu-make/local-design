@@ -175,6 +175,16 @@ describe("components", () => {
     expect(a.width).toBe(master.width);
   });
 
+  it("sync keeps nested mutable data separate for each instance and the master", () => {
+    const { doc, a, b } = withMaster();
+    const master = firstFrame(doc).children[0] as GroupNode;
+    master.children[0].effects = [{ type: "layerBlur", blur: 2 }];
+    syncInstances(doc);
+    a.children[0].effects!.length = 0;
+    expect(master.children[0].effects).toHaveLength(1);
+    expect(b.children[0].effects).toHaveLength(1);
+  });
+
   it("overrides by name change one instance only", () => {
     const { a, b } = withMaster();
     const hat = (group: GroupNode) => group.children.find((child) => child.name === "hat") as { fill: string };

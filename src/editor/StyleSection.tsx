@@ -1,3 +1,4 @@
+import { ColorInput } from "./fields";
 import { useState } from "react";
 import type { StyleUsage } from "../core/style";
 import type { DesignNode, StylePatch, StyleTokens, StyleUsePatch } from "../core/types";
@@ -62,12 +63,11 @@ export function StyleSection({ style, usage, node, onStyleChange, onBind }: Prop
         {colors.length + otherTokens.length === 0 ? <p className="hint">{COPY.styleEmpty}</p> : null}
         {colors.map(([key, value]) => (
           <div className="style-token color-field" key={key} data-testid={`style-token-${key}`}>
-            <input
-              type="color"
+            <ColorInput
               aria-label={COPY.styleColorOf(key)}
               data-testid={`style-color-${key}`}
               value={swatchHex(value)}
-              onChange={(event) => onStyleChange({ colors: { [key]: withAlphaOf(value, event.target.value) } })}
+              onCommit={color => onStyleChange({ colors: { [key]: withAlphaOf(value, color) } })}
             />
             <span className="style-token-name">{key}</span>
             <span className="style-token-value">{value}</span>
