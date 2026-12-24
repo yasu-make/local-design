@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flattenNodes } from "../core/document";
 import { isRemoteUrl } from "../core/image-href";
-import { mimeForImageKind, sniffImageKind } from "../core/image-kind";
+import { imagePreview } from "./imagePreview";
 import type { Frame } from "../core/types";
 import { COPY } from "./copy";
 
@@ -41,13 +41,13 @@ function PreviewButton({ src, update }: { src: string; update: Update }) {
     };
     task.onmessage = async ({ data }: MessageEvent<Blob | null>) => {
       task.terminate();
-      const kind = data && sniffImageKind(new Uint8Array(await data.slice(0, 1024).arrayBuffer()));
+      const preview = data && await data.arrayBuffer().then(bytes => imagePreview(new Uint8Array(bytes))).catch(() => null);
       if (worker.current !== task) return;
-      if (!data || !kind) {
+      if (!preview) {
         setState("failed");
         return;
       }
-      const href = URL.createObjectURL(data.slice(0, data.size, mimeForImageKind(kind)));
+      const href = URL.createObjectURL(preview);
       blob.current = href;
       update(current => new Map(current).set(src, href));
       setState("shown");

@@ -43,8 +43,8 @@ export interface SvgRenderOptions {
   transparent?: boolean;
   selectionOnly?: string[];
   documentPath?: string;
-  /** Ephemeral blob URLs provided by the editor after explicit approval. */
-  previews?: ReadonlyMap<string, string>;
+  /** Editor-only URLs for embedded images and approved remote previews. */
+  previewHref?: (src: string) => string | undefined;
   /** Rewrite relative image src for the editor (HTTP asset URLs). */
   imageHrefMode?: "embed" | "browser" | "file";
 }
@@ -103,7 +103,7 @@ class SvgRenderContext {
     return `<g filter="url(#${id})">${inner}</g>`;
   }
 
-  wrapAdjust(inner: string, adjust: ColorAdjust | null | undefined, region: { x: number; y: number; width: number; height: number }): string {
+  wrapAdjust(inner: string, adjust: ColorAdjust | null | undefined, region: null | { x: number; y: number; width: number; height: number }): string {
     if (!hasAdjust(adjust) || !inner) return inner;
     const id = this.uid("adj");
     this.defs.push(adjustFilterXml(id, adjust, region));
@@ -113,7 +113,7 @@ class SvgRenderContext {
   imageHref(src: string): string {
     if (this.options.imageHrefMode === "browser") {
       const key = src.trim();
-      return this.options.previews?.get(key) ?? browserImageHref(key, this.options.documentPath);
+      return this.options.previewHref?.(key) ?? browserImageHref(key, this.options.documentPath);
     }
     return isFileUrl(src) ? "" : src;
   }
@@ -594,7 +594,7 @@ export function frameInnerSvg(frame: Frame, options: SvgRenderOptions = {}): str
   // Frame grading covers the background too; the vignette sits on top, ungraded.
   const graded = selection
     ? body
-    : ctx.wrapAdjust(`${background}${body}`, frame.adjust, { x: -8, y: -8, width: frame.width + 16, height: frame.height + 16 });
+    : ctx.wrapAdjust(`${background}${body}`, frame.adjust, interactive ? null : { x: -8, y: -8, width: frame.width + 16, height: frame.height + 16 });
   const defs = ctx.defs.length ? `<defs>${ctx.defs.join("")}</defs>` : "";
   return selection || !hasAdjust(frame.adjust) ? `${defs}${background}${body}${vignette}` : `${defs}${graded}${vignette}`;
 }
@@ -602,8 +602,7 @@ export function frameInnerSvg(frame: Frame, options: SvgRenderOptions = {}): str
 export function frameToSvg(frame: Frame, options: SvgRenderOptions = {}): string {
   const inner = frameInnerSvg(frame, options);
   const box = exportCanvasBox(frame, options.selectionOnly);
-  const overflow = options.selectionOnly?.length ? "hidden" : "visible";
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" overflow="${overflow}" width="${box.width}" height="${box.height}" viewBox="${box.minX} ${box.minY} ${box.width} ${box.height}">${inner}</svg>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" overflow="hidden" width="${box.width}" height="${box.height}" viewBox="${box.minX} ${box.minY} ${box.width} ${box.height}">${inner}</svg>\n`;
 }
 
 export function documentFrameToSvg(

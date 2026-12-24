@@ -334,3 +334,36 @@ test.describe("multi-selection", () => {
     await expectSelected(page, [a], [group, b, c!]);
   });
 });
+
+test("outside and crossing nodes stay editable through zoom, pan and marquee", async ({ page }) => {
+  const seeded = addNodes(createEmptyDocument({ frame: { width: 200, height: 200 } }), [
+    rect("Outside", 230, 80), rect("Crossing", -40, 40),
+  ]);
+  const [outside, crossing] = seeded.nodes.map(n => n.id);
+  const doc = seeded.document;
+  firstFrame(doc).adjust = { brightness: 0.1 };
+  const file = await openDoc(page, doc);
+  const point = (x: number, y: number) => framePoint(page, doc, x, y);
+  await clickWith(page, await point(-20, 70), []);
+  await expectSelected(page, [crossing]);
+  await page.getByTestId("zoom-out").click();
+  const pan = await point(100, 100);
+  await drag(page, pan, { x: pan.x + 20, y: pan.y + 20 }, { keys: ["Space"] });
+  expect((await point(100, 100)).x).toBeCloseTo(pan.x + 20, 1);
+  await drag(page, await point(-60, 15), await point(350, 180));
+  await expectSelected(page, [crossing, outside]);
+  await page.keyboard.press("Escape");
+  await clickWith(page, await point(280, 120), []);
+  await expectSelected(page, [outside], [crossing]);
+  // The top edge snaps to the frame midline even outside the frame.
+  await drag(page, await point(280, 120), await point(305, 142.5));
+  await drag(page, await point(355, 180), await point(380, 205));
+  const rotate = (await page.locator('[data-handle="rotate"]').boundingBox())!;
+  await drag(page, { x: rotate.x + rotate.width / 2, y: rotate.y + rotate.height / 2 }, await point(410, 152.5), { keys: ["Shift"] });
+  const node = nodeIn(await saved(page, file), outside);
+  expect(node.x).toBeCloseTo(255, 1);
+  expect(node.y).toBeCloseTo(100, 1);
+  expect(node.width).toBeCloseTo(125, 1);
+  expect(node.height).toBeCloseTo(105, 1);
+  expect(node.rotation).toBe(90);
+});

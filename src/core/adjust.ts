@@ -21,7 +21,7 @@ function round4(value: number): number {
 export function adjustFilterXml(
   id: string,
   adjust: ColorAdjust,
-  region: { x: number; y: number; width: number; height: number },
+  region: null | { x: number; y: number; width: number; height: number },
 ): string {
   const parts: string[] = [];
   let last = "SourceGraphic";
@@ -56,7 +56,10 @@ export function adjustFilterXml(
         `<feFlood${attr("flood-color", color)} result="${flood}-c"/><feComposite in="${flood}-c" in2="${input}" operator="in" result="${flood}"/><feComposite in="${input}" in2="${flood}" operator="arithmetic" k2="${round4(1 - amount)}" k3="${amount}" result="${result}"/>`,
     );
   }
-  return `<filter id="${id}" filterUnits="userSpaceOnUse" x="${region.x}" y="${region.y}" width="${region.width}" height="${region.height}" color-interpolation-filters="sRGB">${parts.join("")}</filter>`;
+  const bounds = region
+    ? `filterUnits="userSpaceOnUse" x="${region.x}" y="${region.y}" width="${region.width}" height="${region.height}"`
+    : 'filterUnits="objectBoundingBox"';
+  return `<filter id="${id}" ${bounds} color-interpolation-filters="sRGB">${parts.join("")}</filter>`;
 }
 
 /** Radial overlay that darkens toward the corners. Gradient is in the frame's bounding box. */

@@ -28,6 +28,7 @@ import {
   listFrames,
   nodeInFrameSpace,
   moveByFrameDelta,
+  movedPosition,
   nodeOnFrame,
   pasteNodes,
   renameNode,
@@ -48,7 +49,6 @@ import { DocumentHistory } from "../core/history";
 import { DocumentValidationError } from "../core/schema";
 import { styleUsage } from "../core/style";
 import { collectTextNodes } from "../core/text-layout";
-import { frameInnerSvg } from "../core/svg";
 import { showsSafeAreaByDefault } from "../core/templates";
 import type { AddNodeInput, BooleanOp, DesignDocument, DesignNode, Frame } from "../core/types";
 import {
@@ -135,7 +135,7 @@ const ALIGN_ACTIONS: Partial<Record<ContextMenuActionId, AlignTo>> = {
   alignBottom: "bottom",
 };
 
-/** What a move, resize, rotate or text-scale drag can change; a drag that changes none adds no undo step. */
+/** What a resize, rotate or text-scale drag can change; a drag that changes none adds no undo step. */
 const DRAG_FIELDS = ["x", "y", "width", "height", "rotation", "fontSize"] as const;
 
 const NUDGE_KEYS: Record<string, [number, number]> = {
@@ -197,9 +197,9 @@ type Interaction =
       type: "move";
       snap?: ReturnType<typeof snapTargets>;
       guides?: Guide[];
+      delta?: Point;
       start: Point;
       ids: string[];
-      base: DesignDocument;
       /** The axis a Shift-move keeps to, picked when it first passes DRAG_THRESHOLD; cleared when Shift is up. */
       axis: "x" | "y" | null;
       /**
@@ -320,16 +320,14 @@ export function App() {
   const warnings = useFrameWarnings(filePath, frame?.id ?? null, doc, dirty);
   useDocumentFonts(filePath);
   const fontFamilies = useFontFamilies(filePath);
-  // The document's own choices first, then what export can draw. Keyed on the used names, so a drag (a new
-  // document on every move) keeps the same list.
-  const usedFonts = doc
-    ? JSON.stringify([...new Set(listFrames(doc).flatMap(({ frame: item }) => collectTextNodes(item.children)).map((node) => node.fontFamily))])
-    : "[]";
+  const usedFonts = useMemo(() => doc
+    ? listFrames(doc).flatMap(({ frame }) => collectTextNodes(frame.children)).map(node => node.fontFamily)
+    : [], [doc]);
   const fontOptions = useMemo(
-    () => [...new Set([...(JSON.parse(usedFonts) as string[]), ...fontFamilies])],
+    () => [...new Set([...usedFonts, ...fontFamilies])],
     [usedFonts, fontFamilies],
   );
-  const selectedItems: SelectedItem[] = useMemo(() => {
+  const selection: SelectedItem[] = useMemo(() => {
     if (!doc) return [];
     return selectedIds.flatMap((id) => {
       const location = findNodeLocation(doc, id);
@@ -337,6 +335,21 @@ export function App() {
       return [{ node: location.node, ancestors: location.ancestors }];
     });
   }, [doc, selectedIds]);
+
+  const move = interaction.current?.type === "move" ? interaction.current : null;
+  const delta = move?.delta;
+  const movingNodes = useMemo(() => {
+    if (!delta) return null;
+    const nodes = new Map<string, DesignNode>();
+    for (const { node, ancestors } of selection) {
+      if (!node.locked) nodes.set(node.id, { ...node, ...movedPosition(node, ancestors, delta.x, delta.y) });
+    }
+    return nodes;
+  }, [delta, selection]);
+  const selectedItems = movingNodes ? selection.map(({ node, ancestors }) => ({
+    node: movingNodes.get(node.id) ?? node,
+    ancestors: ancestors.map(parent => movingNodes.get(parent.id) ?? parent),
+  })) : selection;
 
   const onVectorizeOptions = useCallback((options: VectorizePanelOptions) => {
     setVectorizePreviewing(true);
@@ -346,24 +359,16 @@ export function App() {
   const single = selectedItems.length === 1 ? selectedItems[0]! : null;
   /** The groups the selected nodes sit in: a canvas click picks at that level (see pickTarget). */
   const selectionScopes = useMemo(
-    () => new Set(selectedItems.flatMap((item) => item.ancestors.at(-1)?.id ?? [])),
-    [selectedItems],
+    () => new Set(selection.flatMap((item) => item.ancestors.at(-1)?.id ?? [])),
+    [selection],
   );
 
-  const vectorizeTarget = single?.node.type === "image" ? single : null;
+  const image = single?.node.type === "image" ? single.node : null;
+  const vectorizeTarget = image ? single : null;
   const vectorizeTargetRef = useRef(vectorizeTarget);
   vectorizeTargetRef.current = vectorizeTarget;
   // Tracing is expensive on the server: rerun it only when the traced pixels or the node size change,
   // not on every document edit. Moving or rotating the image reuses the layers (see the Canvas prop).
-  const vectorizeTargetKey = vectorizeTarget
-    ? JSON.stringify([
-        vectorizeTarget.node.id,
-        (vectorizeTarget.node as { src: string }).src,
-        vectorizeTarget.node.width,
-        vectorizeTarget.node.height,
-      ])
-    : "";
-
   useEffect(() => {
     const item = vectorizeTargetRef.current;
     if (!filePath || item?.node.type !== "image" || !vectorizeOpts || !vectorizePreviewing) {
@@ -389,7 +394,7 @@ export function App() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [filePath, vectorizeTargetKey, vectorizeOpts, vectorizePreviewing]);
+  }, [filePath, image?.id, image?.src, image?.width, image?.height, vectorizeOpts, vectorizePreviewing]);
 
   const fingerprint = (value: DesignDocument) => hashString(JSON.stringify(value));
 
@@ -838,10 +843,16 @@ export function App() {
     setActiveInteraction(cursorState);
   };
 
-  const endInteraction = () => {
+  const endInteraction = useCallback(() => {
     interaction.current = null;
     setActiveInteraction(null);
-  };
+  }, []);
+
+  const cancelInteraction = useCallback(() => {
+    const current = interaction.current;
+    endInteraction();
+    if (current && "base" in current) setDoc(current.base);
+  }, [endInteraction]);
 
   useEffect(() => {
     if (!activeInteraction) return;
@@ -1029,11 +1040,8 @@ export function App() {
     }
     if (event.key === "Escape") {
       // A drag in progress is dropped first, as if it never started.
-      const dragging = interaction.current;
-      if (dragging) {
-        interaction.current = null;
-        setActiveInteraction(null);
-        if ("base" in dragging) setDoc(dragging.base);
+      if (interaction.current) {
+        cancelInteraction();
         return;
       }
       // Escape ends a path or a text edit first, then leaves the group the selection is in, then clears it.
@@ -1048,7 +1056,7 @@ export function App() {
     const map: Record<string, Tool> = { v: "select", r: "rect", o: "ellipse", l: "line", p: "path", t: "text" };
     const nextTool = map[event.key.toLowerCase()];
     if (nextTool && !meta) setTool(nextTool);
-  }, [home, fitFrame, fitSelection, runDocumentDialog, save, zoomIn, zoomOut, zoomReset]);
+  }, [cancelInteraction, home, fitFrame, fitSelection, runDocumentDialog, save, zoomIn, zoomOut, zoomReset]);
 
   useEffect(() => {
     const up = (event: KeyboardEvent) => {
@@ -1064,10 +1072,8 @@ export function App() {
 
   const pointFromEvent = (event: { clientX: number; clientY: number }): Point | null => {
     if (!frameEl.current) return null;
-    return {
-      x: (event.clientX - frameEl.current.getBoundingClientRect().left) / zoom,
-      y: (event.clientY - frameEl.current.getBoundingClientRect().top) / zoom,
-    };
+    const rect = frameEl.current.getBoundingClientRect();
+    return { x: (event.clientX - rect.left) / zoom, y: (event.clientY - rect.top) / zoom };
   };
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -1166,7 +1172,7 @@ export function App() {
     if (pointInSelection(selectedItems, point)) {
       const click = !id ? [] : locked ? selectedIds : event.shiftKey ? toggleSelection(selectedIds, id) : [id];
       beginInteraction(
-        { type: "move", start: point, ids: unlocked(selectedIds), base: doc, axis: null, click },
+        { type: "move", start: point, ids: unlocked(selectedIds), axis: null, click },
         { type: "move" },
       );
       return;
@@ -1177,7 +1183,7 @@ export function App() {
       setSelectedIds(nextIds);
       if (!nextIds.includes(id)) return;
       beginInteraction(
-        { type: "move", start: point, ids: unlocked(nextIds), base: doc, axis: null, click: null },
+        { type: "move", start: point, ids: unlocked(nextIds), axis: null, click: null },
         { type: "move" },
       );
       return;
@@ -1255,13 +1261,14 @@ export function App() {
       current.axis = axis;
       current.guides = [];
       if (frame && snapping && !event.altKey) {
-        current.snap ??= snapTargets(current.base, frame, current.ids);
+        current.snap ??= snapTargets(doc, frame, current.ids);
         const snapped = snapMove(current.snap, dx, dy, zoom, axis);
         current.guides = snapped.guides;
         dx = snapped.dx;
         dy = snapped.dy;
       }
-      setDoc(moveByFrameDelta(current.base, current.ids, dx, dy));
+      current.delta = { x: dx, y: dy };
+      setTick(value => value + 1);
       return;
     }
     if (current.type === "resize") {
@@ -1344,27 +1351,22 @@ export function App() {
       setSelectedIds((prev) => (additive ? [...prev, ...hits.filter((id) => !prev.includes(id))] : hits));
       return;
     }
-    if (current.type === "move" && current.click) {
-      setSelectedIds(current.click);
+    if (current.type === "move") {
+      if (current.click) setSelectedIds(current.click);
+      const delta = current.delta;
+      // A focused field can commit on blur just after pointerdown.
+      if (delta && (delta.x || delta.y) && current.ids.length) {
+        commit(moveByFrameDelta(doc, current.ids, delta.x, delta.y));
+      }
       return;
     }
-    if (current.type === "move" || current.type === "resize" || current.type === "rotate") {
-      const ids = current.type === "move" ? current.ids : [current.id];
-      const changed = ids.some((id) => {
-        const before = findNode(current.base, id);
-        const after = findNode(doc, id);
-        return DRAG_FIELDS.some((key) => before?.[key as keyof DesignNode] !== after?.[key as keyof DesignNode]);
-      });
+    if (current.type === "resize" || current.type === "rotate") {
+      const before = findNode(current.base, current.id);
+      const after = findNode(doc, current.id);
+      const changed = DRAG_FIELDS.some((key) => before?.[key as keyof DesignNode] !== after?.[key as keyof DesignNode]);
       if (changed) commit(doc);
       else setDoc(current.base);
     }
-  };
-
-  /** The browser took the pointer (a native drag, a touch gesture): drop the drag without a pointerup. */
-  const onPointerCancel = () => {
-    const current = interaction.current;
-    endInteraction();
-    if (current && "base" in current) setDoc(current.base);
   };
 
   const onWheel = useCallback((event: WheelEvent) => {
@@ -1621,7 +1623,8 @@ export function App() {
           )}
           <Canvas
             previews={previews}
-            guides={interaction.current?.type === "move" ? interaction.current.guides ?? [] : []}
+            guides={move?.guides ?? []}
+            movingNodes={movingNodes}
             frame={frame}
             documentPath={filePath}
             selected={preview ? [] : selectedItems}
@@ -1636,7 +1639,7 @@ export function App() {
             onViewportPointerDown={onPointerDown}
             onViewportPointerMove={onPointerMove}
             onViewportPointerUp={onPointerUp}
-            onViewportPointerCancel={onPointerCancel}
+            onViewportPointerCancel={cancelInteraction}
             onViewportDoubleClick={onDoubleClick}
             onViewportPointerLeave={() => {
               if (!interaction.current) setHover({ type: "empty" });
@@ -1852,19 +1855,8 @@ export function App() {
           />
         ) : null}
         <input ref={imageInput} type="file" accept="image/*" hidden onChange={(event) => void onImageChosen(event)} />
-        {preview ? (
-          <PreviewMarker svg={frameInnerSvg(frame, { documentPath: filePath, imageHrefMode: "browser" })} />
-        ) : null}
       </div>
     </ReportContext.Provider>
-  );
-}
-
-function PreviewMarker({ svg }: { svg: string }) {
-  return (
-    <span data-testid="preview-svg-len" hidden>
-      {svg.length}
-    </span>
   );
 }
 

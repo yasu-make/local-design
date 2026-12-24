@@ -1182,6 +1182,11 @@ export function frameDeltaToLocal(
   return applyLinear(invert(m), dx, dy);
 }
 
+export function movedPosition(node: DesignNode, ancestors: DesignNode[], dx: number, dy: number) {
+  const local = frameDeltaToLocal(dx, dy, ancestors);
+  return { x: node.x + local.x, y: node.y + local.y };
+}
+
 /** Move nodes by a frame-space delta, each in its own parent's space. */
 export function moveByFrameDelta(doc: DesignDocument, ids: string[], dx: number, dy: number): DesignDocument {
   return updateNodes(
@@ -1189,8 +1194,7 @@ export function moveByFrameDelta(doc: DesignDocument, ids: string[], dx: number,
     ids.flatMap((id) => {
       const location = findNodeLocation(doc, id);
       if (!location) return [];
-      const local = frameDeltaToLocal(dx, dy, location.ancestors);
-      return [{ id, patch: { x: location.node.x + local.x, y: location.node.y + local.y } }];
+      return [{ id, patch: movedPosition(location.node, location.ancestors, dx, dy) }];
     }),
   );
 }
