@@ -2,7 +2,8 @@ import { DEFAULTS } from "../constants.js";
 import { pathDBounds, pathNodeFromBoolean } from "./boolean.js";
 import { assertPathD } from "./path-shape.js";
 import { createId } from "./ids.js";
-import { parseDocument } from "./schema.js";
+import { copyDesignData, copyNodeFields } from "./copy.js";
+import { designNodeSchema, DocumentValidationError, parseDocument } from "./schema.js";
 import { assertAddNodeKeys, assertFramePatchKeys, assertPatchKeys } from "./keys.js";
 import {
   ancestorMatrix,
@@ -59,24 +60,22 @@ export interface MeasuredText {
  * Returns the same document when nothing applies.
  */
 export function applyMeasuredText(doc: DesignDocument, measured: Record<string, MeasuredText>): DesignDocument {
+  if (!Object.keys(measured).length) return doc;
+  const next = cloneDocument(doc);
   let changed = false;
-  const visit = (nodes: DesignNode[]): DesignNode[] =>
-    nodes.map((node) => {
-      if (node.type === "group") {
-        const children = visit(node.children);
-        return children.some((child, index) => child !== node.children[index]) ? { ...node, children } : node;
-      }
-      const hit = node.type === "text" ? measured[node.id] : undefined;
-      if (!hit?.metrics || node.type !== "text" || !metricsKeyFitsNode(hit.metrics.key, node)) return node;
-      if (node.metrics?.key === hit.metrics.key && node.width === hit.width && node.height === hit.height) return node;
+  for (const { frame } of listFrames(next)) {
+    for (const node of flattenNodes(frame.children)) {
+      if (node.type !== "text" || !Object.hasOwn(measured, node.id)) continue;
+      const hit = measured[node.id];
+      if (!hit.metrics || !metricsKeyFitsNode(hit.metrics.key, node)) continue;
+      if (node.metrics?.key === hit.metrics.key && node.width === hit.width && node.height === hit.height) continue;
+      node.metrics = copyDesignData(hit.metrics);
+      node.width = hit.width;
+      node.height = hit.height;
       changed = true;
-      return { ...node, metrics: hit.metrics, width: hit.width, height: hit.height };
-    });
-  const pages = doc.pages.map((page) => ({
-    ...page,
-    frames: page.frames.map((frame) => ({ ...frame, children: visit(frame.children) })),
-  }));
-  return changed ? { ...doc, pages } : doc;
+    }
+  }
+  return changed ? next : doc;
 }
 
 function commitValid(doc: DesignDocument): DesignDocument {
@@ -145,10 +144,11 @@ function createFrame(nameOrInput: string | FrameInput = DEFAULTS.frameName): Fra
 }
 
 export function cloneDocument(doc: DesignDocument): DesignDocument {
-  return structuredClone(doc);
+  return copyDesignData(doc);
 }
 
 function bumpRevision(doc: DesignDocument): DesignDocument {
+  if (!Number.isSafeInteger(doc.revision + 1)) throw new DocumentValidationError(["revision: out of range"]);
   return { ...doc, revision: doc.revision + 1 };
 }
 
@@ -618,12 +618,16 @@ export function isTextSide(handle: string): handle is TextSide {
 export function resizeTextWidth(doc: DesignDocument, id: string, side: TextSide, dx: number, fromCenter = false): DesignDocument {
   const node = findNode(doc, id);
   if (!node || node.type !== "text") throw new Error(`Text node not found: ${id}`);
+  return commitNodeEdits(doc, new Map([[id, resizedText(node, side, dx, fromCenter)]]));
+}
+
+function resizedText(node: TextNode, side: TextSide, dx: number, fromCenter: boolean) {
   const sideX = side === "w" ? -1 : 1;
   const width = round2(Math.max(1, node.width + sideX * dx * (fromCenter ? 2 : 1)));
   // The height follows the new lines, which moves the rotation pivot.
   const next = withEstimatedTextSize({ ...node, textAutoResize: "fixed-width", width });
   const at = keepPoint(node, next, fromCenter ? 0.5 : sideX < 0 ? 1 : 0, 0);
-  return updateNodes(doc, [{ id, patch: { textAutoResize: "fixed-width", width, ...at } }]);
+  return { ...next, ...at };
 }
 
 /** x/y for `after` (same rotation and scale) that keep the box point (ax, ay), as fractions of the size, where `before` has it. */
@@ -647,16 +651,19 @@ export function scaleTextFromCorner(
   dy: number,
   fromCenter = false,
 ): DesignDocument {
-  const next = cloneDocument(doc);
-  const location = findNodeLocation(next, id);
-  if (!location || location.node.type !== "text") throw new Error(`Text node not found: ${id}`);
-  const node = location.node;
+  const node = findNode(doc, id);
+  if (!node || node.type !== "text") throw new Error(`Text node not found: ${id}`);
+  const next = scaledText(node, corner, dx, dy, fromCenter);
+  return next === node ? doc : commitNodeEdits(doc, new Map([[id, next]]));
+}
+
+function scaledText(node: TextNode, corner: TextCorner, dx: number, dy: number, fromCenter: boolean) {
   const fx = corner.endsWith("e") ? 1 : 0;
   const fy = corner.startsWith("s") ? 1 : 0;
   const diagonal = { x: (2 * fx - 1) * node.width, y: (2 * fy - 1) * node.height };
   const length2 = diagonal.x ** 2 + diagonal.y ** 2;
   // A box with no size has no diagonal to scale along.
-  if (length2 === 0) return doc;
+  if (length2 === 0) return node;
   const grow = fromCenter ? 2 : 1;
   const along = ((diagonal.x + dx * grow) * diagonal.x + (diagonal.y + dy * grow) * diagonal.y) / length2;
   const { min, max } = DEFAULTS.textFontSizeRange;
@@ -685,9 +692,7 @@ export function scaleTextFromCorner(
     });
   }
   const [ax, ay] = fromCenter ? [0.5, 0.5] : [1 - fx, 1 - fy];
-  Object.assign(scaled, keepPoint(node, scaled, ax, ay));
-  childrenOf(location.parent)[location.index] = scaled;
-  return commitValid(bumpRevision(next));
+  return { ...scaled, ...keepPoint(node, scaled, ax, ay) };
 }
 
 /** Modifier keys on a resize drag: Shift keeps the ratio (corners), Alt keeps the center. */
@@ -708,10 +713,22 @@ export function resizeFromHandle(
   handle: string,
   dx: number,
   dy: number,
-  { keepRatio = false, fromCenter = false }: ResizeOptions = {},
+  options: ResizeOptions = {},
 ): DesignDocument {
   const node = findNode(doc, id);
   if (!node) throw new Error(`Node not found: ${id}`);
+  return commitNodeEdits(doc, new Map([[id, resizedNode(node, handle, dx, dy, options)]]));
+}
+
+export function resizedNode(
+  node: DesignNode, handle: string, dx: number, dy: number,
+  { keepRatio = false, fromCenter = false }: ResizeOptions = {},
+): DesignNode {
+  if (node.type === "text") {
+    if (isTextCorner(handle)) return scaledText(node, handle, dx, dy, fromCenter);
+    if (isTextSide(handle)) return resizedText(node, handle, dx, fromCenter);
+    return node;
+  }
   const sideX = handle.includes("w") ? -1 : handle.includes("e") ? 1 : 0;
   const sideY = handle.includes("n") ? -1 : handle.includes("s") ? 1 : 0;
   const grow = fromCenter ? 2 : 1;
@@ -725,7 +742,7 @@ export function resizeFromHandle(
   // The point that stays: the middle, the opposite side, or the middle along an axis the handle does not move.
   const ax = fromCenter || !sideX ? 0.5 : sideX < 0 ? 1 : 0;
   const ay = fromCenter || !sideY ? 0.5 : sideY < 0 ? 1 : 0;
-  return updateNodes(doc, [{ id, patch: { ...keepPoint(node, { width, height }, ax, ay), width, height } }]);
+  return applyPatch(node, { ...keepPoint(node, { width, height }, ax, ay), width, height });
 }
 
 export function round2(value: number): number {
@@ -736,17 +753,46 @@ export function updateNodes(
   doc: DesignDocument,
   patches: Array<{ id: string; patch: Record<string, unknown> }>,
 ): DesignDocument {
-  const next = cloneDocument(doc);
+  const edits = new Map<string, DesignNode>();
   for (const { id, patch } of patches) {
-    const location = findNodeLocation(next, id);
-    if (!location) throw new Error(`Node not found: ${id}`);
-    const updated = applyPatch(location.node, patch);
-    childrenOf(location.parent)[location.index] = updated;
+    const node = edits.get(id) ?? findNode(doc, id);
+    if (!node) throw new Error(`Node not found: ${id}`);
+    edits.set(id, applyPatch(node, patch));
   }
-  return commitValid(bumpRevision(next));
+  return commitNodeEdits(doc, edits);
 }
 
-function applyPatch(node: DesignNode, patch: Record<string, unknown>): DesignNode {
+/** Apply edits to an already validated document. Only bindings and instances can change unrelated nodes. */
+export function commitNodeEdits(doc: DesignDocument, edits: ReadonlyMap<string, DesignNode>): DesignDocument {
+  const next = bumpRevision(cloneDocument(doc));
+  const pending = new Map(edits);
+  let sync = !!next.style;
+  function visit(nodes: DesignNode[]) {
+    for (const [index, original] of nodes.entries()) {
+      const edit = pending.get(original.id);
+      let node = original;
+      if (edit) {
+        pending.delete(original.id);
+        if (edit.id !== original.id || edit.type !== original.type) throw new Error("Cannot change node id or type");
+        // Children belong to the copied tree, even when both a parent and a child are edited.
+        const checked = designNodeSchema.safeParse(copyNodeFields(edit));
+        if (!checked.success) {
+          throw new DocumentValidationError(checked.error.issues.map(issue => `${node.id}.${issue.path.join(".")}: ${issue.message}`));
+        }
+        node = checked.data;
+        if (node.type === "group" && original.type === "group") node.children = original.children;
+        nodes[index] = node;
+      }
+      if (node.use || (node.type === "group" && node.instanceOf)) sync = true;
+      if (node.type === "group") visit(node.children);
+    }
+  }
+  for (const { frame } of listFrames(next)) visit(frame.children);
+  if (pending.size) throw new Error(`Node not found: ${pending.keys().next().value}`);
+  return sync ? commitValid(next) : next;
+}
+
+export function applyPatch(node: DesignNode, patch: Record<string, unknown>): DesignNode {
   if (Object.hasOwn(patch, "type")) {
     throw new Error(
       `Cannot change node type from "${node.type}" to "${String(patch.type)}". Delete the node and add a new one.`,
@@ -1012,10 +1058,10 @@ export function updateFrame(
 }
 
 function cloneNodeWithNewIds(node: DesignNode): DesignNode {
-  const copy = structuredClone(node);
+  const copy = copyNodeFields(node);
   copy.id = createId(copy.type);
-  if (copy.type === "group") {
-    copy.children = copy.children.map((child) => cloneNodeWithNewIds(child));
+  if (copy.type === "group" && node.type === "group") {
+    copy.children = node.children.map(cloneNodeWithNewIds);
   }
   return copy;
 }
@@ -1182,6 +1228,11 @@ export function frameDeltaToLocal(
   return applyLinear(invert(m), dx, dy);
 }
 
+export function movedPosition(node: DesignNode, ancestors: DesignNode[], dx: number, dy: number) {
+  const local = frameDeltaToLocal(dx, dy, ancestors);
+  return { x: node.x + local.x, y: node.y + local.y };
+}
+
 /** Move nodes by a frame-space delta, each in its own parent's space. */
 export function moveByFrameDelta(doc: DesignDocument, ids: string[], dx: number, dy: number): DesignDocument {
   return updateNodes(
@@ -1189,8 +1240,7 @@ export function moveByFrameDelta(doc: DesignDocument, ids: string[], dx: number,
     ids.flatMap((id) => {
       const location = findNodeLocation(doc, id);
       if (!location) return [];
-      const local = frameDeltaToLocal(dx, dy, location.ancestors);
-      return [{ id, patch: { x: location.node.x + local.x, y: location.node.y + local.y } }];
+      return [{ id, patch: movedPosition(location.node, location.ancestors, dx, dy) }];
     }),
   );
 }

@@ -246,3 +246,57 @@ test("a cancelled drag goes back and adds no undo step", async ({ page }) => {
   expect(await fontSize(page, id)).toBe(32);
   await expect(page.getByTestId("undo-button")).toBeDisabled();
 });
+
+test("panel text edits reflow only the target and commit once on blur", async ({ page }) => {
+  const [id, box] = await openWith(page, [TEXT, BOX]);
+  await page.getByTestId(`layer-${id}`).locator(".layer-type").click();
+  const sibling = await page.locator(`.frame-surface [data-node-id="${box}"]`).elementHandle();
+  const field = page.getByTestId("prop-content");
+  await field.fill("Temporary");
+  await expect(svgText(page, id)).toHaveText("Temporary");
+  await page.keyboard.press("Escape");
+  await expect(svgText(page, id)).toHaveText("Scale me");
+  await field.fill("New");
+  await field.pressSequentially(" content");
+  await expect(svgText(page, id)).toHaveText("New content");
+  expect(await sibling!.evaluate(el => el.isConnected)).toBe(true);
+  await expect(page.getByTestId("undo-button")).toBeDisabled();
+  await field.blur();
+  await page.getByTestId("undo-button").click();
+  await expect(svgText(page, id)).toHaveText("Scale me");
+  await expect(page.getByTestId("undo-button")).toBeDisabled();
+});
+
+test("text preview escapes markup and unusual IDs, restores effects, and separates the next edit", async ({ page }) => {
+  const { document } = addNodes(createEmptyDocument("Preview"), [
+    { ...TEXT, effects: [{ type: "layerBlur", blur: 2 }] },
+  ]);
+  const node = document.pages[0].frames[0].children[0];
+  node.id = 'T"&<>]# [onload="marker"]';
+  node.name = 'Name" onclick="marker';
+  const file = path.join(await tempDir("ld-e2e-preview-"), "preview.design.json");
+  await saveDocumentFile(file, document);
+  await page.goto("/?file=" + encodeURIComponent(file));
+  await page.locator(".layer-type").first().click();
+  const surface = page.getByTestId("frame-surface");
+  const group = surface.locator("g[data-node-id]");
+  await expect(group).toHaveAttribute("data-node-id", node.id);
+  const original = await group.locator("text").elementHandle();
+  const field = page.getByTestId("prop-content");
+  const literal = '<script>/*marker*/</script><svg onload="marker">&"';
+  await field.fill(literal);
+  await expect(group.locator("text")).toHaveText(literal);
+  await expect(group.locator("defs filter")).toHaveCount(1);
+  await expect(surface.locator("script, [onload], [onclick]")).toHaveCount(0);
+  await field.press("Escape");
+  await expect(group.locator("text")).toHaveText("Scale me");
+  expect(await original!.evaluate(el => el.isConnected)).toBe(true);
+  await expect(group.locator("defs")).toHaveCount(0);
+  await field.fill("Keep this");
+  await page.getByTestId("prop-text-align").selectOption("center");
+  const undo = page.getByTestId("undo-button");
+  await undo.click();
+  await expect(field).toHaveValue("Keep this");
+  await undo.click();
+  await expect(field).toHaveValue("Scale me");
+});

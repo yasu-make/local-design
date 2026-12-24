@@ -43,8 +43,8 @@ export interface SvgRenderOptions {
   transparent?: boolean;
   selectionOnly?: string[];
   documentPath?: string;
-  /** Ephemeral blob URLs provided by the editor after explicit approval. */
-  previews?: ReadonlyMap<string, string>;
+  /** Editor-only URLs for embedded images and approved remote previews. */
+  previewHref?: (src: string) => string | undefined;
   /** Rewrite relative image src for the editor (HTTP asset URLs). */
   imageHrefMode?: "embed" | "browser" | "file";
 }
@@ -52,11 +52,11 @@ export interface SvgRenderOptions {
 class SvgRenderContext {
   defs: string[] = [];
   private seq = 0;
-  constructor(readonly options: SvgRenderOptions) {}
+  constructor(readonly options: SvgRenderOptions, private readonly prefix = "") {}
 
   uid(prefix: string): string {
     this.seq += 1;
-    return `${prefix}_${this.seq}`;
+    return `${this.prefix}${prefix}_${this.seq}`;
   }
 
   paintUrl(paint: Paint, kind: string): string | null {
@@ -103,7 +103,7 @@ class SvgRenderContext {
     return `<g filter="url(#${id})">${inner}</g>`;
   }
 
-  wrapAdjust(inner: string, adjust: ColorAdjust | null | undefined, region: { x: number; y: number; width: number; height: number }): string {
+  wrapAdjust(inner: string, adjust: ColorAdjust | null | undefined, region: null | { x: number; y: number; width: number; height: number }): string {
     if (!hasAdjust(adjust) || !inner) return inner;
     const id = this.uid("adj");
     this.defs.push(adjustFilterXml(id, adjust, region));
@@ -113,7 +113,7 @@ class SvgRenderContext {
   imageHref(src: string): string {
     if (this.options.imageHrefMode === "browser") {
       const key = src.trim();
-      return this.options.previews?.get(key) ?? browserImageHref(key, this.options.documentPath);
+      return this.options.previewHref?.(key) ?? browserImageHref(key, this.options.documentPath);
     }
     return isFileUrl(src) ? "" : src;
   }
@@ -162,8 +162,8 @@ function nodeGroupOpen(node: DesignNode, interactive: boolean): string {
   const extra = interactive ? ` data-node-id="${escapeXml(node.id)}"` : "";
   const opacity = node.opacity !== 1 ? attr("opacity", node.opacity) : "";
   const blend =
-    node.blendMode && node.blendMode !== "normal" ? ` style="mix-blend-mode:${node.blendMode}"` : "";
-  return `<g overflow="visible"${extra}${attr("data-name", node.name)}${opacity}${blend} transform="${nodeTransformAttr(node)}">`;
+    node.blendMode && node.blendMode !== "normal" ? attr("style", `mix-blend-mode:${node.blendMode}`) : "";
+  return `<g overflow="visible"${extra}${attr("data-name", node.name)}${opacity}${blend} transform="${escapeXml(nodeTransformAttr(node))}">`;
 }
 
 function shapeGeometry(node: DesignNode): { tag: string; attrs: string; clip: string } | null {
@@ -372,13 +372,13 @@ function renderImage(ctx: SvgRenderContext, node: ImageNode): string {
   let image = href
     ? `<image href="${escapeXml(href)}" ${box} preserveAspectRatio="${aspect}"/>`
     : `<rect ${box} fill="#88888822" stroke="#888888" stroke-dasharray="4 4"/>`;
-  if (radius > 0 || node.fit === "cover") {
+  if (ctx.options.interactive || radius > 0 || node.fit === "cover") {
     // cover overflows the box before clipping; the clip also rounds the corners.
     const clipId = ctx.uid("imgclip");
-    ctx.defs.push(
-      `<clipPath id="${clipId}" clipPathUnits="userSpaceOnUse"><rect ${box}${radius > 0 ? attr("rx", radius) : ""}/></clipPath>`,
-    );
-    image = `<g clip-path="url(#${clipId})">${image}</g>`;
+    const clip = `<clipPath id="${clipId}" clipPathUnits="userSpaceOnUse"><rect ${box}${radius > 0 ? attr("rx", radius) : ""}/></clipPath>`;
+    // In the editor the clip and border resize in place alongside the same image.
+    if (!ctx.options.interactive) ctx.defs.push(clip);
+    image = `${ctx.options.interactive ? clip : ""}<g clip-path="url(#${clipId})">${image}</g>`;
   }
   if (!hasPaint(node.stroke) || !(node.strokeWidth > 0)) return image;
   const stroke = `${strokePaintAttr(ctx, node.stroke)}${attr("stroke-width", node.strokeWidth)}`;
@@ -443,7 +443,10 @@ function renderOuterStrokes(ctx: SvgRenderContext, node: DesignNode, silhouetteP
 
 function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolean): string {
   if (!node.visible) return "";
-  const open = nodeGroupOpen(node, interactive);
+  return `${nodeGroupOpen(node, interactive)}${renderNodeBody(ctx, node, interactive)}</g>`;
+}
+
+function renderNodeBody(ctx: SvgRenderContext, node: DesignNode, interactive: boolean): string {
   const ownOutlinePad = outlinePad(node);
   let body = "";
   switch (node.type) {
@@ -511,7 +514,7 @@ function renderNode(ctx: SvgRenderContext, node: DesignNode, interactive: boolea
     : effects;
   const rings = renderOuterStrokes(ctx, node, ownOutlinePad);
   const filtered = ctx.wrapFilters(`${rings}${body}`, restEffects, extent.width, extent.height);
-  return `${open}${ctx.wrapAdjust(`${outerXml}${filtered}`, node.adjust, adjustRegion(node, extent))}</g>`;
+  return ctx.wrapAdjust(`${outerXml}${filtered}`, node.adjust, adjustRegion(node, extent));
 }
 
 function adjustRegion(node: DesignNode, extent: { width: number; height: number }) {
@@ -563,6 +566,13 @@ function filterExtent(node: DesignNode): { width: number; height: number } {
   return { width, height };
 }
 
+/** Local defs keep a draft isolated from the committed frame and other selected nodes. */
+export function nodePreviewSvg(node: DesignNode, index: number, options: SvgRenderOptions): string {
+  const ctx = new SvgRenderContext(options, `draft${index}_`);
+  const body = renderNodeBody(ctx, node, true);
+  return ctx.defs.length ? `<defs>${ctx.defs.join("")}</defs>${body}` : body;
+}
+
 export function frameInnerSvg(frame: Frame, options: SvgRenderOptions = {}): string {
   const ctx = new SvgRenderContext(options);
   const interactive = options.interactive ?? false;
@@ -594,7 +604,7 @@ export function frameInnerSvg(frame: Frame, options: SvgRenderOptions = {}): str
   // Frame grading covers the background too; the vignette sits on top, ungraded.
   const graded = selection
     ? body
-    : ctx.wrapAdjust(`${background}${body}`, frame.adjust, { x: -8, y: -8, width: frame.width + 16, height: frame.height + 16 });
+    : ctx.wrapAdjust(`${background}${body}`, frame.adjust, interactive ? null : { x: -8, y: -8, width: frame.width + 16, height: frame.height + 16 });
   const defs = ctx.defs.length ? `<defs>${ctx.defs.join("")}</defs>` : "";
   return selection || !hasAdjust(frame.adjust) ? `${defs}${background}${body}${vignette}` : `${defs}${graded}${vignette}`;
 }
@@ -602,8 +612,7 @@ export function frameInnerSvg(frame: Frame, options: SvgRenderOptions = {}): str
 export function frameToSvg(frame: Frame, options: SvgRenderOptions = {}): string {
   const inner = frameInnerSvg(frame, options);
   const box = exportCanvasBox(frame, options.selectionOnly);
-  const overflow = options.selectionOnly?.length ? "hidden" : "visible";
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" overflow="${overflow}" width="${box.width}" height="${box.height}" viewBox="${box.minX} ${box.minY} ${box.width} ${box.height}">${inner}</svg>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" overflow="hidden" width="${box.width}" height="${box.height}" viewBox="${box.minX} ${box.minY} ${box.width} ${box.height}">${inner}</svg>\n`;
 }
 
 export function documentFrameToSvg(

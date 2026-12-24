@@ -1,3 +1,4 @@
+import { AdjustmentSlider } from "./fields";
 import type { ColorAdjust } from "../core/types";
 import { COPY } from "./copy";
 import { ColorRow } from "./PaintField";
@@ -27,8 +28,7 @@ export function AdjustField({ value, onChange }: Props) {
       {SLIDERS.map((slider) => (
         <label key={slider.key} className="field labeled">
           <span>{slider.label}</span>
-          <input
-            type="range"
+          <AdjustmentSlider
             data-testid={`prop-adjust-${slider.key}`}
             min={slider.min}
             max={slider.max}
@@ -48,8 +48,7 @@ export function AdjustField({ value, onChange }: Props) {
       />
       <label className="field labeled">
         <span>{COPY.tintAmount}</span>
-        <input
-          type="range"
+        <AdjustmentSlider
           data-testid="prop-adjust-tint-amount"
           min={0}
           max={1}

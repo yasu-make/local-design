@@ -1,7 +1,7 @@
 import { cloneDocument } from "./document.js";
 import type { DesignDocument } from "./types.js";
 
-/** Each entry is a full document copy (images included), so the undo stack must be bounded. */
+/** Snapshots own their mutable objects. Moving between stacks transfers ownership. */
 export const HISTORY_LIMIT = 100;
 
 export class DocumentHistory {
@@ -14,7 +14,7 @@ export class DocumentHistory {
   }
 
   get document(): DesignDocument {
-    return this.current;
+    return cloneDocument(this.current);
   }
 
   get canUndo(): boolean {
@@ -26,38 +26,38 @@ export class DocumentHistory {
   }
 
   commit(next: DesignDocument): DesignDocument {
-    this.pushPast(cloneDocument(this.current));
+    this.pushPast(this.current);
     this.current = cloneDocument(next);
     this.future = [];
-    return this.current;
+    return next;
   }
 
   replace(next: DesignDocument): DesignDocument {
     this.current = cloneDocument(next);
-    return this.current;
+    return next;
   }
 
   reset(next: DesignDocument): DesignDocument {
     this.current = cloneDocument(next);
     this.past = [];
     this.future = [];
-    return this.current;
+    return next;
   }
 
   undo(): DesignDocument {
     const previous = this.past.pop();
-    if (!previous) return this.current;
-    this.future.push(cloneDocument(this.current));
+    if (!previous) return this.document;
+    this.future.push(this.current);
     this.current = previous;
-    return this.current;
+    return this.document;
   }
 
   redo(): DesignDocument {
     const next = this.future.pop();
-    if (!next) return this.current;
-    this.pushPast(cloneDocument(this.current));
+    if (!next) return this.document;
+    this.pushPast(this.current);
     this.current = next;
-    return this.current;
+    return this.document;
   }
 
   private pushPast(doc: DesignDocument): void {

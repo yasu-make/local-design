@@ -1,8 +1,10 @@
+import { documentStamp } from "../src/server/document-stamp.js";
 import { expect, test, type Page } from "@playwright/test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { addNodes, createEmptyDocument } from "../src/core/document.js";
+import { resolveRealPath } from "../src/core/paths.js";
 import { saveDocumentFile } from "../src/core/io.js";
 import type { DesignDocument } from "../src/core/types.js";
 import { runCli } from "../tests/helpers.js";
@@ -12,7 +14,7 @@ async function tempDoc(name: string, doc: DesignDocument): Promise<string> {
   await mkdir(dir, { recursive: true });
   const file = path.join(dir, name);
   await saveDocumentFile(file, doc);
-  return file;
+  return resolveRealPath(file);
 }
 
 function recentOf(...files: string[]) {
@@ -33,6 +35,7 @@ async function stubDocumentDialogs(
         status: "ok",
         path: file,
         document,
+        stamp: documentStamp(document),
         recent: recentOf(...options.recent),
       }),
     };

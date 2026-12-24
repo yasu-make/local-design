@@ -5,9 +5,9 @@ import { addNodes, createEmptyDocument, firstFrame, groupNodes, updateNodes } fr
 import { exportCanvasBox } from "../src/core/export-bounds.js";
 import { saveDocumentFile } from "../src/core/io.js";
 import { exportPngOp } from "../src/core/ops.js";
-import { exportFramePng, exportFramePngResult } from "../src/core/png.js";
+import { exportFramePng, exportFramePngResult, rasterizeSvg } from "../src/core/png.js";
 import { frameToSvg } from "../src/core/svg.js";
-import { pngPixel, readPngSize, runCli, tempDir } from "./helpers.js";
+import { pngPixel, readPngSize, runCli, tempDir, TINY_RED_PNG } from "./helpers.js";
 
 function opaqueBounds(png: Buffer): { x: number; y: number; width: number; height: number } {
   const { width, height } = readPngSize(png);
@@ -66,6 +66,24 @@ describe("selection export bounds", () => {
     const png = exportFramePng(frame, { size: "1x" });
     expect(readPngSize(png)).toEqual({ width: 512, height: 512 });
     expect(frameToSvg(frame)).toMatch(/viewBox="0 0 512 512"/);
+  });
+
+  it("clips crossing content and excludes outside pixels in full PNG and SVG exports", () => {
+    const { document } = addNodes(createEmptyDocument({ frame: { width: 80, height: 60, fill: "#ffffff" } }), [
+      { type: "rect", x: -10, y: 50, width: 30, height: 30, fill: "#000000" },
+      { type: "rect", x: 85, y: 10, width: 20, height: 20, fill: "#00ff00" },
+      { type: "image", x: 70, y: -10, width: 20, height: 20, src: TINY_RED_PNG },
+    ]);
+    const frame = firstFrame(document);
+    const svg = frameToSvg(frame);
+    expect(svg).toContain('overflow="hidden" width="80" height="60" viewBox="0 0 80 60"');
+    expect(svg).toContain(TINY_RED_PNG);
+    for (const png of [exportFramePng(frame, { size: "1x" }), rasterizeSvg(svg)]) {
+      expect(readPngSize(png)).toEqual({ width: 80, height: 60 });
+      expect(pngPixel(png, 0, 59)).toMatchObject({ r: 0, g: 0, b: 0 });
+      expect(pngPixel(png, 20, 59)).toMatchObject({ r: 255, g: 255, b: 255 });
+      expect(pngPixel(png, 79, 0)).toMatchObject({ r: 255, g: 128, b: 128 });
+    }
   });
 
   it("unions multi-selection in frame space", () => {

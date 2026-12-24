@@ -1,7 +1,7 @@
 import type { LinearGradient, NoisePaint, Paint, PatternPaint, RadialGradient } from "../core/types";
 import { isLinearGradient, isNoisePaint, isPatternPaint, isRadialGradient, isSolidPaint, paintBaseColor } from "../core/paint";
 import { COPY } from "./copy";
-import { NumberField, TextField } from "./fields";
+import { ColorInput, NumberField, TextField } from "./fields";
 
 interface Props {
   id: string;
@@ -291,11 +291,10 @@ export function ColorRow({
   const hex = value && /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/.test(value) ? value : "#000000";
   return (
     <span className="color-field">
-      <input
-        type="color"
+      <ColorInput
         aria-label={COPY.color}
         value={hex.length === 4 ? `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}` : hex}
-        onChange={(event) => onChange(event.target.value)}
+        onCommit={onChange}
       />
       <TextField
         id={id}

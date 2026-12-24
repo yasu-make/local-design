@@ -26,6 +26,15 @@ try {
   page.on("pageerror", error => console.error(error));
   await expect(page.getByTestId("frame-surface")).toBeVisible();
   expect((await fetch(page.url())).status).toBe(403);
+  expect(await page.evaluate(() => [typeof globalThis.require, typeof globalThis.process, typeof globalThis.openDroppedDesign]))
+    .toEqual(["undefined", "undefined", "function"]);
+  const embedded = page.locator(".frame-surface image");
+  await expect(embedded).toHaveAttribute("href", /^blob:/);
+  await embedded.evaluate(async el => {
+    const image = new el.ownerDocument.defaultView.Image();
+    image.src = el.getAttribute("href");
+    await image.decode();
+  });
   await page.keyboard.press("ControlOrMeta+f");
   await page.getByTestId("layer-search").fill("Red rectangle");
   await expect(page.getByTestId("layer-rect_red")).toBeVisible();

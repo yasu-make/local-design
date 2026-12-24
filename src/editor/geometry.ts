@@ -14,14 +14,6 @@ export function boxFromPoints(a: Point, b: Point): { x: number; y: number; width
   };
 }
 
-export function hashString(value: string): string {
-  let hash = 0;
-  for (let i = 0; i < value.length; i += 1) {
-    hash = (hash * 31 + value.charCodeAt(i)) | 0;
-  }
-  return String(hash);
-}
-
 export interface PathVertex {
   x: number;
   y: number;

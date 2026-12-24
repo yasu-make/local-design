@@ -1,8 +1,10 @@
+import { documentStamp } from "../src/server/document-stamp.js";
 import { expect, test, type Page } from "@playwright/test";
 import { mkdir, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { addNodes, createEmptyDocument } from "../src/core/document.js";
+import { resolveRealPath } from "../src/core/paths.js";
 import { saveDocumentFile } from "../src/core/io.js";
 import { templateFrame } from "../src/core/templates.js";
 import type { DesignDocument } from "../src/core/types.js";
@@ -11,7 +13,7 @@ import { readPngSize } from "../tests/helpers.js";
 async function tempPath(name: string): Promise<string> {
   const dir = path.join(os.tmpdir(), `ld-e2e-templates-${Date.now()}-${Math.random().toString(16).slice(2)}`);
   await mkdir(dir, { recursive: true });
-  return path.join(dir, name);
+  return resolveRealPath(path.join(dir, name));
 }
 
 async function previewSize(page: Page, filePath: string, size: string) {
@@ -43,7 +45,7 @@ test("New from Game icon 512 makes a transparent 512 frame with the safe area", 
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ status: "ok", path: file, document, recent: [{ path: file, name: "game.design.json" }] }),
+      body: JSON.stringify({ status: "ok", path: file, document, stamp: documentStamp(document), recent: [{ path: file, name: "game.design.json" }] }),
     });
   });
 

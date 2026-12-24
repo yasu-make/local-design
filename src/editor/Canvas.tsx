@@ -1,11 +1,11 @@
 import type { Guide } from "./guides";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { ancestorTransformAttr, isTextCorner, isTextSide, nodeTransformAttr } from "../core/document";
 import { lineHeightPx, textLayoutLines, textMetricsOrEstimate, wrapsText } from "../core/text-layout";
 import { apply, applyLinear, nodeFrameMatrix } from "../core/transform";
 import { SAFE_AREA_INSET } from "../core/safe-area";
 import type { DesignNode, Frame, TextNode } from "../core/types";
-import { frameInnerSvg } from "../core/svg";
+import { useFrameSvg, type NodeDraft } from "./useFrameSvg";
 import { pathVerticesToD, type PathVertex, type Point } from "./geometry";
 import type { EditingText } from "./App";
 import { RESIZE_HANDLE_IDS, type ResizeHandleId } from "./cursor";
@@ -24,6 +24,8 @@ export interface SelectedItem {
 
 interface Props {
   guides: Guide[];
+  framePreview: Frame;
+  draftNodes: ReadonlyMap<string, NodeDraft> | null;
   frame: Frame;
   documentPath?: string;
   previews: ReadonlyMap<string, string>;
@@ -56,7 +58,9 @@ interface Props {
 
 export function Canvas({
   guides,
-  frame,
+  draftNodes,
+  frame: committed,
+  framePreview: frame,
   documentPath,
   previews,
   selected,
@@ -94,12 +98,7 @@ export function Canvas({
     return () => viewport.removeEventListener("wheel", handleWheel);
   }, []);
 
-  // Pan, zoom, hover, and cursor changes rerender this component; only a new frame needs new SVG.
-  const frameSvg = useMemo(
-    () => ({ __html: frameInnerSvg(frame, { interactive: true, documentPath, previews, imageHrefMode: "browser" }) }),
-    [frame, documentPath, previews],
-  );
-
+  const frameSvg = useFrameSvg(committed, documentPath, previews, draftNodes, frame);
   const editingItem = editingText ? selected.find((item) => item.node.id === editingText.id) : undefined;
   return (
     <div
@@ -139,7 +138,7 @@ export function Canvas({
               height={frame.height}
               viewBox={`0 0 ${frame.width} ${frame.height}`}
               style={{ width: frame.width, height: frame.height, display: "block" }}
-              dangerouslySetInnerHTML={frameSvg}
+              ref={frameSvg}
             />
           </div>
         </div>

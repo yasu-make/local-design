@@ -479,8 +479,11 @@ html[data-editor-cursor] * {
 .frame-surface {
   position: relative;
   box-shadow: var(--shadow-frame);
-  overflow: hidden;
   outline: 1px solid var(--border);
+}
+
+.app:not(.preview) .frame-surface > svg {
+  overflow: visible;
 }
 
 .frame-surface svg {
@@ -1195,6 +1198,7 @@ html:lang(ja) .prop-grid > .field:not(.wide):has(select) {
 }
 
 .app.preview .frame-surface {
+  overflow: hidden;
   box-shadow: none;
   outline: none;
 }

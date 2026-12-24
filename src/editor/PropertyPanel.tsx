@@ -8,7 +8,7 @@ import { ColorRow, PaintField } from "./PaintField";
 import { AdjustField } from "./AdjustField";
 import { EffectsField } from "./EffectsField";
 import { ExportSection } from "./ExportSection";
-import { NumberField, TextField } from "./fields";
+import { ContentField, NumberField, TextField } from "./fields";
 
 export type VectorizePanelOptions = {
   colors: number;
@@ -247,14 +247,7 @@ export function PropertyPanel({
                   </select>
                 </Field>
                 <Field label={COPY.content} htmlFor="prop-content" wide>
-                  <textarea
-                    id="prop-content"
-                    data-testid="prop-content"
-                    data-doc-content
-                    rows={Math.min(6, Math.max(1, node.content.split("\n").length))}
-                    value={node.content}
-                    onChange={(event) => onChange(node.id, { content: event.target.value })}
-                  />
+                  <ContentField key={node.id} value={node.content} onChange={content => onChange(node.id, { content })} />
                 </Field>
               </div>
             </Section>

@@ -329,3 +329,31 @@ describe("dropped documents", () => {
     }
   });
 });
+
+it("requires a valid base stamp and serializes competing saves to the same file", async () => {
+  const dir = await tempDir("ld-stamp-");
+  const file = path.join(dir, "stamp.design.json");
+  const original = emptyDoc("Original");
+  await saveDocumentFile(file, original);
+  const api = await listenApi(dir);
+  const url = api.url + "/api/document";
+  const put = (baseStamp: unknown, name: string) => apiFetch(url, api.token, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: file, baseStamp, document: { ...original, name } }),
+  });
+  try {
+    for (const bad of [undefined, "", null, false, "bad", 123]) expect((await put(bad, "Invalid")).status).toBe(400);
+    expect((await put("0".repeat(64), "Stale")).status).toBe(409);
+    expect((await loadDocumentFile(file)).name).toBe("Original");
+    const response = await apiFetch(url + "?file=" + encodeURIComponent(file), api.token);
+    const { stamp } = await response.json() as { stamp: string };
+    const saves = await Promise.all([put(stamp, "First"), put(stamp, "Second")]);
+    expect(saves.map(res => res.status).sort()).toEqual([200, 409]);
+    const saved = await saves.find(res => res.ok)!.json() as { stamp: string };
+    expect(await saves.find(res => !res.ok)!.json()).toMatchObject({ stamp: saved.stamp });
+    expect((await loadDocumentFile(file)).name).toBe(saves[0].ok ? "First" : "Second");
+  } finally {
+    await api.close();
+  }
+});
