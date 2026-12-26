@@ -13,6 +13,17 @@ export class DocumentHistory {
     this.current = cloneDocument(initial);
   }
 
+  snapshot() {
+    return structuredClone({ past: this.past, current: this.current, future: this.future });
+  }
+
+  static restore(snapshot: ReturnType<DocumentHistory["snapshot"]>): DocumentHistory {
+    const history = new DocumentHistory(snapshot.current);
+    history.past = structuredClone(snapshot.past);
+    history.future = structuredClone(snapshot.future);
+    return history;
+  }
+
   get document(): DesignDocument {
     return cloneDocument(this.current);
   }

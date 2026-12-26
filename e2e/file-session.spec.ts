@@ -94,6 +94,7 @@ test("new, open, recent, SSE after switch, and add frame", async ({ page }) => {
   await page.getByTestId("template-blank").click();
   await expect(page.getByTestId("frame-surface")).toBeVisible();
   await expect(page.getByTestId("file-name")).toHaveText("blank.design.json");
+  await expect(page.getByRole("tab")).toHaveCount(1);
   await expect(page.getByTestId("file-name")).toHaveAttribute("title", fileA);
   await expect(page.locator('[data-testid="layer-panel"] .layer')).toHaveCount(0);
   expect(newRequests).toEqual([{ template: "blank" }]);
@@ -106,6 +107,7 @@ test("new, open, recent, SSE after switch, and add frame", async ({ page }) => {
 
   await page.getByTestId("open-button").click();
   await expect(page.getByTestId("file-name")).toHaveText("other.design.json");
+  await expect(page.getByRole("tab")).toHaveCount(2);
   await expect.poll(() => new URL(page.url()).searchParams.get("file")).toBe(fileB);
   await expect(page.locator('[data-testid="layer-panel"] input[value="Marker"]')).toBeVisible();
 
@@ -137,6 +139,8 @@ test("new, open, recent, SSE after switch, and add frame", async ({ page }) => {
   await expect.poll(() => new URL(page.url()).searchParams.get("file")).toBe(fileA);
   await expect(page.locator("[data-testid^='layer-rect_']")).toHaveCount(1);
 
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await expect(page.getByTestId("undo-button")).toBeEnabled();
   await page.getByTestId("add-frame").click();
   await expect(page.getByTestId("frame-switcher")).toContainText("Frame 2");
   await page.getByTestId("frame-switcher").click();

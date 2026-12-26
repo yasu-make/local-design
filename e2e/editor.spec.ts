@@ -111,7 +111,7 @@ test("start screen Open loads a document", async ({ page }) => {
     }),
   );
   await page.goto("/");
-  await page.getByRole("button", { name: "Open" }).click();
+  await page.getByRole("button", { name: "Open", exact: true }).click();
   await expect(page.getByTestId("frame-surface")).toBeVisible();
   await expect(page.getByTestId("file-name")).toHaveText("editor.design.json");
 });

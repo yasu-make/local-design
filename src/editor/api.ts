@@ -1,5 +1,6 @@
 import { API_TOKEN_HEADER, API_TOKEN_QUERY, OUTSIDE_WORKSPACE_ERROR } from "../constants";
 import { z } from "zod";
+import { syncStyle } from "../core/style";
 import { documentSchema, documentStampSchema, textMetricsSchema } from "../core/schema";
 import type { DesignDocument, DesignWarning } from "../core/types";
 import { editorToken } from "../core/image-href";
@@ -104,15 +105,21 @@ declare global {
   }
 }
 
-export async function openDroppedDocument(file: File): Promise<OpenedDocument> {
-  if (window.openDroppedDesign) return readDocument(await window.openDroppedDesign(file));
+// Browsers hide the absolute path. Compare the name and normalized document stamp before importing.
+export async function openDroppedDocument(file: File, existing: (key: string) => boolean) {
+  if (window.openDroppedDesign) return { opened: readDocument(await window.openDroppedDesign(file)) };
+  const document = documentSchema.parse(JSON.parse(await file.text()));
+  const bytes = new TextEncoder().encode(JSON.stringify(syncStyle(document)));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const key = file.name + ":" + Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+  if (existing(key)) return;
   const res = await fetch("/api/document/import", {
     method: "POST",
     headers: apiHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ document: JSON.parse(await file.text()) }),
+    body: JSON.stringify({ document }),
   });
   if (!res.ok) throw new Error(COPY.loadFailed);
-  return readDocument(await res.json());
+  return { opened: readDocument(await res.json()), key };
 }
 
 export class DiskConflict extends Error {
@@ -295,22 +302,36 @@ export async function previewVectorizeViaApi(payload: VectorizeApiOptions): Prom
   return res.json();
 }
 
-export function watchDocument(file: string, onChange: () => void, onConnection: (connected: boolean) => void): () => void {
+// Share one connection across the window. Individual streams exhaust HTTP/1 connection slots.
+const subscriptions = new Map<string, { change: () => void; connection: (connected: boolean) => void }>();
+let source: EventSource | undefined;
+function reconnect() {
+  source?.close();
+  if (!subscriptions.size) return;
   const params = new URLSearchParams();
-  params.set("file", file);
+  for (const file of subscriptions.keys()) params.append("file", file);
   params.set(API_TOKEN_QUERY, apiToken());
-  const source = new EventSource(`/api/events?${params.toString()}`);
-  source.onerror = () => onConnection(false);
-  source.onmessage = (event) => {
+  source = new EventSource(`/api/events?${params.toString()}`);
+  source.onerror = () => subscriptions.forEach(sub => sub.connection(false));
+  source.onmessage = event => {
     try {
-      const data = JSON.parse(event.data) as { type: string };
-      if (data.type === "ready") onConnection(true);
-      if (data.type === "changed" || data.type === "ready") onChange();
+      const data = JSON.parse(event.data) as { type: string; path: string };
+      const sub = subscriptions.get(data.path);
+      if (data.type === "ready") sub?.connection(true);
+      if (data.type === "changed" || data.type === "ready") sub?.change();
     } catch {
       /* ignore malformed events */
     }
   };
-  return () => source.close();
+}
+
+export function watchDocument(file: string, change: () => void, connection: (connected: boolean) => void): () => void {
+  subscriptions.set(file, { change, connection });
+  reconnect();
+  return () => {
+    subscriptions.delete(file);
+    reconnect();
+  };
 }
 
 export function fileFromLocation(): string | null {
@@ -318,9 +339,11 @@ export function fileFromLocation(): string | null {
   return params.get("file");
 }
 
-export function setFileInLocation(file: string): void {
+export function setFileInLocation(file: string | null): void {
   const url = new URL(window.location.href);
-  url.searchParams.set("file", file);
+  url.searchParams.delete("handoff");
+  if (file) url.searchParams.set("file", file);
+  else url.searchParams.delete("file");
   window.history.replaceState({}, "", url);
 }
 

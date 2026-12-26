@@ -456,33 +456,36 @@ function createApiRouter(config: LocalServerConfig): express.Router {
 
   router.get("/events", (req, res) => {
     try {
-      const filePath = requireDocumentPath(req.query.file ?? req.query.path, config);
+      const files = req.query.file ?? req.query.path;
+      const paths = new Set((Array.isArray(files) ? files : [files]).map(file => requireDocumentPath(file, config)));
       res.setHeader("Content-Type", "text/event-stream");
       res.setHeader("Cache-Control", "no-cache");
       res.setHeader("Connection", "keep-alive");
       res.flushHeaders();
 
-      let timer: NodeJS.Timeout | undefined;
-      const dir = path.dirname(filePath);
-      const base = path.basename(filePath);
-      const watcher: FSWatcher = watch(dir, {
-        ignoreInitial: true, depth: 0,
-        ignored: candidate => path.resolve(candidate) !== dir && path.resolve(candidate) !== filePath,
-      });
-      watcher.on("error", () => res.end());
-      const emit = () => {
-        res.write(`data: ${JSON.stringify({ type: "changed", path: filePath, at: Date.now() })}\n\n`);
-      };
-      watcher.once("ready", () => res.write(`data: ${JSON.stringify({ type: "ready", path: filePath })}\n\n`));
-      watcher.on("all", (_event, changed) => {
-        if (!changed || path.basename(changed) !== base) return;
-        clearTimeout(timer);
-        timer = setTimeout(emit, DEFAULTS.watchDebounceMs);
-      });
-      req.on("close", () => {
-        clearTimeout(timer);
-        void watcher.close();
-      });
+      for (const filePath of paths) {
+        let timer: NodeJS.Timeout | undefined;
+        const dir = path.dirname(filePath);
+        const base = path.basename(filePath);
+        const watcher: FSWatcher = watch(dir, {
+          ignoreInitial: true, depth: 0,
+          ignored: candidate => path.resolve(candidate) !== dir && path.resolve(candidate) !== filePath,
+        });
+        watcher.on("error", () => res.end());
+        const emit = () => {
+          res.write(`data: ${JSON.stringify({ type: "changed", path: filePath, at: Date.now() })}\n\n`);
+        };
+        watcher.once("ready", () => res.write(`data: ${JSON.stringify({ type: "ready", path: filePath })}\n\n`));
+        watcher.on("all", (_event, changed) => {
+          if (!changed || path.basename(changed) !== base) return;
+          clearTimeout(timer);
+          timer = setTimeout(emit, DEFAULTS.watchDebounceMs);
+        });
+        req.on("close", () => {
+          clearTimeout(timer);
+          void watcher.close();
+        });
+      }
     } catch (error) {
       sendError(res, error);
     }

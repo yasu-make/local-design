@@ -4,7 +4,8 @@ import { changedLayers, type Change } from "./changes";
 import { ShareSelection } from "./ShareSelection";
 import { snapMove, snapTargets, type Guide } from "./guides";
 import { StartScreen } from "./StartScreen";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import type { EditorProps } from "./Tabs";
+import { useImperativeHandle, useLayoutEffect, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { mimeForImageKind, sniffImageKind } from "../core/image-kind";
 import { DEFAULTS, FILE_EXTENSION } from "../constants";
@@ -55,15 +56,11 @@ import {
   documentDialog,
   fetchDocument,
   openDroppedDocument,
-  fetchRecentFiles,
-  fileFromLocation,
   previewVectorizeViaApi,
   putDocument,
-  setFileInLocation,
   vectorizeViaApi,
   watchDocument,
   type OpenedDocument,
-  type RecentFile,
 } from "./api";
 import { Canvas, type SelectedItem } from "./Canvas";
 import { ContextMenu, isEditableField, resolveContextMenuEvent } from "./ContextMenu";
@@ -230,24 +227,27 @@ interface PropertyDraft {
   redraw?: NodeDraft["redraw"];
 }
 
-export function App() {
+export function App({ ref, host, active, frozen, initialPath, opened, restored, dropKey, clipboard,
+  recent, setRecent, report, open, focusExisting }: EditorProps) {
   const preview = new URLSearchParams(window.location.search).get("preview") === "1";
   const [previews, setPreviews] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [previewSession, setPreviewSession] = useState(0);
-  const [filePath, setFilePath] = useState<string | null>(fileFromLocation());
-  const [history, setHistory] = useState<DocumentHistory | null>(null);
-  const [doc, setDoc] = useState<DesignDocument | null>(null);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
+  const [filePath, setFilePath] = useState<string | null>(initialPath);
+  const [history, setHistory] = useState<DocumentHistory | null>(() =>
+    restored ? DocumentHistory.restore(restored.history) : opened ? new DocumentHistory(opened.document) : null);
+  const [doc, setDoc] = useState<DesignDocument | null>(() => history?.document ?? null);
+  const [selectedIds, setSelectedIds] = useState<string[]>(restored?.selectedIds ?? []);
+  const [selectedFrameId, setSelectedFrameId] = useState<string | null>(() =>
+    restored ? restored.selectedFrameId : doc ? listFrames(doc)[0]?.frame.id ?? null : null);
   const [tool, setTool] = useState<Tool>("select");
-  const [view, setView] = useState({ zoom: 1, pan: { x: 80, y: 80 } });
+  const [view, setView] = useState(restored?.view ?? { zoom: 1, pan: { x: 80, y: 80 } });
   const { zoom, pan } = view;
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(restored?.dirty ?? false);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState<string>(COPY.ready);
+  const [status, setStatus] = useState<string>(dropKey ? COPY.openedCopy : history ? COPY.loaded : COPY.ready);
   const [exportOpen, setExportOpen] = useState(false);
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const [safeAreaChoice, setSafeAreaChoice] = useState<boolean | null>(null);
@@ -272,12 +272,11 @@ export function App() {
     editingTextRef.current = next;
     setEditingTextState(next);
   }, []);
-  const [conflict, setConflict] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<string | null>(restored?.conflict ?? null);
   const conflictRef = useRef(conflict);
   conflictRef.current = conflict;
   const [snapping, setSnapping] = useState(true);
   const [home, setHome] = useState(false);
-  const [recent, setRecent] = useState<RecentFile[]>([]);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -289,7 +288,7 @@ export function App() {
   const interaction = useRef<Interaction | null>(null);
   const fitted = useRef<{ minX: number; minY: number; maxX: number; maxY: number } | null>(null);
   const frameEl = useRef<HTMLDivElement | null>(null);
-  const diskStamp = useRef("");
+  const diskStamp = useRef(restored?.stamp ?? opened?.stamp ?? "");
   const skipWatch = useRef(false);
   const [connected, setConnected] = useState(false);
   const [changes, setChanges] = useState<Change[]>([]);
@@ -302,8 +301,6 @@ export function App() {
   const selectedRef = useRef<string[]>([]);
   const selectedFrameIdRef = useRef<string | null>(null);
   const pathRef = useRef<PathVertex[]>([]);
-  /** Cmd+C copies, kept in the app (not the system clipboard); `pastes` adds up the paste offset. */
-  const clipboard = useRef<{ nodes: DesignNode[]; pastes: number } | null>(null);
   const [, setTick] = useState(0);
   docRef.current = doc;
   historyRef.current = history;
@@ -319,7 +316,7 @@ export function App() {
     : null;
   const frames = doc ? listFrames(doc).map((item) => item.frame) : [];
   const warnings = useFrameWarnings(filePath, frame?.id ?? null, doc, dirty);
-  useDocumentFonts(filePath);
+  useDocumentFonts(active ? filePath : null);
   const fontFamilies = useFontFamilies(filePath);
   const usedFonts = useMemo(() => doc
     ? listFrames(doc).flatMap(({ frame }) => collectTextNodes(frame.children)).map(node => node.fontFamily)
@@ -431,7 +428,6 @@ export function App() {
     setPreviewSession(value => value + 1);
     setPreviews(new Map());
     setFilePath(result.path);
-    setFileInLocation(result.path);
     setSelectedIds([]);
     setPathVertices([]);
     setEditingText(null);
@@ -445,12 +441,12 @@ export function App() {
     fitted.current = null;
     setView({ zoom: 1, pan: { x: 80, y: 80 } });
     if (result.recent) setRecent(result.recent);
-  }, [setEditingText]);
+  }, [setEditingText, setRecent]);
 
-  // File dialogs, drops and reloads may finish after a new edit or another open.
+  // A disk reload may finish after a new edit.
   const canReplaceDocument = useCallback((before: DesignDocument | null) =>
     docRef.current === before && !skipWatch.current && !interaction.current && !scrubbing.current &&
-    !editingTextRef.current && !document.querySelector("[data-draft=true]"), []);
+    !editingTextRef.current && !host.querySelector("[data-draft=true]"), [host]);
 
   const reload = async (path: string) => {
     const before = docRef.current;
@@ -459,24 +455,21 @@ export function App() {
   };
 
   useEffect(() => {
-    void fetchRecentFiles()
-      .then(setRecent)
-      .catch(() => undefined);
-  }, []);
-
-  useEffect(() => {
     if (!filePath || history) return;
     let cancelled = false;
     void fetchDocument(filePath).then(result => {
       if (!cancelled) applyOpened(result);
     }).catch((err: Error) => {
-      if (!cancelled) setError(err.message);
+      if (!cancelled) {
+        setError(err.message);
+        setFilePath(null);
+      }
     });
     return () => { cancelled = true; };
   }, [filePath, history, applyOpened]);
 
   useEffect(() => {
-    if (!filePath || !history) return;
+    if (!filePath || !history || frozen) return;
     setConnected(false);
     let version = 0;
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -499,7 +492,7 @@ export function App() {
         const current = docRef.current;
         if (!current || result.stamp === previous) return;
         if (conflictRef.current) return;
-        if (dirtyRef.current || editingTextRef.current || document.querySelector("[data-draft=true]")) {
+        if (dirtyRef.current || editingTextRef.current || host.querySelector("[data-draft=true]")) {
           conflictRef.current = result.stamp;
           setConflict(result.stamp);
           return;
@@ -521,7 +514,7 @@ export function App() {
     };
     const close = watchDocument(filePath, refresh, setConnected);
     return () => { version++; clearTimeout(retry); close(); };
-  }, [filePath, history]);
+  }, [filePath, history, host, frozen]);
 
   /** `overwrite`: write over a file that changed on disk ("Keep mine"); otherwise a conflict blocks the save. */
   const save = useCallback(
@@ -565,20 +558,11 @@ export function App() {
     [doc, filePath],
   );
 
-  /** Before leaving this file: save what is pending, or during a conflict ask before dropping it. */
-  const flushPending = useCallback(async (): Promise<boolean> => {
-    if (skipWatch.current || interaction.current || scrubbing.current) return false;
-    if (conflict) return window.confirm(COPY.conflictLeaveConfirm);
-    if (!filePath || !doc || !dirty) return true;
-    return save(doc);
-  }, [conflict, dirty, doc, filePath, save]);
-
   const closeTemplatePicker = useCallback(() => setTemplatePickerOpen(false), []);
 
   const runDocumentDialog = useCallback(
     async (action: "open" | { template: string } | { recent: string }) => {
-      if (!(await flushPending())) return;
-      const previous = docRef.current;
+      if (typeof action === "object" && "recent" in action && focusExisting(action.recent)) return;
       try {
         const result =
           action === "open"
@@ -591,23 +575,22 @@ export function App() {
           setError(COPY.needFileDialog);
           return;
         }
-        if (!canReplaceDocument(previous)) return setError(COPY.loadFailed);
-        applyOpened(result);
+        open(result);
       } catch (err) {
         setError(err instanceof Error ? err.message : COPY.loadFailed);
       }
     },
-    [applyOpened, canReplaceDocument, filePath, flushPending],
+    [filePath, focusExisting, open],
   );
 
   useEffect(() => {
-    if (!dirty || !doc || conflict || saving) return;
+    if (frozen || !dirty || !doc || conflict || saving) return;
     let timer: ReturnType<typeof setTimeout>;
     const tick = () => {
       const active = document.activeElement;
       // A drag on the canvas or a number label shows a preview that is not an edit yet.
       const dragging = interaction.current !== null || scrubbing.current !== null;
-      if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || dragging) {
+      if ((host.contains(active) && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) || dragging) {
         timer = setTimeout(tick, DEFAULTS.autosaveMs);
         return;
       }
@@ -615,20 +598,17 @@ export function App() {
     };
     timer = setTimeout(tick, DEFAULTS.autosaveMs);
     return () => clearTimeout(timer);
-  }, [dirty, doc, save, conflict, saving]);
+  }, [dirty, doc, save, conflict, saving, host, frozen]);
 
   // Autosave waits while a field has focus, and a closed tab loses what it has not saved.
-  const unsaved = dirty || editingText !== null || !!scrubDraft || saving;
+  const unsaved = dirty || editingText !== null || !!scrubDraft || saving || pathVertices.length > 0;
   useEffect(() => {
+    if (!active) return;
     const name = filePath?.split(/[/\\]/).pop();
     document.title = name && !home ? `${unsaved ? "• " : ""}${name} — Local Design` : "Local Design";
-  }, [filePath, home, unsaved]);
-  useEffect(() => {
-    if (!unsaved) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [unsaved]);
+  }, [active, filePath, home, unsaved]);
+  const updateTab = useEffectEvent(() => report({ path: filePath, conflict: !!conflict, unsaved }));
+  useLayoutEffect(() => { updateTab(); }, [filePath, conflict, unsaved]);
 
   const commit = (next: DesignDocument) => {
     // Handlers that run after a commit in the same event (pointerdown after a text commit) read the new document.
@@ -638,19 +618,22 @@ export function App() {
     setDirty(true);
   };
 
+  const finishScrub = useRef<((keep: boolean) => void) | null>(null);
   const beginScrub = () => {
     const pending: PropertyDraft = {};
     const base = docRef.current;
     scrubbing.current = pending;
-    return (keep: boolean) => {
+    finishScrub.current = (keep: boolean) => {
       if (scrubbing.current !== pending) return;
       scrubbing.current = null;
+      finishScrub.current = null;
       setTick(value => value + 1);
       if (!keep || !base || base !== docRef.current) return;
       const { nodes, frame: patch } = pending;
       if (nodes?.size) commitOrReport(() => commitNodeEdits(base, nodes));
       else if (patch && frame) commitOrReport(() => updateFrame(base, frame.id, patch));
     };
+    return finishScrub.current;
   };
 
   const changeProperties = (ids: string[], patch: Record<string, unknown>) => {
@@ -944,10 +927,11 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (!active) return;
     const refit = () => { if (fitted.current) fitBox(fitted.current); };
     window.addEventListener("resize", refit);
     return () => window.removeEventListener("resize", refit);
-  }, [fitBox]);
+  }, [active, fitBox]);
 
   const fitFrame = useCallback(
     (target: Frame) => fitBox({ minX: 0, minY: 0, maxX: target.width, maxY: target.height }),
@@ -963,7 +947,9 @@ export function App() {
   }, [fitBox]);
 
   const applyToolShortcut = useCallback((event: KeyboardEvent) => {
-    if (document.querySelector(".modal-backdrop") || isEditableField(event.target)) return;
+    if (document.querySelector(".modal-backdrop")) return;
+    const fileShortcut = (event.metaKey || event.ctrlKey) && ["n", "o"].includes(event.key.toLowerCase());
+    if (!fileShortcut && isEditableField(event.target)) return;
     if (scrubbing.current || interaction.current) {
       if (event.key === "Escape" && interaction.current) endInteraction();
       if (event.metaKey || event.ctrlKey) event.preventDefault();
@@ -978,7 +964,7 @@ export function App() {
       ? ((selectedFrameIdRef.current ? findFrame(current, selectedFrameIdRef.current) : undefined) ?? firstFrame(current))
       : undefined;
     if (home && event.key === "Escape") setHome(false);
-    if ((home || !current) && !(meta && ["o", "n"].includes(event.key.toLowerCase()))) return;
+    if ((home || !current) && !fileShortcut) return;
     if (meta && event.key.toLowerCase() === "s") {
       event.preventDefault();
       void save();
@@ -1111,9 +1097,10 @@ export function App() {
     const map: Record<string, Tool> = { v: "select", r: "rect", o: "ellipse", l: "line", p: "path", t: "text" };
     const nextTool = map[event.key.toLowerCase()];
     if (nextTool && !meta) setTool(nextTool);
-  }, [endInteraction, home, fitFrame, fitSelection, runDocumentDialog, save, zoomIn, zoomOut, zoomReset]);
+  }, [clipboard, endInteraction, home, fitFrame, fitSelection, runDocumentDialog, save, zoomIn, zoomOut, zoomReset]);
 
   useEffect(() => {
+    if (!active) return;
     const up = (event: KeyboardEvent) => {
       if (event.key === " ") setSpaceDown(false);
     };
@@ -1123,7 +1110,7 @@ export function App() {
       window.removeEventListener("keydown", applyToolShortcut);
       window.removeEventListener("keyup", up);
     };
-  }, [applyToolShortcut]);
+  }, [active, applyToolShortcut]);
 
   const pointFromEvent = (event: { clientX: number; clientY: number }): Point | null => {
     if (!frameEl.current) return null;
@@ -1345,9 +1332,13 @@ export function App() {
 
   const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!event.isPrimary) return;
+    syncHover(event.target);
+    finishInteraction(event.shiftKey);
+  };
+
+  const finishInteraction = (shiftKey: boolean) => {
     const current = interaction.current;
     endInteraction();
-    syncHover(event.target);
     if (!doc || !current) return;
     if (current.type === "draw") {
       const box = boxFromPoints(current.start, current.current);
@@ -1384,7 +1375,7 @@ export function App() {
           })
         : [];
       // Shift at the press or the release adds to the selection.
-      const additive = current.additive || event.shiftKey;
+      const additive = current.additive || shiftKey;
       setSelectedIds((prev) => (additive ? [...prev, ...hits.filter((id) => !prev.includes(id))] : hits));
       return;
     }
@@ -1430,9 +1421,12 @@ export function App() {
   const marquee =
     interaction.current?.type === "marquee" ? boxFromPoints(interaction.current.start, interaction.current.current) : null;
 
+  const pendingImages = useRef(0);
   const insertImages = async (files: File[], point: Point) => {
     if (!frame || !doc) return;
+    pendingImages.current++;
     const results = await Promise.allSettled(files.map(fileToDataUrl));
+    pendingImages.current--;
     const sources = results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
     if (results.length !== sources.length) setError(COPY.imageLoadFailed);
     if (!sources.length || historyRef.current !== history || selectedFrameIdRef.current !== frame.id) return;
@@ -1457,17 +1451,9 @@ export function App() {
     if (preview || document.querySelector(".modal-backdrop")) return;
     setError(null);
     if (files.length === 1 && files[0].name.endsWith(FILE_EXTENSION)) {
-      if (skipWatch.current) return setError(COPY.dropRetry);
-      if (!(await flushPending())) return;
-      const previous = docRef.current;
       try {
-        const result = await openDroppedDocument(files[0]);
-        if (!canReplaceDocument(previous)) {
-          setError(COPY.dropRetry);
-          return;
-        }
-        applyOpened(result);
-        if (!window.openDroppedDesign) setStatus(COPY.openedCopy);
+        const result = await openDroppedDocument(files[0], key => focusExisting(null, key));
+        if (result) open(result.opened, result.key);
       } catch {
         setError(COPY.loadFailed);
       }
@@ -1481,6 +1467,7 @@ export function App() {
   });
 
   useEffect(() => {
+    if (!active) return;
     function handle(event: DragEvent) {
       if (!event.dataTransfer?.types.includes("Files")) return;
       event.preventDefault();
@@ -1497,7 +1484,7 @@ export function App() {
       window.removeEventListener("dragover", handle);
       window.removeEventListener("drop", handle);
     };
-  }, []);
+  }, [active]);
 
   const locate = (id: string, frameId = frame?.id) => {
     if (!doc) return;
@@ -1510,7 +1497,35 @@ export function App() {
   };
   const change = changes[changeIndex];
   const measurement = draftBox ?? (activeInteraction && selectedItems.length ? selectionBounds(selectedItems) : null);
-  const templatePicker = templatePickerOpen ? (
+  useImperativeHandle(ref, () => ({
+    resume: () => setHome(false),
+    get stamp() { return diskStamp.current; },
+    get busy() { return saving || vectorizing || !!pendingImages.current; },
+    unsaved,
+    conflict: !!conflict,
+    finish(detach) {
+      commitTextEdit();
+      if (scrubbing.current) finishScrub.current?.(true);
+      if (interaction.current) finishInteraction(false);
+      if (detach && doc && frame && pathVertices.length >= 2) {
+        const built = buildPath(doc, pathVertices, frame.id);
+        commit(built.document);
+        setSelectedIds(built.nodes.map(node => node.id));
+        setPathVertices([]);
+        setTool("select");
+      }
+      setSpaceDown(false);
+      setContextMenu(null);
+    },
+    snapshot() {
+      if (!filePath) return { filePath: null };
+      if (!history || skipWatch.current || vectorizing || pendingImages.current || pathVertices.length) return null;
+      return { filePath, history: history.snapshot(), stamp: diskStamp.current, dirty, conflict,
+        selectedIds, selectedFrameId, view, dropKey };
+    },
+  }));
+
+  const templatePicker = active && templatePickerOpen ? (
     <TemplatePicker
       onChoose={(template) => {
         setTemplatePickerOpen(false);
@@ -1760,7 +1775,7 @@ export function App() {
                       const next = await fetchDocument(filePath, true);
                       if (historyRef.current !== history) return;
                       if (docRef.current !== doc || interaction.current || scrubbing.current || editingTextRef.current ||
-                          document.querySelector("[data-draft=true]")) throw new DiskConflict(next.stamp);
+                          host.querySelector("[data-draft=true]")) throw new DiskConflict(next.stamp);
                       history.commit(next.document);
                       setDoc(next.document);
                       setDirty(true);
@@ -1853,7 +1868,7 @@ export function App() {
             </div>
           </footer>
         )}
-        {exportOpen && frame ? (
+        {active && exportOpen && frame ? (
           <ExportDialog
             filePath={filePath}
             frame={frame}
@@ -1874,7 +1889,7 @@ export function App() {
           />
         ) : null}
         {templatePicker}
-        {contextMenu && !preview ? (
+        {active && contextMenu && !preview ? (
           <ContextMenu
             x={contextMenu.x}
             y={contextMenu.y}

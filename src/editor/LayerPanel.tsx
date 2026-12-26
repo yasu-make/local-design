@@ -203,6 +203,7 @@ export function LayerPanel({
   function closeSearch() { setQuery(""); setSearching(false); }
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
+      if (!tree.current?.isConnected) return;
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "f" || document.querySelector(".modal-backdrop")) return;
       event.preventDefault();
       setSearching(true);

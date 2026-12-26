@@ -62,7 +62,7 @@ test("browser opens independent copies from home and canvas", async ({ page }) =
   await expect(page.locator(".frame-surface image")).toHaveCount(1);
   await drop(page, [{ ...file, content: JSON.stringify(createEmptyDocument("Two")) }]);
   await expect.poll(() => new URL(page.url()).searchParams.get("file")).not.toBe(copy);
-  expect(firstFrame(await loadDocumentFile(copy)).children).toMatchObject([{ type: "image" }]);
+  await expect.poll(async () => firstFrame(await loadDocumentFile(copy)).children).toMatchObject([{ type: "image" }]);
 });
 
 test("large frame mounts nearby controls and scrolls to a search result", async ({ page }) => {
@@ -250,7 +250,7 @@ test("large off-frame image edits preview without replacing the SVG or cloning t
   }, url)).toBe(false);
 });
 
-test("embedded URLs are shared, then revoked on replacement, document switch and unmount", async ({ page }) => {
+test("embedded URLs are shared, then revoked on replacement and unmount, retained across tabs", async ({ page }) => {
   const file = await tempFile("embedded.design.json");
   const seeded = addNodes(createEmptyDocument("Embedded"), [0, 60].map(x => ({
     type: "image" as const, src: TINY_RED_PNG, x, y: 10, width: 50, height: 50,
@@ -277,9 +277,14 @@ test("embedded URLs are shared, then revoked on replacement, document switch and
   const second = (await images.first().getAttribute("href"))!;
   expect(second).toMatch(/^blob:/);
   await drop(page, [{ name: "new.design.json", content: JSON.stringify(seeded.document) }]);
-  await expect.poll(() => revoked.jsonValue()).toContain(second);
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  expect(await revoked.jsonValue()).not.toContain(second);
   const third = (await images.first().getAttribute("href"))!;
   expect(third).toMatch(/^blob:/);
   await page.getByTestId("home-button").click();
   await expect.poll(() => revoked.jsonValue()).toContain(third);
+  await page.getByRole("tab").first().click();
+  await expect(images.first()).toHaveAttribute("href", second);
+  await page.keyboard.press("Control+w");
+  await expect.poll(() => revoked.jsonValue()).toContain(second);
 });

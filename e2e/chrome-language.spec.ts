@@ -48,7 +48,7 @@ async function saveDoc(name: string) {
 
 test("start screen chrome has no Japanese", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Open" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open", exact: true })).toBeVisible();
   expect(await japaneseInChrome(page)).toEqual([]);
 });
 

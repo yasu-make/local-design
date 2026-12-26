@@ -177,7 +177,7 @@ function useDismiss(open: boolean, root: React.RefObject<HTMLElement | null>, cl
       if (root.current && !root.current.contains(event.target as Node)) close();
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (!root.current?.isConnected || event.key !== "Escape") return;
       event.stopImmediatePropagation();
       close();
     };

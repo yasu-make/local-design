@@ -1,6 +1,13 @@
 import { ja } from "./copy-ja";
 
 const en = {
+  startTab: "Start",
+  addTab: "New Tab",
+  closeTab: "Close Tab",
+  detachTab: "Open in New Window",
+  discardTab: "Discard unsaved changes?",
+  popupBlocked: "Allow pop-ups and try again.",
+  detachFailed: "Could not move the tab. Try again.",
   changes: { Added: "Added", Updated: "Updated", Removed: "Removed" },
   template: (_id: string, label: string) => label,
   vectorStats: (paths: number, chars: number) => `${paths} paths · ${chars} chars`,
@@ -36,7 +43,7 @@ const en = {
   reloadedExternal: "Reloaded from disk",
   conflict: "File changed on disk.",
   conflictSaveBlocked: "File changed on disk. Choose Keep mine or Reload.",
-  conflictLeaveConfirm: "The file changed on disk and your changes are not saved. Open another file and lose them?",
+  conflictLeaveConfirm: "The file changed on disk and your changes are not saved. Discard your changes and close this tab?",
   keepMine: "Keep mine",
   keepMineHint: "Save your version over the file on disk",
   reload: "Reload",
@@ -79,7 +86,7 @@ const en = {
   remoteShown: "Preview loaded",
   remoteUnsupported: "Only HTTPS images without credentials can be previewed.",
   remoteFailed: "Preview unavailable. Use a local image instead.",
-  dropRetry: "Could not open the document. Drop it again.",
+  tabBusy: "Tab is busy. Try again shortly.",
   unsupportedFile: "Unsupported file",
   openedCopy: "Opened a copy",
   imageLoadFailed: "Failed to load image",
