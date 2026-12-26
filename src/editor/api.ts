@@ -1,5 +1,6 @@
 import { API_TOKEN_HEADER, API_TOKEN_QUERY, OUTSIDE_WORKSPACE_ERROR } from "../constants";
 import { z } from "zod";
+import { validFilePath } from "../core/handoff";
 import { syncStyle } from "../core/style";
 import { documentSchema, documentStampSchema, textMetricsSchema } from "../core/schema";
 import type { DesignDocument, DesignWarning } from "../core/types";
@@ -54,6 +55,7 @@ function readDocument(body: unknown): OpenedDocument {
 }
 
 export async function fetchDocument(file: string, watch = false): Promise<OpenedDocument> {
+  if (!validFilePath(file)) throw new Error(COPY.cantOpen);
   const res = await fetch(`/api/document?file=${encodeURIComponent(file)}${watch ? "&watch=1" : ""}`, { headers: apiHeaders() });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(openError(res.status, body?.error));
@@ -307,6 +309,7 @@ const subscriptions = new Map<string, { change: () => void; connection: (connect
 let source: EventSource | undefined;
 function reconnect() {
   source?.close();
+  source = undefined;
   if (!subscriptions.size) return;
   const params = new URLSearchParams();
   for (const file of subscriptions.keys()) params.append("file", file);
@@ -326,22 +329,18 @@ function reconnect() {
 }
 
 export function watchDocument(file: string, change: () => void, connection: (connected: boolean) => void): () => void {
-  subscriptions.set(file, { change, connection });
+  const subscription = { change, connection };
+  subscriptions.set(file, subscription);
   reconnect();
   return () => {
+    if (subscriptions.get(file) !== subscription) return;
     subscriptions.delete(file);
     reconnect();
   };
 }
 
-export function fileFromLocation(): string | null {
-  const params = new URLSearchParams(window.location.search);
-  return params.get("file");
-}
-
 export function setFileInLocation(file: string | null): void {
   const url = new URL(window.location.href);
-  url.searchParams.delete("handoff");
   if (file) url.searchParams.set("file", file);
   else url.searchParams.delete("file");
   window.history.replaceState({}, "", url);

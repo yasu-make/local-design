@@ -1,3 +1,4 @@
+import { ActiveEditor } from "./activeEditor";
 import {
   Search,
   X,
@@ -19,7 +20,7 @@ import {
   Type,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { DesignNode, Frame } from "../core/types";
 import { COPY } from "./copy";
 import { TextField } from "./fields";
@@ -76,12 +77,12 @@ interface Props extends LayerHandlers {
  * Drag a layer row up or down among its siblings. Moving into or out of a group is not offered (仮), and a
  * locked row is neither dragged nor dropped next to. Escape and pointercancel drop the drag.
  */
-function useLayerDrag(onMove: (id: string, index: number) => void) {
+function useLayerDrag(enabled: boolean, onMove: (id: string, index: number) => void) {
   const [drop, setDrop] = useState<LayerDrop | null>(null);
   const latestMove = useRef(onMove);
   latestMove.current = onMove;
   const cleanup = useRef<(() => void) | null>(null);
-  useEffect(() => () => cleanup.current?.(), []);
+  useEffect(() => () => cleanup.current?.(), [enabled]);
 
   /** `siblings`: the dragged node's parent's children, back to front; only their rows take the drop. */
   const onRowPointerDown: RowPointerDown = (event, node, siblings) => {
@@ -200,10 +201,11 @@ export function LayerPanel({
   if (focused) mounted.add(focused);
   const hide = picked.some(node => node.visible);
   const lock = picked.some(node => !node.locked);
+  const active = useContext(ActiveEditor);
   function closeSearch() { setQuery(""); setSearching(false); }
   useEffect(() => {
+    if (!active) return;
     const key = (event: KeyboardEvent) => {
-      if (!tree.current?.isConnected) return;
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "f" || document.querySelector(".modal-backdrop")) return;
       event.preventDefault();
       setSearching(true);
@@ -211,7 +213,7 @@ export function LayerPanel({
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, []);
+  }, [active]);
   const previousSelection = useRef<string[]>([]);
   useEffect(() => {
     const id = selectedIds.at(-1);
@@ -234,7 +236,7 @@ export function LayerPanel({
     else next.add(id);
     setCollapsed(next);
   }
-  const { drop, onRowPointerDown } = useLayerDrag(onMove);
+  const { drop, onRowPointerDown } = useLayerDrag(active, onMove);
   return (
     <aside className="panel layers-panel" data-testid="layer-panel">
       <div className="panel-heading">

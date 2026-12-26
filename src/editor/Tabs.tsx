@@ -1,12 +1,13 @@
+import { ActiveEditor } from "./activeEditor";
 import { createRef, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { ExternalLink, Plus, X } from "lucide-react";
 import type { EditorSnapshot, Handoff } from "../core/handoff";
 import type { DesignNode } from "../core/types";
 import { App } from "./App";
-import { fetchRecentFiles, fileFromLocation, setFileInLocation, type OpenedDocument, type RecentFile } from "./api";
+import { fetchRecentFiles, setFileInLocation, type OpenedDocument, type RecentFile } from "./api";
 import { COPY } from "./copy";
-import { acknowledge, sendHandoff } from "./handoff";
+import { sendHandoff } from "./handoff";
 
 export interface EditorHandle {
   finish: (detach: boolean) => void;
@@ -26,7 +27,6 @@ interface Summary {
 
 export interface EditorProps {
   ref: RefObject<EditorHandle | null>;
-  active: boolean;
   frozen: boolean;
   host: HTMLDivElement;
   initialPath: string | null;
@@ -52,16 +52,15 @@ function newTab(path: string | null = null, opened?: OpenedDocument, restored?: 
 }
 type Tab = ReturnType<typeof newTab>;
 
-export function Tabs({ restored, handoffId, failed }: { restored?: EditorSnapshot; handoffId?: string; failed?: boolean }) {
-  const [tabs, setTabs] = useState(() => [newTab(restored?.filePath ?? fileFromLocation(), undefined, restored)]);
+export function Tabs({ restored, file, initialError }: { restored?: EditorSnapshot; file?: string; initialError?: string }) {
+  const [tabs, setTabs] = useState(() => [newTab(restored?.filePath ?? file, undefined, restored)]);
   const [activeId, setActiveId] = useState(tabs[0].id);
   const current = tabs.find(t => t.id === activeId)!;
   const [recent, setRecent] = useState<RecentFile[]>([]);
   const [moving, setMoving] = useState<string>();
-  const [error, setError] = useState(failed ? COPY.detachFailed : "");
+  const [error, setError] = useState(initialError ?? "");
   const clipboard = useRef<{ nodes: DesignNode[]; pastes: number } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const acknowledged = useRef(false);
   const preview = new URLSearchParams(location.search).get("preview") === "1";
 
   // Keep the React trees alive, but isolate duplicate SVG ids, labels and focus in inactive documents.
@@ -71,13 +70,13 @@ export function Tabs({ restored, handoffId, failed }: { restored?: EditorSnapsho
   }, [current.host]);
   useEffect(() => {
     setFileInLocation(current.path);
-    if (handoffId && !acknowledged.current) {
-      acknowledged.current = true;
-      void acknowledge(handoffId);
-    }
-  }, [current.path, handoffId]);
+  }, [current.path]);
   useEffect(() => {
-    void fetchRecentFiles().then(setRecent).catch(() => undefined);
+    let cancelled = false;
+    void fetchRecentFiles().then(items => {
+      if (!cancelled) setRecent(previous => previous.length ? previous : items);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
   }, []);
   const unsaved = tabs.some(tab => tab.unsaved || tab.conflict);
   useEffect(() => {
@@ -96,29 +95,32 @@ export function Tabs({ restored, handoffId, failed }: { restored?: EditorSnapsho
     });
   }
   function activate(tab: Tab) {
-    if (tab.id !== activeId) {
-      finish(current);
-      current.ref.current?.resume();
-    }
+    if (tab.id !== activeId) finish(current);
+    tab.ref.current?.resume();
     setActiveId(tab.id);
     setError("");
   }
   function focusExisting(path: string | null, key?: string) {
-    const match = tabs.find(t => (path && t.path === path) || (key &&
-      (t.dropKey === key || t.path?.split(/[/\\]/).pop() + ":" + t.ref.current?.stamp === key)));
+    const match = tabs.find(tab => {
+      if (path && tab.path === path) return true;
+      if (!key || !tab.path) return false;
+      return key === tab.dropKey || key === tab.path.split(/[/\\]/).pop() + ":" + tab.ref.current?.stamp;
+    });
     if (!match) return false;
     activate(match);
-    match.ref.current?.resume();
     return true;
   }
   function add(file?: OpenedDocument, key?: string) {
     if (file?.recent) setRecent(file.recent);
     if (file && focusExisting(file.path, key)) return;
     const tab = newTab(file?.path, file, undefined, key);
+    const reuse = file && !current.path && current.id !== moving;
     activate(tab);
-    setTabs(list => file && !current.path ? list.map(t => t.id === activeId ? tab : t) : [...list, tab]);
+    setTabs(list => reuse ? list.map(t => t.id === activeId ? tab : t) : [...list, tab]);
   }
   function remove(tab: Tab) {
+    const index = tabs.findIndex(t => t.id === tab.id);
+    if (index < 0) return;
     if (tabs.length === 1) {
       const blank = newTab();
       flushSync(() => {
@@ -128,9 +130,12 @@ export function Tabs({ restored, handoffId, failed }: { restored?: EditorSnapsho
       if (window.desktop) void window.desktop.close();
       return;
     }
-    const remaining = tabs.filter(t => t.id !== tab.id);
-    setTabs(remaining);
-    if (tab.id === activeId) setActiveId(remaining[Math.min(tabs.findIndex(t => t.id === tab.id), remaining.length - 1)].id);
+    setTabs(list => list.filter(t => t.id !== tab.id));
+    if (tab.id === activeId) {
+      const next = tabs[index + 1] ?? tabs[index - 1];
+      next.ref.current?.resume();
+      setActiveId(next.id);
+    }
   }
   function close(tab: Tab) {
     if (moving) return;
@@ -142,12 +147,14 @@ export function Tabs({ restored, handoffId, failed }: { restored?: EditorSnapsho
   }
   async function detach(tab: Tab) {
     if (moving || tabs.length < 2) return;
-    finish(tab, true);
-    const data = tab.ref.current?.snapshot();
-    if (!data) return setError(tab.ref.current?.busy ? COPY.tabBusy : COPY.detachFailed);
-    setError("");
-    setMoving(tab.id);
     try {
+      finish(tab, true);
+      const editor = tab.ref.current;
+      if (editor?.busy) return setError(COPY.tabBusy);
+      const data = editor?.snapshot();
+      if (!data) return setError(COPY.detachFailed);
+      setError("");
+      flushSync(() => setMoving(tab.id));
       const message = await sendHandoff(data);
       if (message) setError(message);
       else latest.current.remove(tab);
@@ -165,10 +172,11 @@ export function Tabs({ restored, handoffId, failed }: { restored?: EditorSnapsho
     if (preview || event.altKey || !(event.ctrlKey || event.metaKey)) return;
     const index = tabs.indexOf(current);
     let target: number | undefined;
-    if (event.key === "Tab" && event.ctrlKey) target = (index + tabs.length + (event.shiftKey ? -1 : 1)) % tabs.length;
-    else if (event.shiftKey && event.code === "BracketRight") target = (index + 1) % tabs.length;
-    else if (event.shiftKey && event.code === "BracketLeft") target = (index + tabs.length - 1) % tabs.length;
-    else if (/^[1-9]$/.test(event.key)) target = event.key === "9" ? tabs.length - 1 : Number(event.key) - 1;
+    const cycle = event.key === "Tab" && event.ctrlKey;
+    if (cycle || (event.shiftKey && ["BracketRight", "BracketLeft"].includes(event.code))) {
+      const backwards = cycle ? event.shiftKey : event.code === "BracketLeft";
+      target = (index + tabs.length + (backwards ? -1 : 1)) % tabs.length;
+    } else if (/^[1-9]$/.test(event.key)) target = event.key === "9" ? tabs.length - 1 : Number(event.key) - 1;
     else if (event.key.toLowerCase() === "w" && !event.shiftKey) target = undefined;
     else return;
     event.preventDefault();
@@ -177,9 +185,7 @@ export function Tabs({ restored, handoffId, failed }: { restored?: EditorSnapsho
     if (target === undefined) close(current);
     else if (tabs[target]) activate(tabs[target]);
   });
-  const nativeOpen = useEffectEvent((file: OpenedDocument) => {
-    flushSync(() => add(file));
-  });
+  const nativeOpen = useEffectEvent((file: OpenedDocument) => flushSync(() => add(file)));
   const nativeClose = useEffectEvent(() => close(current));
   useEffect(() => {
     window.addEventListener("keydown", keydown, true);
@@ -192,16 +198,17 @@ export function Tabs({ restored, handoffId, failed }: { restored?: EditorSnapsho
 
   return <div className="editor-window">
     {!preview && <TabBar {...{ tabs, current, activate, close, detach }} add={() => add()} disabled={!!moving} />}
-    {error && <button role="alert" className="tab-error" onClick={() => setError("")}>{error} ×</button>}
+    {error && <button role="alert" className="tab-error" onClick={() => setError("")}><span data-testid="error-text">{error}</span> ×</button>}
     <div className="editor-panel" ref={panel} inert={!!moving}/>
     {tabs.map(tab => createPortal(
-      <App ref={tab.ref} host={tab.host} active={tab.id === activeId && !moving} frozen={moving === tab.id}
-        initialPath={tab.initialPath} opened={tab.opened} restored={tab.restored} dropKey={tab.dropKey}
-        {...{ clipboard, recent, setRecent }}
-        focusExisting={(path, key) => latest.current.focusExisting(path, key)}
-        open={(file, key) => flushSync(() => latest.current.add(file, key))}
-        report={summary => setTabs(list => list.map(t => t.id === tab.id ? { ...t, ...summary, opened: undefined, restored: undefined } : t))} />,
-      tab.host, tab.id))}
+      <ActiveEditor.Provider value={tab.id === activeId && !moving}>
+        <App ref={tab.ref} host={tab.host} frozen={moving === tab.id}
+          initialPath={tab.initialPath} opened={tab.opened} restored={tab.restored} dropKey={tab.dropKey}
+          {...{ clipboard, recent, setRecent }}
+          focusExisting={(path, key) => latest.current.focusExisting(path, key)}
+          open={(file, key) => flushSync(() => latest.current.add(file, key))}
+          report={summary => setTabs(list => list.map(t => t.id === tab.id ? { ...t, ...summary, opened: undefined, restored: undefined } : t))} />
+      </ActiveEditor.Provider>, tab.host, tab.id))}
   </div>;
 }
 
@@ -241,7 +248,7 @@ function TabBar({ tabs, current, activate, close, detach, add, disabled }: {
         <button role="tab" data-doc-content aria-selected={tab.id === current.id} title={tab.path ?? COPY.startTab}
           onClick={() => activate(tab)}
           onPointerDown={event => {
-            if (event.button === 0 && canMove) event.currentTarget.setPointerCapture(event.pointerId);
+            if (event.isPrimary && event.button === 0 && canMove) event.currentTarget.setPointerCapture(event.pointerId);
           }}
           onPointerMove={event => {
             if (event.currentTarget.hasPointerCapture(event.pointerId)) setOutside(beyond(event.clientX, event.clientY));

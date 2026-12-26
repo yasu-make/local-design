@@ -167,3 +167,85 @@ test("detach an empty start tab only after the recipient mounts", async ({ page 
   await expect(page.getByRole("tab")).toHaveCount(1);
   await expect(page.getByTestId("prop-x")).toHaveValue("32");
 });
+
+test("handoff storage is opaque and the child releases its opener", async ({ page }) => {
+  await setup(page);
+  await page.getByRole("tab").first().click();
+  const entries = await page.evaluateHandle(() => {
+    const writes: string[] = [];
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("local-design:handoff:")) writes.push(value);
+      original.call(this, key, value);
+    };
+    return writes;
+  });
+  const popup = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "Open in New Window" }).click();
+  const child = await popup;
+  await expect(child.getByTestId("prop-x")).toHaveValue("32");
+  await expect(page.getByRole("tab")).toHaveCount(1);
+  expect(await child.evaluate(() => window.opener === null)).toBe(true);
+  expect(child.url()).not.toContain("handoff");
+  const [raw] = await entries.jsonValue();
+  expect(Object.keys(JSON.parse(raw)).sort()).toEqual(["ciphertext", "expires"]);
+  expect(raw).not.toContain("alpha.design.json");
+});
+
+test("invalid or duplicate navigation parameters never load a file", async ({ page }) => {
+  const files: string[] = [];
+  page.on("request", request => {
+    if (new URL(request.url()).pathname === "/api/document") files.push(request.url());
+  });
+  for (const query of ["file=../bad.design.json", "file=x.design.json&file=y.design.json",
+    "file=a.design.json&handoff=invalid", "handoff=bad", "#handoff"]) {
+    await page.goto("/?" + query);
+    await expect(page.getByTestId("error-text")).toBeVisible();
+    expect(page.url()).not.toContain("handoff");
+    expect(new URL(page.url()).searchParams.has("file")).toBe(false);
+  }
+  expect(files).toEqual([]);
+});
+
+test("storage failure keeps the original editor usable", async ({ page }) => {
+  await setup(page);
+  await page.keyboard.press("Control+1");
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => { throw new DOMException("Storage full", "QuotaExceededError"); };
+  });
+  await page.getByRole("button", { name: "Open in New Window" }).click();
+  await expect(page.getByRole("alert")).toContainText("Could not move");
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("prop-x")).toHaveValue("33");
+});
+
+test("switching tabs ends a layer drag and releases document input", async ({ page }) => {
+  await setup(page);
+  await page.keyboard.press("Control+1");
+  const row = (await page.locator(".layer-type").first().boundingBox())!;
+  await page.mouse.move(row.x + 3, row.y + 3);
+  await page.mouse.down();
+  await page.mouse.move(row.x + 30, row.y + 3);
+  await expect(page.locator("body")).toHaveClass(/layer-dragging/);
+  await page.keyboard.press("Control+9");
+  await expect(page.locator("body")).not.toHaveClass(/layer-dragging/);
+  await page.mouse.up();
+  await expect(page.getByTestId("quick-blank")).toBeVisible();
+});
+
+test("tampered storage aborts the handoff and clears the entry", async ({ page }) => {
+  await setup(page);
+  await page.keyboard.press("Control+1");
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      original.call(this, key, key.startsWith("local-design:handoff:") ? "{}" : value);
+    };
+  });
+  await page.getByRole("button", { name: "Open in New Window" }).click();
+  await expect(page.getByRole("alert")).toContainText("Could not move");
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(k => k.includes("handoff")))).toEqual([]);
+  await expect(page.getByTestId("prop-x")).toHaveValue("32");
+});

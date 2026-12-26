@@ -1,3 +1,4 @@
+import { ActiveEditor } from "./activeEditor";
 import { createContext, memo, useContext, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { InputHTMLAttributes, KeyboardEvent, RefObject } from "react";
 import { COPY } from "./copy";
@@ -283,10 +284,12 @@ type ScrubField = ScrubRange & { value: number; send: (value: number) => void };
  */
 function useLabelScrub(input: RefObject<HTMLInputElement | null>, enabled: boolean, field: ScrubField) {
   const scrub = useContext(ScrubContext);
+  const active = useContext(ActiveEditor);
   const latest = useRef({ ...field, scrub });
   latest.current = { ...field, scrub };
   useEffect(() => {
-    const labels = enabled ? [...(input.current?.labels ?? [])] : [];
+    if (!active || !enabled) return;
+    const labels = [...(input.current?.labels ?? [])];
     type Drag = {
       label: HTMLLabelElement;
       pointerId: number;
@@ -425,5 +428,5 @@ function useLabelScrub(input: RefObject<HTMLInputElement | null>, enabled: boole
       release(drag);
       if (drag.state === "dragging") revert(drag);
     };
-  }, [enabled, input]);
+  }, [active, enabled, input]);
 }

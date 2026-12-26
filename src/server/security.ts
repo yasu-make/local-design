@@ -17,7 +17,8 @@ export interface LocalServerConfig {
   token: string;
   /** Vite injects a React refresh module during development only. */
   devNonce?: string;
-  workspaceRoot: string;
+  /** Desktop sessions grant individual documents, never a whole directory. */
+  workspaceRoot: string | null;
   host: string;
   port: number;
   dialogRunner?: NativeDialogRunner;
@@ -172,10 +173,12 @@ export function requireDocumentPath(value: unknown, config: LocalServerConfig): 
   if (!isDesignDocumentPath(filePath)) {
     throw new RequestPathError(400, `Document path must end with ${FILE_EXTENSION}`);
   }
-  try {
-    return assertPathInside(filePath, config.workspaceRoot);
-  } catch (error) {
-    if (!(error instanceof PathJailError)) throw error;
+  if (config.workspaceRoot) {
+    try {
+      return assertPathInside(filePath, config.workspaceRoot);
+    } catch (error) {
+      if (!(error instanceof PathJailError)) throw error;
+    }
   }
   if (config.documents?.isAllowed(filePath) || config.recent?.includes(filePath)) {
     return filePath;

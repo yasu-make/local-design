@@ -1,7 +1,7 @@
 import { prepareVectorize } from "../core/vectorize.js";
 import { documentStamp, saveIfCurrent, StampConflict } from "./document-stamp.js";
 import { publication, publishSelection } from "./editor-selection.js";
-import { watch, type FSWatcher } from "chokidar";
+import { watch } from "chokidar";
 import express from "express";
 import path from "node:path";
 import { DEFAULTS, TOOL_VERSION } from "../constants.js";
@@ -108,7 +108,7 @@ function sanitizeDefaultName(value: unknown, fallback: string): string {
 }
 
 export function createLocalApp(config: LocalServerConfig): express.Express {
-  config.workspaceRoot = resolveRealPath(config.workspaceRoot);
+  if (config.workspaceRoot) config.workspaceRoot = resolveRealPath(config.workspaceRoot);
   const app = express();
   app.disable("x-powered-by");
   app.use(securityHeaders(config));
@@ -463,29 +463,28 @@ function createApiRouter(config: LocalServerConfig): express.Router {
       res.setHeader("Connection", "keep-alive");
       res.flushHeaders();
 
-      for (const filePath of paths) {
-        let timer: NodeJS.Timeout | undefined;
-        const dir = path.dirname(filePath);
-        const base = path.basename(filePath);
-        const watcher: FSWatcher = watch(dir, {
-          ignoreInitial: true, depth: 0,
-          ignored: candidate => path.resolve(candidate) !== dir && path.resolve(candidate) !== filePath,
-        });
-        watcher.on("error", () => res.end());
-        const emit = () => {
-          res.write(`data: ${JSON.stringify({ type: "changed", path: filePath, at: Date.now() })}\n\n`);
-        };
-        watcher.once("ready", () => res.write(`data: ${JSON.stringify({ type: "ready", path: filePath })}\n\n`));
-        watcher.on("all", (_event, changed) => {
-          if (!changed || path.basename(changed) !== base) return;
-          clearTimeout(timer);
-          timer = setTimeout(emit, DEFAULTS.watchDebounceMs);
-        });
-        req.on("close", () => {
-          clearTimeout(timer);
-          void watcher.close();
-        });
-      }
+      const dirs = new Set([...paths].map(file => path.dirname(file)));
+      const timers = new Map<string, NodeJS.Timeout>();
+      const watcher = watch([...dirs], {
+        ignoreInitial: true, depth: 0,
+        ignored: candidate => !dirs.has(path.resolve(candidate)) && !paths.has(path.resolve(candidate)),
+      });
+      const emit = (type: string, file: string) => {
+        if (!res.destroyed) res.write(`data: ${JSON.stringify({ type, path: file, at: Date.now() })}\n\n`);
+      };
+      watcher.on("error", () => res.end());
+      watcher.once("ready", () => paths.forEach(file => emit("ready", file)));
+      watcher.on("all", (_event, changed) => {
+        const file = path.resolve(changed);
+        if (!paths.has(file)) return;
+        clearTimeout(timers.get(file));
+        timers.set(file, setTimeout(() => emit("changed", file), DEFAULTS.watchDebounceMs));
+      });
+      res.once("close", () => {
+        watcher.removeAllListeners();
+        timers.forEach(timer => clearTimeout(timer));
+        void watcher.close();
+      });
     } catch (error) {
       sendError(res, error);
     }
@@ -494,7 +493,7 @@ function createApiRouter(config: LocalServerConfig): express.Router {
   return router;
 }
 
-function dialogDirectory(currentPath: unknown, config: LocalServerConfig): string {
+function dialogDirectory(currentPath: unknown, config: LocalServerConfig): string | undefined {
   if (typeof currentPath === "string" && currentPath.trim()) {
     try {
       return path.dirname(requireDocumentPath(currentPath, config));
@@ -502,7 +501,7 @@ function dialogDirectory(currentPath: unknown, config: LocalServerConfig): strin
       /* fall through */
     }
   }
-  return config.workspaceRoot;
+  return config.workspaceRoot ?? undefined;
 }
 
 /** Sizes in the export dialog's small-size preview (plus a gray copy of the second). */

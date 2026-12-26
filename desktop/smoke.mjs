@@ -46,10 +46,18 @@ try {
     selectedIds: [], selectedFrameId: null, view: { zoom: 1, pan: { x: 0, y: 0 } },
     history: { current: JSON.parse(await readFile(file, "utf8")), past: [], future: [] },
   };
-  await expect(page.evaluate(data => globalThis.desktop.detach(data), payload)).rejects.toThrow(/Invalid path/);
-  await expect(page.evaluate(data => globalThis.desktop.detach(data),
+  await expect(page.evaluate(data => globalThis.desktop.detach(JSON.stringify(data)), payload)).rejects.toThrow(/Invalid path/);
+  await expect(page.evaluate(data => globalThis.desktop.detach(JSON.stringify(data)),
     { ...payload, filePath: path.dirname(payload.filePath) + "/../" + path.basename(dir) + "/second.design.json" }))
-    .rejects.toThrow(/Invalid path/);
+    .rejects.toThrow(/Invalid handoff/);
+  await expect(page.evaluate(() => globalThis.desktop.detach("{}"))).rejects.toThrow(/Invalid handoff/);
+  const status = await page.evaluate(async target => {
+    const token = globalThis.document.querySelector('meta[name="local-design-token"]').content;
+    return (await fetch("/api/document?file=" + encodeURIComponent(target), {
+      headers: { "x-local-design-token": token },
+    })).status;
+  }, unpicked);
+  expect(status).toBe(403);
   const embedded = page.locator(".frame-surface image");
   await expect(embedded).toHaveAttribute("href", /^blob:/);
   await embedded.evaluate(async el => {
@@ -133,6 +141,10 @@ try {
   await expect(child.getByTestId("prop-x")).toHaveValue(String(x + 1));
   await expect(child.getByTestId("undo-button")).toBeEnabled();
   await expect(page.getByRole("tab")).toHaveCount(3);
+  expect(child.url()).not.toContain("handoff");
+  await expect(child.evaluate(() => globalThis.desktop.take())).rejects.toThrow(/Invalid handoff/);
+  await expect(child.evaluate(() => globalThis.desktop.acknowledge(globalThis.crypto.randomUUID())))
+    .rejects.toThrow(/Invalid handoff/);
   expect(new URL(child.url()).origin).not.toBe(new URL(page.url()).origin);
   await expect.poll(async () => JSON.parse(await readFile(dropped, "utf8")).pages[0].frames[0].children
     .find(node => node.id === "rect_red").x).toBe(x + 1);

@@ -1,5 +1,5 @@
 import { lstatSync, readFileSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFiles } from "../core/io.js";
 import os from "node:os";
 import path from "node:path";
 import { DEFAULTS, TOOL_NAME } from "../constants.js";
@@ -43,6 +43,9 @@ function existingDesignFile(item: string): string | null {
   }
 }
 
+// All desktop windows share the recent list. Serialize each read/modify/write across stores.
+let pending = Promise.resolve();
+
 export class RecentFilesStore {
   constructor(
     private readonly filePath: string,
@@ -54,16 +57,25 @@ export class RecentFilesStore {
     const kept = new Set<string>();
     for (const item of this.read()) {
       const resolved = existingDesignFile(item);
-      if (resolved) kept.add(resolved);
+      // Entries are recorded canonically. Do not follow a replacement symlink to a new file.
+      if (resolved === item) kept.add(resolved);
       if (kept.size >= this.limit) break;
     }
     return [...kept];
   }
 
-  async list(): Promise<string[]> {
-    const kept = this.current();
-    await this.write(kept);
-    return kept;
+  list(): Promise<string[]> { return this.update(); }
+
+  private update(filePath?: string): Promise<string[]> {
+    const result = pending.then(async () => {
+      const files = this.current();
+      const file = filePath && existingDesignFile(filePath);
+      const next = file ? [file, ...files.filter(item => item !== file)].slice(0, this.limit) : files;
+      await writeFiles([{ path: this.filePath, data: JSON.stringify({ files: next }, null, 2) + "\n" }]);
+      return next;
+    });
+    pending = result.then(() => undefined, () => undefined);
+    return result;
   }
 
   async entries(): Promise<RecentFile[]> {
@@ -71,11 +83,7 @@ export class RecentFilesStore {
   }
 
   async record(filePath: string): Promise<RecentFile[]> {
-    const resolved = existingDesignFile(filePath);
-    if (!resolved) return this.entries();
-    const next = [resolved, ...this.current().filter((item) => item !== resolved)].slice(0, this.limit);
-    await this.write(next);
-    return next.map(toRecentFile);
+    return (await this.update(filePath)).map(toRecentFile);
   }
 
   includes(filePath: string): boolean {
@@ -91,10 +99,5 @@ export class RecentFilesStore {
     } catch {
       return [];
     }
-  }
-
-  private async write(files: string[]): Promise<void> {
-    await mkdir(path.dirname(this.filePath), { recursive: true });
-    await writeFile(this.filePath, `${JSON.stringify({ files }, null, 2)}\n`, "utf8");
   }
 }

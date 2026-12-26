@@ -357,3 +357,34 @@ it("requires a valid base stamp and serializes competing saves to the same file"
     await api.close();
   }
 });
+
+it("transfers only an exact authorized path and rejects replacement symlinks", async () => {
+  const dir = await tempDir("ld-transfer-");
+  const recent = new RecentFilesStore(path.join(dir, "recent.json"));
+  const session = () => new DocumentSessionStore(stubDialog({ status: "cancel" }), recent);
+  const source = session(), destination = session();
+  const a = path.join(dir, "a.design.json"), b = path.join(dir, "b.design.json");
+  await saveDocumentFile(a, emptyDoc("A"));
+  await saveDocumentFile(b, emptyDoc("B"));
+  const { path: picked } = await source.openPicked(a);
+  expect(() => destination.admitTransfer(source, expectedPath(b))).toThrow();
+  destination.admitTransfer(source, picked);
+  expect(destination.isAllowed(picked)).toBe(true);
+  await unlink(a);
+  await symlink(b, a);
+  expect(() => session().admitTransfer(source, picked)).toThrow();
+  expect(destination.isAllowed(picked)).toBe(false);
+  expect(recent.includes(b)).toBe(false);
+});
+
+it("keeps both recent entries when separate windows open files together", async () => {
+  const dir = await tempDir("ld-recent-windows-");
+  const recentPath = path.join(dir, "recent.json");
+  const first = new RecentFilesStore(recentPath);
+  const second = new RecentFilesStore(recentPath);
+  const a = path.join(dir, "a.design.json"), b = path.join(dir, "b.design.json");
+  await saveDocumentFile(a, emptyDoc("A"));
+  await saveDocumentFile(b, emptyDoc("B"));
+  await Promise.all([first.record(a), second.record(b)]);
+  expect(await first.list()).toEqual([expectedPath(b), expectedPath(a)]);
+});

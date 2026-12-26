@@ -64,6 +64,14 @@ export class DocumentSessionStore {
     return this.openPicked(result.path);
   }
 
+  /** A transferred path must still be the exact canonical file authorized by the source. */
+  admitTransfer(source: DocumentSessionStore, filePath: string): void {
+    if (!source.allowed.has(filePath) || resolveRealPath(filePath) !== filePath || !isDesignDocumentPath(filePath) || fileKind(filePath) !== "file") {
+      throw new RequestPathError(403, "Invalid path");
+    }
+    this.allowed.add(filePath);
+  }
+
   /** Only native file pickers and the sandboxed desktop drop bridge supply paths. */
   async openPicked(picked: string): Promise<DocumentSessionOpen> {
     if (typeof picked !== "string" || !path.isAbsolute(picked) || !isDesignDocumentPath(picked)) {

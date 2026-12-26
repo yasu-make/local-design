@@ -1,3 +1,4 @@
+import { ActiveEditor } from "./activeEditor";
 import type { NodeDraft } from "./useFrameSvg";
 import { copyDesignData } from "../core/copy";
 import { changedLayers, type Change } from "./changes";
@@ -5,7 +6,7 @@ import { ShareSelection } from "./ShareSelection";
 import { snapMove, snapTargets, type Guide } from "./guides";
 import { StartScreen } from "./StartScreen";
 import type { EditorProps } from "./Tabs";
-import { useImperativeHandle, useLayoutEffect, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useContext, useImperativeHandle, useLayoutEffect, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { mimeForImageKind, sniffImageKind } from "../core/image-kind";
 import { DEFAULTS, FILE_EXTENSION } from "../constants";
@@ -227,8 +228,9 @@ interface PropertyDraft {
   redraw?: NodeDraft["redraw"];
 }
 
-export function App({ ref, host, active, frozen, initialPath, opened, restored, dropKey, clipboard,
+export function App({ ref, host, frozen, initialPath, opened, restored, dropKey, clipboard,
   recent, setRecent, report, open, focusExisting }: EditorProps) {
+  const active = useContext(ActiveEditor);
   const preview = new URLSearchParams(window.location.search).get("preview") === "1";
   const [previews, setPreviews] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [previewSession, setPreviewSession] = useState(0);
@@ -448,10 +450,17 @@ export function App({ ref, host, active, frozen, initialPath, opened, restored, 
     docRef.current === before && !skipWatch.current && !interaction.current && !scrubbing.current &&
     !editingTextRef.current && !host.querySelector("[data-draft=true]"), [host]);
 
+  const reloading = useRef(false);
   const reload = async (path: string) => {
+    if (reloading.current) return;
+    reloading.current = true;
     const before = docRef.current;
-    const result = await fetchDocument(path, true);
-    if (canReplaceDocument(before)) applyOpened(result);
+    try {
+      const result = await fetchDocument(path, true);
+      if (canReplaceDocument(before)) applyOpened(result);
+    } finally {
+      reloading.current = false;
+    }
   };
 
   useEffect(() => {
@@ -1500,7 +1509,7 @@ export function App({ ref, host, active, frozen, initialPath, opened, restored, 
   useImperativeHandle(ref, () => ({
     resume: () => setHome(false),
     get stamp() { return diskStamp.current; },
-    get busy() { return saving || vectorizing || !!pendingImages.current; },
+    get busy() { return saving || skipWatch.current || reloading.current || vectorizing || !!pendingImages.current; },
     unsaved,
     conflict: !!conflict,
     finish(detach) {
@@ -1519,7 +1528,7 @@ export function App({ ref, host, active, frozen, initialPath, opened, restored, 
     },
     snapshot() {
       if (!filePath) return { filePath: null };
-      if (!history || skipWatch.current || vectorizing || pendingImages.current || pathVertices.length) return null;
+      if (!history || pathVertices.length) return null;
       return { filePath, history: history.snapshot(), stamp: diskStamp.current, dirty, conflict,
         selectedIds, selectedFrameId, view, dropKey };
     },

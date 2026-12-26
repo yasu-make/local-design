@@ -43,7 +43,7 @@ const en = {
   reloadedExternal: "Reloaded from disk",
   conflict: "File changed on disk.",
   conflictSaveBlocked: "File changed on disk. Choose Keep mine or Reload.",
-  conflictLeaveConfirm: "The file changed on disk and your changes are not saved. Discard your changes and close this tab?",
+  conflictLeaveConfirm: "File changed on disk. Discard your edits and close this tab?",
   keepMine: "Keep mine",
   keepMineHint: "Save your version over the file on disk",
   reload: "Reload",
