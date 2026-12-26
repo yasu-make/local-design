@@ -1,7 +1,7 @@
 import { ja } from "./copy-ja";
 
 const en = {
-  startTab: "Start",
+  startTab: "Home",
   addTab: "New Tab",
   closeTab: "Close Tab",
   detachTab: "Open in New Window",

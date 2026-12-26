@@ -219,11 +219,18 @@ function TabBar({ tabs, current, activate, close, detach, add, disabled }: {
   const [menu, setMenu] = useState<{ tab: Tab; x: number; y: number }>();
   const [outside, setOutside] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const canMove = !disabled && tabs.length > 1;
-  useEffect(() => {
-    bar.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  useLayoutEffect(() => {
     setMenu(undefined);
-  }, [current.id]);
+    const strip = list.current!;
+    const selected = strip.querySelector('[data-active="true"]');
+    const reveal = () => selected?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [current.id, tabs.length]);
   useEffect(() => {
     if (!menu) return;
     const dismiss = () => setMenu(undefined);
@@ -239,7 +246,7 @@ function TabBar({ tabs, current, activate, close, detach, add, disabled }: {
     return Math.max(rect.left - x, x - rect.right, rect.top - y, y - rect.bottom) > 36;
   }
   return <div className="tab-bar" ref={bar} inert={disabled}>
-    <div role="tablist">
+    <div role="tablist" ref={list}>
       {tabs.map(tab => <div className="file-tab" key={tab.id} data-active={tab.id === current.id}
         onContextMenu={event => {
           event.preventDefault();
@@ -265,8 +272,8 @@ function TabBar({ tabs, current, activate, close, detach, add, disabled }: {
         <button aria-label={COPY.closeTab} title={COPY.closeTab} onClick={() => close(tab)}><X size={13}/></button>
       </div>)}
     </div>
-    <button title={COPY.detachTab} aria-label={COPY.detachTab} disabled={!canMove} onClick={() => detach(current)}><ExternalLink size={15}/></button>
     <button title={COPY.addTab} aria-label={COPY.addTab} onClick={add}><Plus size={17}/></button>
+    <button className="detach-tab" title={COPY.detachTab} aria-label={COPY.detachTab} disabled={!canMove} onClick={() => detach(current)}><ExternalLink size={15}/></button>
     {outside && <div className="detach-hint">{COPY.detachTab}</div>}
     {menu && <div role="menu" style={{ left: menu.x, top: menu.y }} onPointerDown={e => e.stopPropagation()}>
       <button role="menuitem" disabled={!canMove} onClick={() => { setMenu(undefined); detach(menu.tab); }}>{COPY.detachTab}</button>

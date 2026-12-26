@@ -249,3 +249,46 @@ test("tampered storage aborts the handoff and clears the entry", async ({ page }
   expect(await page.evaluate(() => Object.keys(localStorage).filter(k => k.includes("handoff")))).toEqual([]);
   await expect(page.getByTestId("prop-x")).toHaveValue("32");
 });
+
+test("Home tabs keep the add button adjacent and accessible when the strip overflows", async ({ page }) => {
+  await page.goto("/?lang=ja");
+  const strip = page.getByRole("tablist");
+  const add = page.getByRole("button", { name: "新しいタブ", exact: true });
+  const detach = page.getByRole("button", { name: "新しいウインドウで開く" });
+  const tabs = strip.getByRole("tab");
+  const active = strip.locator('.file-tab[data-active="true"]');
+  const right = (box: { x: number; width: number }) => box.x + box.width;
+
+  await expect(tabs).toHaveText("Home");
+  await expect(tabs).toHaveAttribute("title", "Home");
+  await add.click();
+  await expect(tabs).toHaveText(["Home", "Home"]);
+  const last = (await strip.locator(".file-tab").last().boundingBox())!;
+  const adjacent = (await add.boundingBox())!;
+  expect(adjacent.x - right(last)).toBeGreaterThanOrEqual(0);
+  expect(adjacent.x - right(last)).toBeLessThanOrEqual(4);
+  expect(right(adjacent)).toBeLessThan((await detach.boundingBox())!.x);
+
+  for (let i = 0; i < 6; i++) await add.click();
+  await page.setViewportSize({ width: 720, height: 720 });
+  await expect(active).toBeInViewport({ ratio: 1 });
+  const viewport = (await strip.boundingBox())!;
+  const pinned = (await add.boundingBox())!;
+  const action = (await detach.boundingBox())!;
+  expect(await strip.evaluate(el => el.scrollWidth > el.clientWidth && el.scrollLeft > 0)).toBe(true);
+  expect(pinned.x).toBeCloseTo(right(viewport), 0);
+  expect(right(pinned)).toBeLessThanOrEqual(action.x);
+  expect(right(action)).toBeLessThanOrEqual(720);
+  expect(await page.locator(".tab-bar").evaluate(el => el.scrollWidth)).toBe(720);
+
+  await page.keyboard.press("Control+1");
+  await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => strip.evaluate(el => el.scrollLeft)).toBe(0);
+  expect(await add.boundingBox()).toEqual(pinned);
+  expect(await detach.boundingBox()).toEqual(action);
+  await add.click();
+  await expect(tabs).toHaveCount(9);
+  await expect(tabs.last()).toHaveAttribute("aria-selected", "true");
+  await expect(active).toBeInViewport({ ratio: 1 });
+  expect(await add.boundingBox()).toEqual(pinned);
+});

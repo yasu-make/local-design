@@ -1,7 +1,7 @@
 import type { EditorCopy } from "./copy";
 
 export const ja: EditorCopy = {
-  startTab: "スタート",
+  startTab: "Home",
   addTab: "新しいタブ",
   closeTab: "タブを閉じる",
   detachTab: "新しいウインドウで開く",

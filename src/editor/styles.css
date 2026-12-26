@@ -1515,12 +1515,17 @@ body.layer-dragging * {
   user-select: none;
 }
 .tab-bar [role=tablist] {
-  flex: 1;
+  flex: 0 1 max-content;
+  min-width: 0;
   height: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
 }
+.tab-bar > button { flex: none; }
+.tab-bar > .detach-tab { margin-left: auto; }
 .file-tab {
+  flex: none;
   height: 100%;
   min-width: 122px;
   max-width: 224px;
@@ -1544,7 +1549,7 @@ body.layer-dragging * {
   padding-left: 12px;
   min-width: 0;
   flex: 1;
-  touch-action: none;
+  touch-action: pan-x;
   border-radius: 0;
 }
 .file-tab span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }

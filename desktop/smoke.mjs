@@ -39,6 +39,10 @@ try {
   });
   await expect(page.getByRole("tab")).toHaveCount(1);
   await expect(page.getByTestId("file-name")).toHaveText("日本語 & icon.design.json");
+  await page.getByRole("button", { name: /^(New Tab|新しいタブ)$/ }).click();
+  await expect(page.getByRole("tab", { selected: true })).toHaveText("Home");
+  await page.getByRole("tab", { name: "Home" }).locator("..").getByRole("button").click();
+  await expect(page.getByTestId("file-name")).toHaveText("日本語 & icon.design.json");
   const unpicked = path.join(dir, "unpicked.design.json");
   await copyFile(file, unpicked);
   const payload = {
@@ -136,7 +140,7 @@ try {
   const receiving = application.waitForEvent("window");
   await page.keyboard.press("ArrowRight");
   await expect(page).toHaveTitle(/^•/);
-  await page.locator(".tab-bar > button").first().click();
+  await page.getByRole("button", { name: /^(Open in New Window|新しいウインドウで開く)$/ }).click();
   const child = await receiving;
   await expect(child.getByTestId("prop-x")).toHaveValue(String(x + 1));
   await expect(child.getByTestId("undo-button")).toBeEnabled();
