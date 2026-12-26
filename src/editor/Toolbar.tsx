@@ -1,3 +1,4 @@
+import { ActiveEditor } from "./activeEditor";
 import {
   Circle,
   Copy,
@@ -19,7 +20,7 @@ import {
   Ungroup,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useContext, useCallback, useEffect, useRef, useState } from "react";
 import type { Tool } from "./App";
 import type { RecentFile } from "./api";
 import { modShortcut, platformModKey } from "./contextMenuItems";
@@ -171,8 +172,10 @@ export function Toolbar({
 
 /** Closes a toolbar menu on a press outside it or on Escape (which then does nothing else, such as deselect). */
 function useDismiss(open: boolean, root: React.RefObject<HTMLElement | null>, close: () => void) {
+  const active = useContext(ActiveEditor);
   useEffect(() => {
     if (!open) return;
+    if (!active) return close();
     const onPointer = (event: PointerEvent) => {
       if (root.current && !root.current.contains(event.target as Node)) close();
     };
@@ -187,7 +190,7 @@ function useDismiss(open: boolean, root: React.RefObject<HTMLElement | null>, cl
       window.removeEventListener("pointerdown", onPointer);
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [open, root, close]);
+  }, [active, open, root, close]);
 }
 
 function ZoomMenu({ zoom, onFit, onReset }: { zoom: number; onFit: () => void; onReset: () => void }) {

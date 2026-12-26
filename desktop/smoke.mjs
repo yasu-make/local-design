@@ -7,6 +7,8 @@ import path from "node:path";
 const dir = await mkdtemp(path.join(os.tmpdir(), "local-design-smoke-"));
 const file = path.join(dir, "日本語 & icon.design.json");
 await copyFile("fixtures/render.design.json", file);
+const second = path.join(dir, "second.design.json");
+await copyFile(file, second);
 const binaries = {
   win32: "Local Design.exe",
   darwin: "Local Design.app/Contents/MacOS/Local Design",
@@ -17,7 +19,7 @@ const executablePath = process.argv.includes("--packaged")
   : undefined;
 const application = await electron.launch({
   executablePath,
-  args: [...(executablePath ? [] : ["desktop/main.mjs"]), "--user-data-dir=" + dir, file],
+  args: [...(executablePath ? [] : ["desktop/main.mjs"]), "--user-data-dir=" + dir, file, second],
   env: { ...process.env, XDG_CONFIG_HOME: dir },
   timeout: 15000,
 });
@@ -28,6 +30,38 @@ try {
   expect((await fetch(page.url())).status).toBe(403);
   expect(await page.evaluate(() => [typeof globalThis.require, typeof globalThis.process, typeof globalThis.openDroppedDesign]))
     .toEqual(["undefined", "undefined", "function"]);
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await expect(page.getByTestId("file-name")).toHaveText("second.design.json");
+  await application.evaluate(({ Menu }) => {
+    const close = Menu.getApplicationMenu().items.flatMap(item => item.submenu?.items ?? [])
+      .find(item => item.accelerator === "CmdOrCtrl+W");
+    close.click();
+  });
+  await expect(page.getByRole("tab")).toHaveCount(1);
+  await expect(page.getByTestId("file-name")).toHaveText("日本語 & icon.design.json");
+  await page.getByRole("button", { name: /^(New Tab|新しいタブ)$/ }).click();
+  await expect(page.getByRole("tab", { selected: true })).toHaveText("Home");
+  await page.getByRole("tab", { name: "Home" }).locator("..").getByRole("button").click();
+  await expect(page.getByTestId("file-name")).toHaveText("日本語 & icon.design.json");
+  const unpicked = path.join(dir, "unpicked.design.json");
+  await copyFile(file, unpicked);
+  const payload = {
+    filePath: realpathSync.native(unpicked), stamp: "a".repeat(64), dirty: false, conflict: null,
+    selectedIds: [], selectedFrameId: null, view: { zoom: 1, pan: { x: 0, y: 0 } },
+    history: { current: JSON.parse(await readFile(file, "utf8")), past: [], future: [] },
+  };
+  await expect(page.evaluate(data => globalThis.desktop.detach(JSON.stringify(data)), payload)).rejects.toThrow(/Invalid path/);
+  await expect(page.evaluate(data => globalThis.desktop.detach(JSON.stringify(data)),
+    { ...payload, filePath: path.dirname(payload.filePath) + "/../" + path.basename(dir) + "/second.design.json" }))
+    .rejects.toThrow(/Invalid handoff/);
+  await expect(page.evaluate(() => globalThis.desktop.detach("{}"))).rejects.toThrow(/Invalid handoff/);
+  const status = await page.evaluate(async target => {
+    const token = globalThis.document.querySelector('meta[name="local-design-token"]').content;
+    return (await fetch("/api/document?file=" + encodeURIComponent(target), {
+      headers: { "x-local-design-token": token },
+    })).status;
+  }, unpicked);
+  expect(status).toBe(403);
   const embedded = page.locator(".frame-surface image");
   await expect(embedded).toHaveAttribute("href", /^blob:/);
   await embedded.evaluate(async el => {
@@ -56,7 +90,7 @@ try {
   await page.getByTestId("save-button").click();
   await expect.poll(() => readFile(file, "utf8")).not.toBe(before);
   await page.getByTestId("home-button").click();
-  await expect(page.getByTestId("recent-item").locator("img")).toBeVisible();
+  await expect(page.getByTestId("recent-item").filter({ hasText: "日本語" }).locator("img")).toBeVisible();
   await page.getByRole("searchbox").fill("日本語");
   await page.getByRole("searchbox").press("Enter");
   await expect(page.getByTestId("undo-button")).toBeEnabled();
@@ -94,6 +128,34 @@ try {
   await expect(page.getByTestId("file-name")).toContainText("drop.design.json");
   expect(new URL(page.url()).searchParams.get("file")).toBe(realpathSync.native(dropped));
   expect((await checked).status()).toBe(200);
+  await application.evaluate(({ app }, target) => app.emit("open-file", { preventDefault() {} }, target), second);
+  await expect(page.getByRole("tab")).toHaveCount(4);
+  await expect(page.getByTestId("file-name")).toHaveText("second.design.json");
+  await application.evaluate(({ app }, target) => app.emit("open-file", { preventDefault() {} }, target), dropped);
+  await expect(page.getByTestId("file-name")).toHaveText("drop.design.json");
+  await expect(page.getByRole("tab")).toHaveCount(4);
+  expect(application.windows()).toHaveLength(1);
+  await page.getByTestId("layer-rect_red").locator(".layer-type").click();
+  const x = Number(await page.getByTestId("prop-x").inputValue());
+  const receiving = application.waitForEvent("window");
+  await page.keyboard.press("ArrowRight");
+  await expect(page).toHaveTitle(/^•/);
+  await page.getByRole("button", { name: /^(Open in New Window|新しいウインドウで開く)$/ }).click();
+  const child = await receiving;
+  await expect(child.getByTestId("prop-x")).toHaveValue(String(x + 1));
+  await expect(child.getByTestId("undo-button")).toBeEnabled();
+  await expect(page.getByRole("tab")).toHaveCount(3);
+  expect(child.url()).not.toContain("handoff");
+  await expect(child.evaluate(() => globalThis.desktop.take())).rejects.toThrow(/Invalid handoff/);
+  await expect(child.evaluate(() => globalThis.desktop.acknowledge(globalThis.crypto.randomUUID())))
+    .rejects.toThrow(/Invalid handoff/);
+  expect(new URL(child.url()).origin).not.toBe(new URL(page.url()).origin);
+  await expect.poll(async () => JSON.parse(await readFile(dropped, "utf8")).pages[0].frames[0].children
+    .find(node => node.id === "rect_red").x).toBe(x + 1);
+  await expect(child).not.toHaveTitle(/^•/);
+  const closed = child.waitForEvent("close");
+  await child.locator(".file-tab > button").last().click();
+  await closed;
   console.log("Desktop smoke passed");
 } finally {
   // No native confirmation dialog should block cleanup after a failed assertion.

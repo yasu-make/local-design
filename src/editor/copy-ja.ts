@@ -1,6 +1,13 @@
 import type { EditorCopy } from "./copy";
 
 export const ja: EditorCopy = {
+  startTab: "Home",
+  addTab: "新しいタブ",
+  closeTab: "タブを閉じる",
+  detachTab: "新しいウインドウで開く",
+  discardTab: "未保存の変更を破棄しますか？",
+  popupBlocked: "ポップアップを許可して再試行してください。",
+  detachFailed: "タブを移動できません。再試行してください。",
   changes: { Added: "追加", Updated: "更新", Removed: "削除" },
   template: (id, label) => id === "blank" ? "白紙" : id === "game-icon-512" ? "ゲームアイコン 512" : label,
   vectorStats: (paths, chars) => `${paths} パス · ${chars} 文字`,
@@ -36,7 +43,7 @@ export const ja: EditorCopy = {
   reloadedExternal: "ファイルを再読み込みしました",
   conflict: "ファイルが外部で変更されました。",
   conflictSaveBlocked: "外部で変更されました。上書き保存か再読み込みを選んでください。",
-  conflictLeaveConfirm: "外部でファイルが変更されました。未保存の変更を破棄して別のファイルを開きますか？",
+  conflictLeaveConfirm: "外部で変更されました。未保存の変更を破棄して閉じますか？",
   keepMine: "上書き保存",
   keepMineHint: "現在の内容でファイルを上書きします",
   reload: "再読み込み",
@@ -76,7 +83,7 @@ export const ja: EditorCopy = {
   remoteShown: "プレビュー表示中",
   remoteUnsupported: "認証情報を含まない HTTPS 画像のみ表示できます。",
   remoteFailed: "表示できません。ローカル画像を使ってください。",
-  dropRetry: "文書を開けませんでした。もう一度ドロップしてください。",
+  tabBusy: "処理中です。後で再試行してください。",
   unsupportedFile: "このファイルには対応していません",
   openedCopy: "コピーを開きました",
   imageLoadFailed: "画像を読み込めませんでした",

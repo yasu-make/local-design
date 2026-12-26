@@ -84,7 +84,7 @@ test.describe("U-6 conflict choices", () => {
     expect((await loadDocumentFile(file)).pages[0].frames[0].name).not.toMatch(/ mine$/);
   });
 
-  test("opening another file during a conflict asks first", async ({ page }) => {
+  test("opening keeps conflicts, closing asks first", async ({ page }) => {
     const seed = addNodes(createEmptyDocument("Conflict"), [rect("Original", 20, "#888888")]);
     const file = await openDoc(page, seed.document);
     let opens = 0;
@@ -96,19 +96,21 @@ test.describe("U-6 conflict choices", () => {
     await runCli(["update-node", file, seed.nodes[0].id, "--name", "External rect"]);
     await expect(page.getByTestId("conflict-keep")).toBeVisible({ timeout: 10_000 });
 
+    await page.getByTestId("open-button").click();
+    await expect.poll(() => opens).toBe(1);
     const messages: string[] = [];
     page.once("dialog", (dialog) => {
       messages.push(dialog.message());
       void dialog.dismiss();
     });
-    await page.getByTestId("open-button").click();
+    await page.keyboard.press("Control+w");
     await expect.poll(() => messages.length).toBe(1);
-    expect(opens).toBe(0);
+    expect(opens).toBe(1);
     await expect(page.getByTestId("conflict-keep")).toBeVisible();
 
     page.once("dialog", (dialog) => void dialog.accept());
-    await page.getByTestId("open-button").click();
-    await expect.poll(() => opens).toBe(1);
+    await page.keyboard.press("Control+w");
+    await expect(page.getByTestId("quick-blank")).toBeVisible();
   });
 });
 

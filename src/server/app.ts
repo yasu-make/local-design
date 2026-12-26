@@ -1,7 +1,7 @@
 import { prepareVectorize } from "../core/vectorize.js";
 import { documentStamp, saveIfCurrent, StampConflict } from "./document-stamp.js";
 import { publication, publishSelection } from "./editor-selection.js";
-import { watch, type FSWatcher } from "chokidar";
+import { watch } from "chokidar";
 import express from "express";
 import path from "node:path";
 import { DEFAULTS, TOOL_VERSION } from "../constants.js";
@@ -108,7 +108,7 @@ function sanitizeDefaultName(value: unknown, fallback: string): string {
 }
 
 export function createLocalApp(config: LocalServerConfig): express.Express {
-  config.workspaceRoot = resolveRealPath(config.workspaceRoot);
+  if (config.workspaceRoot) config.workspaceRoot = resolveRealPath(config.workspaceRoot);
   const app = express();
   app.disable("x-powered-by");
   app.use(securityHeaders(config));
@@ -456,31 +456,33 @@ function createApiRouter(config: LocalServerConfig): express.Router {
 
   router.get("/events", (req, res) => {
     try {
-      const filePath = requireDocumentPath(req.query.file ?? req.query.path, config);
+      const files = req.query.file ?? req.query.path;
+      const paths = new Set((Array.isArray(files) ? files : [files]).map(file => requireDocumentPath(file, config)));
       res.setHeader("Content-Type", "text/event-stream");
       res.setHeader("Cache-Control", "no-cache");
       res.setHeader("Connection", "keep-alive");
       res.flushHeaders();
 
-      let timer: NodeJS.Timeout | undefined;
-      const dir = path.dirname(filePath);
-      const base = path.basename(filePath);
-      const watcher: FSWatcher = watch(dir, {
+      const dirs = new Set([...paths].map(file => path.dirname(file)));
+      const timers = new Map<string, NodeJS.Timeout>();
+      const watcher = watch([...dirs], {
         ignoreInitial: true, depth: 0,
-        ignored: candidate => path.resolve(candidate) !== dir && path.resolve(candidate) !== filePath,
+        ignored: candidate => !dirs.has(path.resolve(candidate)) && !paths.has(path.resolve(candidate)),
       });
-      watcher.on("error", () => res.end());
-      const emit = () => {
-        res.write(`data: ${JSON.stringify({ type: "changed", path: filePath, at: Date.now() })}\n\n`);
+      const emit = (type: string, file: string) => {
+        if (!res.destroyed) res.write(`data: ${JSON.stringify({ type, path: file, at: Date.now() })}\n\n`);
       };
-      watcher.once("ready", () => res.write(`data: ${JSON.stringify({ type: "ready", path: filePath })}\n\n`));
+      watcher.on("error", () => res.end());
+      watcher.once("ready", () => paths.forEach(file => emit("ready", file)));
       watcher.on("all", (_event, changed) => {
-        if (!changed || path.basename(changed) !== base) return;
-        clearTimeout(timer);
-        timer = setTimeout(emit, DEFAULTS.watchDebounceMs);
+        const file = path.resolve(changed);
+        if (!paths.has(file)) return;
+        clearTimeout(timers.get(file));
+        timers.set(file, setTimeout(() => emit("changed", file), DEFAULTS.watchDebounceMs));
       });
-      req.on("close", () => {
-        clearTimeout(timer);
+      res.once("close", () => {
+        watcher.removeAllListeners();
+        timers.forEach(timer => clearTimeout(timer));
         void watcher.close();
       });
     } catch (error) {
@@ -491,7 +493,7 @@ function createApiRouter(config: LocalServerConfig): express.Router {
   return router;
 }
 
-function dialogDirectory(currentPath: unknown, config: LocalServerConfig): string {
+function dialogDirectory(currentPath: unknown, config: LocalServerConfig): string | undefined {
   if (typeof currentPath === "string" && currentPath.trim()) {
     try {
       return path.dirname(requireDocumentPath(currentPath, config));
@@ -499,7 +501,7 @@ function dialogDirectory(currentPath: unknown, config: LocalServerConfig): strin
       /* fall through */
     }
   }
-  return config.workspaceRoot;
+  return config.workspaceRoot ?? undefined;
 }
 
 /** Sizes in the export dialog's small-size preview (plus a gray copy of the second). */
